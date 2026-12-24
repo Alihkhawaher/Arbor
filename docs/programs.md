@@ -7,28 +7,52 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **The side bar** has the sessions: projects by name, then the others by when they were used last. What waits for you or works
   stands at the top, also for the sake of a sub session, so nothing waits unseen in a closed row. Under a session are its sub
   sessions and what it left running. A number on Arbor's icon counts those that wait for you.
-- **A tab** for each session, and for the settings, the vault, the memory, the connectors, the browser and the use of models. After
-  a restart they are there again. The one in front is marked in the side bar.
+- **A tab** for each session, and for the settings, the schedules, the vault, the memory, the connectors, the browser and the use of
+  models. After a restart they are there again, with what was typed and not sent. The one in front is marked in the side bar.
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
   session that was in front last.
 - **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.
+- **A file on another computer** (`\\server\...`) that a chat names is never looked at by itself, as Windows would sign the user in there.
+  A click on one asks first and names the whole path. The user's own folders there, a session's, a project's or one that is open, work
+  like any other. On Linux and macOS a path never leads there by its name.
+- **A chat is saved as a file** where VS Code's own box says, whole or not at all.
 - **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
-  providers, MCP servers, connectors and secrets here; the old files stay where they are, unchanged.
+  providers, MCP servers, connectors, schedules and secrets here; the old files stay where they are, unchanged. One message says what
+  came, what stayed behind and why.
+- **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at
+  an event, or say no time or folder that can be used, stay. A system prompt of one's own stays too, as it speaks of tools that are gone:
+  the message says where it is. One that names no mode comes in Plan mode.
+- **Who came with 5.0.0 or 5.0.1** gets these schedules once, too, and a word on what those versions passed over: a system prompt, the
+  old tasks, sign-ins of the old browser that didn't come, where the connectors are now and what was copied with them for nothing.
+  Links in copied skills and connectors become what is behind them. Nothing that was deleted since comes back, and nothing is
+  written over.
+- **What is broken or gone for good**, such as a chat that was cut off, a project without its folder or an MCP server without an
+  address, is named once and stays behind. What may work later, such as a file that is in use, is tried again at each start.
+- **Connectors** are copied, each folder with a `connector.json`, and the old folder is no longer read. A `.env`, `node_modules` and a Python
+  environment in them stay behind; the message says so and what to do.
 - A page gets nothing from the internet and runs no code but Arbor's.
 
 ## `arbor web`
 
 The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in
-it that changes at every start. Other sites that are open in the same browser get nothing. It ends with the program; sessions that
-work are stopped.
+it that changes at every start. Other sites that are open in the same browser get nothing. A chat to be saved is a download, from an
+address of its own that works for a minute. A file on another computer isn't opened at all, except in
+the user's own folders there. A folder opens in the system's window for files. It ends with the program; sessions that work are stopped.
+
+Where other users work on the same computer, start it with `--no-open` and open the address yourself: the one that is handed to the
+browser works once, but on Linux and macOS they can see it for a moment, and be faster.
 
 ## `arbor` in the terminal
 
 - **`arbor`** is a session in the current folder: text, steps, questions with keys to answer them, and commands that begin with `/`
   (`/help` names them). It writes line by line, so scrolling, selecting and copying stay the terminal's own.
 - **`arbor -p "..."`** is one turn for scripts: the answer on the standard output, everything else on the error output. A pipe is
-  added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`. The number
-  it ends with says how it went; `--json` gives every step.
+  added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`; one whose
+  guard is held back or fails ([hooks](hooks.md)) is refused all the same. The number it ends with says how it went; `--json` gives
+  every step.
 - **`arbor sessions`**, **`arbor providers`** list them.
+- **`arbor save <session> [file]`** writes a session's chat as Markdown: into this folder under the session's name, or where you say. It
+  never takes the place of a file that is there.
 
-`arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22 or later.
+`arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22.13 or
+later (of Node 23, the 23.4): an older one has no SQLite, and Arbor says so at once. The licenses that lie there go along with every copy.

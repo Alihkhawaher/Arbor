@@ -3,15 +3,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args,
-	type Ask,
-	type Check,
-	type ModelAnswer,
-	type Need,
-	OUTPUT_KEPT,
-	type Tool,
-	type ToolContext,
-	type ToolItem,
+	type Args, type Ask, type Check, type ModelAnswer, type Need, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
@@ -238,6 +230,7 @@ export class Calls {
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
+				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;
 			if (answer?.type !== "approval") continue;

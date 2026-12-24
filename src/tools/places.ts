@@ -3,8 +3,7 @@
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
 import type { Need, ToolContext } from "../api";
-import { isFar, isInside, realPath, shown, upFrom } from "./files";
-import { isFolder } from "./steps";
+import { isFolder, isInside, isStrange, realPath, shown, spelled, upFrom } from "./files";
 
 export type Where = Pick<ToolContext, "session" | "host">;
 
@@ -43,13 +42,18 @@ const isOpen = ({ session, host }: Where, path: string, kinds: string[]) =>
 const again = (kind: string, folder: string | null): Pick<Need, "again"> =>
 	folder ? { again: { keys: [`${kind}:${folder}`], label: `in ${folder}, until this session ends`, until: "session" } } : {};
 
+/** The path, and where a link takes it. */
+const leading = (path: string, real: string) => (path === real ? path : `${path}, which leads to ${real}`);
+
 /** Why reading this asks. */
 export function asksToRead(where: Where, path: string): Need | null {
 	const { session, host } = where;
 	const given = host.attached(session.id);
-	if (isFar(path)) return given.includes(path) ? null : { why: `Reads from another computer or a device: ${path}`, always: true };
-	const real = realPath(path);
-	if (isInside(realPath(session.folder), real) || given.some((one) => isInside(realPath(one), real))
+	const folder = realPath(session.folder);
+	const real = realPath(path, folder);
+	if (isStrange(path, folder)) return given.includes(path) ? null
+		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true };
+	if (isInside(folder, real) || given.some((one) => isInside(realPath(one), real))
 		|| isGiven(where, real)) return null;
 	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,
 		always: true };
@@ -62,8 +66,8 @@ export function asksToEdit(where: Where, path: string): Need {
 	const { session } = where;
 	const folder = realPath(session.folder);
 	const name = shown(session.folder, path);
-	if (isFar(path)) return { why: `Changes a file on another computer or a device: ${path}`, always: true };
-	const real = realPath(path);
+	const real = realPath(path, folder);
+	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, always: true };
 	if (isArbors(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
 		always: true };
 	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
@@ -77,13 +81,23 @@ export function asksToEdit(where: Where, path: string): Need {
 }
 
 /** What may start a program or say what is allowed: a command that writes there asks always. */
-export const isGuarded = (where: Where, path: string) => !isFar(path)
-	&& [path, realPath(path)].some((one) => isArbors(where, one) || inGit(one) || ofHooks(one) || ofEditor(one));
+export function isGuarded(where: Where, path: string): boolean {
+	const folder = realPath(where.session.folder);
+	return !isStrange(path, folder)
+		&& [path, realPath(path, folder)].some((one) => isArbors(where, one) || inGit(one) || ofHooks(one) || ofEditor(one));
+}
 
 export const isTemporaryFolder = (path: string) => realPath(path) === realPath(tmpdir());
+/** `TEMP` may have been set to a folder that holds more than that: a drive, the users' folder, `Documents`. */
+function isWide(folder: string): boolean {
+	const home = realPath(homedir());
+	return [parse(folder).root, dirname(home), home].some((one) => spelled(one) === spelled(folder))
+		|| (spelled(dirname(folder)) === spelled(home) && !/te?mp/i.test(basename(folder)));
+}
 /** Temporary files, but for a project that somebody keeps there, and for all of them at once. */
 export function isTemporary({ session }: Where, path: string): boolean {
 	const real = realPath(path);
 	const folder = realPath(session.folder);
-	return isInside(realPath(tmpdir()), real) && !isTemporaryFolder(real) && !isInside(folder, real) && !isInside(real, folder);
+	const all = realPath(tmpdir());
+	return isInside(all, real) && !isWide(all) && !isTemporaryFolder(real) && !isInside(folder, real) && !isInside(real, folder);
 }

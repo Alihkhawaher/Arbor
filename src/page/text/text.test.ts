@@ -265,10 +265,12 @@ test("no text takes long, whatever its 100,000 letters are", () => {
 		...["| a ", "|-", "|---", "a|b\n", "a|b\n--|--\n", "|`"].map((piece) => of(piece)),
 		`a|b\n-${" ".repeat(SIZE)}:`, `\`\`\`${" ".repeat(SIZE)}\``, `a${" ".repeat(SIZE)}b\nc`, `\` ${"x".repeat(SIZE)}\``, `- a${"\n".repeat(SIZE)}b`, `[a](${" ".repeat(SIZE)}`,
 		`${"[a](".repeat(SIZE / 4)}\nb`, `${"![a](".repeat(SIZE / 5)}\nb`, `[${"a.".repeat(900)}](https://b.example) `.repeat(50),
+		`${"~".repeat(SIZE)}\``, `http://${")".repeat(1990)} `.repeat(SIZE / 2000), `[a](${" ".repeat(1990)}\n\n`.repeat(SIZE / 2000),
+		of("a"), of("\u0627"), of("1.1.1."), of("a."), of("\u0627."), of("a-"),
 	];
 	const slow: string[] = [];
 	for (const text of texts) {
-		for (const [name, read] of [["read", () => parse(text)], ["growing", () => parse(text, true)], ["files", () => filesIn(text)]] as const) {
+		for (const [name, read] of [["read", () => parse(text)], ["growing", () => parse(text, true)], ["files", () => filesIn(text)], ["host", () => leadsElsewhere(text, "https://e.example/")]] as const) {
 			const since = performance.now();
 			read();
 			const took = performance.now() - since;
@@ -332,6 +334,19 @@ test("beside a link stands where it really leads, when its name says another add
 		["www.good.example", "https://good.example/deep/page", null],
 		["the notes", "https://a.example", null],
 		["g\u043e\u043ed.example", "https://good.example", "good.example"],
+		["Sign in at good.example", "https://evil.example/", "evil.example"],
+		["good.example.", "https://evil.example/", "evil.example"],
+		["good.example \u2014 docs", "https://evil.example/", "evil.example"],
+		["good.example\u200b", "https://evil.example/", "evil.example"],
+		["good\u2024example", "https://evil.example/", "evil.example"],
+		["good\u3002example/a.html now", "https://evil.example/", "evil.example"],
+		["10.0.0.1", "https://evil.example/", "evil.example"],
+		["https://good.example/a and evil.example", "https://good.example/a", "good.example"],
+		["the notes", "https://good.example@evil.example/", "evil.example"],
+		["https://good.example@evil.example/", "https://good.example@evil.example/", "evil.example"],
+		["http://localhost:3000/a/b.html", "http://localhost:3000/a/b.html", null],
+		["good.example/a/b.html", "https://good.example/a/b.html", null],
+		["version 1.2.3, e.g.", "https://good.example/", null],
 	];
 	for (const [name, to, beside] of cases) expect([name, leadsElsewhere(name, to)]).toEqual([name, beside]);
 });

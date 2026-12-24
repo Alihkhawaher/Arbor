@@ -1,5 +1,6 @@
 /** What a coding agent does to a project: files, commands, web pages, questions and skills, with the copies that make it safe. */
 
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Checkpoints, CommandRunner, Host, Setting, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
@@ -42,15 +43,15 @@ const SETTINGS: Setting[] = [
 
 const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(tool.schema, args) });
 
-/** `files`: the folder of what comes with this part, its skills. */
-export function openTools({ data, files }: { data: string; files: string }): { source: ToolSource; workspace: Workspace;
+/** `files`: the folder of what comes with this part, its skills. `servers`: the names of the MCP servers that are on. */
+export function openTools({ data, files, servers }: { data: string; files: string; servers?: () => string[] }): { source: ToolSource; workspace: Workspace;
 	checkpoints: Checkpoints; commands: CommandRunner } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
 	const commands = new Commands(checkpoints);
 	let host: Host | null = null;
-	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[]);
+	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[], servers);
 	const workspace = new OwnWorkspace(checkpoints, skills);
 	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
 		webTool, askTool, skills.tool].map(withNames);
@@ -67,7 +68,11 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 		},
 		prompt: async ({ folder }) => skills.prompt(folder),
 		turnEnded: (session, items) => checkpoints.ended(session, isUnseen(items)),
-		sessionGone: (session) => void commands.end(session),
+		sessionGone: (session) => void commands.end(session).then(async () => {
+			if (!/^[\w-]+$/.test(session)) return; // Never the folder of them all.
+			// Its commands' logs and its pictures. What it was at when it was deleted may hold one open for a moment.
+			for (const name of ["commands", "web"]) await rm(join(data, name, session), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+		}),
 		async stop() {
 			endWorkers();
 			await commands.end();
@@ -75,7 +80,7 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 		},
 	};
 	const runner = runnerWith(shell);
-	return { source, workspace, checkpoints, commands: { run(command, how) {
+	return { source, workspace, checkpoints, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

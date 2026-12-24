@@ -15,7 +15,7 @@ type Lists = Record<keyof typeof WORDS.lists, Set<string>>;
 export const lists = Object.fromEntries(Object.entries(WORDS.lists).map(([name, words]) => [name, set(words)])) as Lists;
 for (const word of lists.RUNNERS) lists.LAUNCHERS.add(word);
 for (const word of [...lists.DELETERS, ...lists.EMPTIERS]) lists.LOSING.add(word);
-export const { SHELLS, LANGUAGES, RUNNERS, LAUNCHERS, RESERVED, DELETERS, EMPTIERS, FORGETS, COPIES, WRITES, GOES, LOSING } = lists;
+export const { SHELLS, LANGUAGES, RUNNERS, LAUNCHERS, RESERVED, DELETERS, EMPTIERS, FORGETS, COPIES, WRITES, GOES, LOSING, FETCHES } = lists;
 const { DATABASES, EMPTIES, VALUED, VERCEL_LOOKS } = lists;
 /** By program: its options with a value, and how many words it wants for itself. */
 export const STARTERS = table<[values: string, own: number]>(WORDS.STARTERS);

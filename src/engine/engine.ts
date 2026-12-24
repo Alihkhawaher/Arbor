@@ -1,37 +1,22 @@
 /** What the parts of the engine share: sessions and their states, the way of a message into one, and what tools may ask (`Host`). */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import {
-	type Checkpoints,
-	type CommandRunner,
-	type Event,
-	fits,
-	type Host,
-	type Item,
-	type Job,
-	type Message,
-	type Models,
-	type NewSession,
-	type NoteItem,
-	type Origin,
-	type Secrets,
-	type SessionInfo,
-	type Setting,
-	type SettingValue,
-	type State,
-	type ToolSource,
+	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
+	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
+	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
-import { newId, reason, writeWhole } from "./disk";
+import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
-import { allItems, lastWords, LogFile, readItems } from "./log";
-import { Servers } from "./servers";
+import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
+import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
-import { type Queued, Talk } from "./talk";
-import { type Outcome, Turn } from "./turn";
+import { BETWEEN, type Queued, Talk } from "./talk";
+import { type How, type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
 const FOLLOW = 2_000;
@@ -39,6 +24,25 @@ const PAGE = 200;
 const LONGEST_REPORT = 8_000;
 
 export const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+/** When it was sent, as its id says. */
+const whenOf = ({ id }: Queued) => Number.parseInt(id.slice(0, -10), 36) || 0;
+const isText = (value: unknown): value is string => typeof value === "string";
+/** Whether a file in a session's folder is a message. Any program could have written it, and one that is odd would end every turn. */
+function isQueued(value: object | null): value is Queued {
+	const { id, message, from, lead } = (value ?? {}) as Partial<Queued>;
+	if (!isText(id) || !/^[\w-]+$/.test(id) || !isText(lead) || !isText(message?.text) || !Array.isArray(message.files) || !message.files.every(isText)) return false;
+	return from?.by === "session" ? isText(from.session) : from?.by === "schedule" || from?.by === "elsewhere" ? isText(from.name) : from?.by === "user" || from?.by === "itself";
+}
+/** Of all that want a file, one gets it. */
+function isTaken(path: string): boolean {
+	try {
+		rmSync(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 /** Both are asked for in the contract. */
 export type Source = ToolSource & {
@@ -65,6 +69,9 @@ export class Core {
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
 	readonly #told = new Map<string, State>();
+	/** Requests that aren't at their end, also those that were stopped. */
+	readonly #sent = new Set<Promise<unknown>>();
+	#isClosed = false;
 	readonly #timer: NodeJS.Timeout;
 	#seen: unknown[] = [];
 	closing = false;
@@ -121,7 +128,8 @@ export class Core {
 	}
 
 	#files() {
-		return [this.store.settings.get(), this.store.projects.get(), this.store.providers.get()];
+		const { settings, projects, providers } = this.store;
+		return [settings, projects, providers].map((file) => (file.get() && file.problem) || file.get()); // The look finds the problem.
 	}
 
 	/** What other programs on this folder changed. */
@@ -132,8 +140,9 @@ export class Core {
 					this.gone(id);
 					continue;
 				}
-				this.tell({ type: "session", info: this.info(id) });
 				const talk = this.#talks.get(id);
+				if (talk) this.#look(talk);
+				this.tell({ type: "session", info: this.info(id) });
 				if (talk && !talk.turn) talk.anew();
 			}
 			const before = this.#seen;
@@ -187,7 +196,7 @@ export class Core {
 		const elsewhere = this.store.elsewhere.get(id);
 		if (elsewhere) return elsewhere;
 		if (talk?.jobs.size || waiting.has(id)) return "waitsForOthers";
-		return talk?.failed ? "failed" : "idle";
+		return this.store.failed.has(id) ? "failed" : "idle";
 	}
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
@@ -197,7 +206,7 @@ export class Core {
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
-			queued: (talk?.queue ?? []).map(({ id, message }) => ({ id, text: message.text })),
+			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};
 	}
 
@@ -214,6 +223,26 @@ export class Core {
 		this.store.keep({ ...this.store.session(id), ...fields }, info.state);
 		this.#told.set(id, info.state);
 		this.tell({ type: "session", info: { ...info, ...fields } });
+	}
+
+	/** A request, with what it used in the sums. One that is stopped or breaks is paid for too, and its numbers come a moment later. */
+	counted(session: string, sent: Promise<ModelAnswer>): Promise<ModelAnswer> {
+		const talk = this.talk(session);
+		const nth = ++talk.asked;
+		const count = (usage: Usage | null) => {
+			if (!usage || this.#isClosed) return;
+			this.store.count(session, usage);
+			if (nth < talk.shown) return; // A newer request has shown its own.
+			talk.shown = nth;
+			this.update(session, { usage });
+		};
+		const done = sent.then((answer) => (count(answer.usage), answer), (error) => {
+			if (error instanceof ModelError) count(error.usage);
+			throw error;
+		});
+		this.#sent.add(done);
+		done.catch(() => {}).finally(() => this.#sent.delete(done));
+		return done;
 	}
 
 	/** Something of a session changed that isn't kept: its state, what it runs, what waits. */
@@ -238,9 +267,11 @@ export class Core {
 		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
 		const project = this.store.projects.get().find(({ id }) => id === projectId);
 		const folder = given.folder || parent?.folder || project?.folder;
-		if (!folder) throw new Error("Choose the folder that the session works in.");
+		if (!folder) throw new Error(given.project ? "This project is not there any more." : "Choose the folder that the session works in.");
 		if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
-		const model = given.model ?? parent?.model ?? this.servers.usual();
+		// A page can still have one whose provider was removed in another window: that is no reason to have no session.
+		const wanted = given.model ?? parent?.model;
+		const model = [wanted, parent?.model].find((ref) => ref && this.servers.has(ref.provider)) ?? this.servers.usual();
 		const now = Date.now();
 		const sameModel = JSON.stringify(parent?.model) === JSON.stringify(model);
 		const kept: Kept = {
@@ -264,6 +295,8 @@ export class Core {
 		talk.owes = parent !== null;
 		const info = this.info(kept.id);
 		this.tell({ type: "session", info });
+		if (wanted && model !== wanted)
+			this.note(kept.id, `The provider "${wanted.provider}" is not set up any more. ${model ? `So this session has the model ${model.model} of "${model.provider}".` : "Add one in the settings, or choose a model below the message box."}`);
 		return info;
 	}
 
@@ -291,31 +324,59 @@ export class Core {
 			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
 			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
 		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		if (from.by === "user") {
+			[talk.heard, talk.resting] = [0, false];
+			talk.wrote?.();
+		}
 		talk.queue.push({ id: newId(), message, from, foreign, lead });
-		if (talk.turn || talk.held) this.touch(session);
+		if (talk.turn || talk.held || !talk.isDue) this.touch(session);
 		else this.begin(talk);
 	}
 
-	/** A turn for what waits; `compact`: to make the chat shorter. */
-	begin(talk: Talk, compact = false) {
-		if (talk.turn || talk.held || this.closing) return;
+	/** Goes on with a turn that failed, without a new message. */
+	again(id: string) {
+		this.follow();
+		const talk = this.talk(id);
+		if (this.info(id).state !== "failed") throw new Error("There is no failed turn here any more: the session has gone on already.");
+		if (!talk.next && !talk.left.length && !new Log(this.store.log(id)).isOpen)
+			throw new Error("There is nothing to go on with: the model got no message that it hasn't answered. Write to it.");
+		if (!this.begin(talk, "again")) throw new Error("This session is busy right now, here or in another window of Arbor.");
+	}
+
+	/** A turn for what waits; `compact`: to make the chat shorter; `again`: for what a failed one left. False: none began. */
+	begin(talk: Talk, how: How = "answer"): boolean {
+		if (talk.turn || talk.held || this.closing) return false;
 		const folder = this.store.folder(talk.id);
 		if (!this.store.programs.claim(folder)) {
 			// It works in another window, which takes them at its next step.
 			for (const queued of talk.queue.splice(0)) this.#leave(folder, queued);
-			if (!this.store.programs.claim(folder)) return this.touch(talk.id);
+			if (!this.store.programs.claim(folder)) {
+				this.#look(talk);
+				this.touch(talk.id);
+				return false;
+			}
 		}
 		// What the program wrote that had it before.
 		this.follow();
-		this.store.elsewhere.delete(talk.id);
-		talk.failed = false;
-		const turn = new Turn(this, talk, compact);
+		const { elsewhere, failed } = this.store;
+		// Another window was quicker.
+		if (how === "again" && !failed.has(talk.id)) {
+			this.store.programs.release(folder);
+			return false;
+		}
+		elsewhere.delete(talk.id);
+		if (how === "again") talk.owes ||= talk.owed;
+		if (how !== "compact") talk.owed = false;
+		talk.trouble = null;
+		talk.stays.clear();
+		const turn = new Turn(this, talk, how, failed.delete(talk.id));
 		talk.turn = turn;
 		this.touch(talk.id);
 		turn.done = turn
 			.run()
 			.then(() => this.#ended(talk, turn))
 			.catch((error) => console.error(`A turn didn't end well: ${reason(error)}`));
+		return true;
 	}
 
 	#leave(folder: string, queued: Queued) {
@@ -324,18 +385,60 @@ export class Core {
 		writeWhole(join(inbox, `${queued.id}.json`), JSON.stringify(queued));
 	}
 
-	/** What other programs left for a session. No file can speak for the user, so nothing they allowed counts for it. */
-	collect(talk: Talk) {
-		const inbox = join(this.store.folder(talk.id), "inbox");
-		if (!existsSync(inbox)) return;
-		for (const name of readdirSync(inbox).sort()) {
-			if (!name.endsWith(".json")) continue;
+	/** What lies in a session's folder, the oldest first. Null for one that is no message. */
+	#inbox(id: string): { path: string; queued: Queued | null }[] {
+		const inbox = join(this.store.folder(id), "inbox");
+		const names = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")).sort() : [];
+		return names.flatMap((name) => {
+			const path = join(inbox, name);
 			try {
-				talk.queue.push({ ...(JSON.parse(readFileSync(join(inbox, name), "utf8")) as Queued), foreign: true });
-			} finally {
-				rmSync(join(inbox, name), { force: true });
+				const queued = parse(readText(path) ?? "");
+				return [{ path, queued: isQueued(queued) ? queued : null }];
+			} catch {
+				return []; // Another program holds it for a moment: it stays there for the next look.
+			}
+		});
+	}
+
+	/** Shows what lies there as waiting. A turn takes it by itself. */
+	#look(talk: Talk) {
+		talk.left = talk.turn ? [] : this.#inbox(talk.id).flatMap(({ queued }) => queued ?? []);
+	}
+
+	/** The chat is only made shorter: what lies there now goes on waiting. */
+	letStay(talk: Talk) {
+		for (const { queued } of this.#inbox(talk.id)) if (queued) talk.stays.add(queued.id);
+	}
+
+	/**
+	 * Takes what other programs left for a session, or this one when it ended. Any program could have written such a file, so none can
+	 * speak for the user, and nothing they allowed counts for it.
+	 */
+	collect(talk: Talk) {
+		talk.left = talk.left.filter(({ id }) => talk.stays.has(id));
+		for (const { path, queued } of this.#inbox(talk.id)) {
+			if (queued && talk.stays.has(queued.id)) continue;
+			if (queued && isTaken(path)) talk.queue.push({ ...queued, foreign: true, rests: false });
+			if (!queued) try {
+				const folder = join(this.store.folder(talk.id), "inbox.odd");
+				putAside(path, folder, basename(path));
+				this.note(talk.id, `A file that was left for this session isn't a message as Arbor writes them. It was put aside: ${join(folder, basename(path))}`);
+			} catch {
+				// Another program was quicker, or holds it.
 			}
 		}
+		talk.queue.sort((a, b) => whenOf(a) - whenOf(b));
+	}
+
+	/** Back to the user. Null: it went in already. */
+	unqueue(id: string, queued: string): Message | null {
+		const talk = this.talk(id);
+		const at = talk.queue.findIndex((one) => one.id === queued);
+		const left = at < 0 ? this.#inbox(id).find((one) => one.queued?.id === queued) : null;
+		const message = at >= 0 ? talk.queue.splice(at, 1)[0].message : left?.queued && isTaken(left.path) ? left.queued.message : null;
+		this.#look(talk);
+		this.touch(id);
+		return message;
 	}
 
 	#ended(talk: Talk, turn: Turn) {
@@ -343,17 +446,24 @@ export class Core {
 		const folder = this.store.folder(talk.id);
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
-		talk.failed = typeof turn.outcome === "object";
+		if (turn.isAside ? turn.afterFailure : typeof turn.outcome === "object") this.store.failed.add(talk.id);
+		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
+		if (typeof turn.outcome === "object" && !turn.settled) {
+			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
+			if (turn.log) talk.last = Math.max(talk.last, turn.log.next - 1);
+			talk.unsaved(turn.outcome.failed);
+		}
 		const waited = talk.queue.length;
 		try {
 			this.collect(talk);
+			this.#look(talk);
 		} catch {
 			// They stay in the folder for the next turn.
 		}
 		this.touch(talk.id);
 		// What the crash of an earlier turn left open comes before the message, but not for them.
 		const first = turn.items.findIndex(({ type }) => type === "message");
-		if (first > 0) turn.items.unshift(...turn.items.splice(first, 1));
+		if (first > 0 && turn.how !== "again") turn.items.unshift(...turn.items.splice(first, 1));
 		for (const source of turn.items.length ? this.sources : []) {
 			try {
 				source.turnEnded?.(this.info(talk.id), turn.items);
@@ -363,14 +473,15 @@ export class Core {
 		}
 		this.#report(talk, turn.outcome);
 		// With a disk that fails, what waits would begin turns without end.
-		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
+		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
 	#report(talk: Talk, outcome: Outcome) {
 		const { id, title, parent } = this.store.session(talk.id);
-		if (!talk.owes || this.closing || talk.queue.length || this.info(id).state === "waitsForOthers") return;
+		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
 		talk.owes = false;
+		talk.owed = typeof outcome === "object";
 		if (!parent || !this.store.has(parent)) return;
 		const last = lastWords(this.store.log(id), 1)[0] ?? "";
 		const words =
@@ -392,6 +503,18 @@ export class Core {
 		});
 	}
 
+	/** The last restore of a chat, if nothing came after it, can be undone from now on, or can't any more: its note says so. */
+	canUndo(talk: Talk, last: Entry | null | undefined, undo: boolean) {
+		if (last?.t === "back" && last.note) talk.change({ type: "set", id: last.note.id, fields: { undo } });
+	}
+
+	/** Nothing is undone while the session works, here or in another program. */
+	#withUndo(id: string, items: Item[]): Item[] {
+		const state = this.#state(id, new Set());
+		if (state !== "working" && state !== "waitsForYou") return items;
+		return items.map((item) => (item.type === "note" && item.undo ? { ...item, undo: false } : item));
+	}
+
 	/** Adds to the chat of a session that rests. */
 	write<T>(talk: Talk, work: (log: LogFile) => T): T {
 		const folder = this.store.folder(talk.id);
@@ -399,6 +522,7 @@ export class Core {
 		if (!held && !this.store.programs.claim(folder))
 			throw new Error("This session works in another window of Arbor right now.");
 		const log = new LogFile(this.store.log(talk.id));
+		talk.goesOn(log);
 		try {
 			return work(log);
 		} finally {
@@ -417,12 +541,22 @@ export class Core {
 		const { items, more } = readItems(this.store.log(id), Number.POSITIVE_INFINITY, PAGE, { runs });
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
 		for (const item of talk.live.items) all.set(item.id, item);
+		if (talk.trouble) {
+			// No page has it yet, as none had the chat. From here on its number stays.
+			if (talk.trouble.id < 0) talk.trouble = { ...talk.trouble, id: (items.at(-1)?.id ?? 0) + BETWEEN };
+			all.set(talk.trouble.id, talk.trouble);
+		}
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
-		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
+		talk.last = Math.max(talk.last, sorted.at(-1)?.id ?? 0);
+		const before = talk.left;
+		this.#look(talk);
+		if (before.length || talk.left.length) this.tell({ type: "session", info: this.info(id) });
+		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
 	}
 
 	older(id: string, before: number) {
-		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		const { items, more } = readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		return { items: this.#withUndo(id, items), more };
 	}
 
 	// ---- What parts may ask
@@ -447,7 +581,7 @@ export class Core {
 			talk.jobs.delete(job.id);
 			this.touch(session);
 			// What it was to send came before this, or never will.
-			if (!talk.turn && talk.owes && !talk.queue.length) this.#reportLater(talk);
+			if (!talk.turn && talk.owes && !talk.isDue) this.#reportLater(talk);
 		};
 	}
 
@@ -458,12 +592,19 @@ export class Core {
 		}, 1_000).unref();
 	}
 
-	/** A session that another one starts. Whatever is asked for, it may do no more than that one. */
-	start(given: NewSession, message: Message, from: Origin): SessionInfo {
-		const parent = given.parent ? this.info(given.parent) : null;
+	/**
+	 * A session that no page starts. Whatever is asked for, it may do no more than the one that starts it, and one of a schedule has none
+	 * above it. Its first turn needs a model: without one there is no session.
+	 */
+	async start(given: NewSession, message: Message, from: Origin): Promise<SessionInfo> {
+		const parent = given.parent && from.by !== "schedule" ? this.info(given.parent) : null;
+		const model = given.model ?? parent?.model ?? (await this.servers.find());
+		if (!model) throw new Error("No model is set up yet. Add a provider in the settings.");
+		this.servers.provider(model.provider); // Fails when it is gone.
+		if (this.closing) throw new Error("Arbor is closing.");
 		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
 		const info = this.create(
-			{ ...given, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			{ ...given, parent: parent?.id, model, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);
@@ -480,7 +621,7 @@ export class Core {
 			projects: () => core.store.projects.get(),
 			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
 			send: async (session, message, from) => core.send(session, message, from),
-			start: async (session, message, from) => core.start(session, message, from),
+			start: (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop) => core.addJob(session, job, stop),
 			note: (session, text) => core.note(session, text),
 			allowed: (session, key) => core.isAllowed(session, key),
@@ -529,8 +670,12 @@ export class Core {
 				}
 			}),
 		);
+		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.store.close();
+		this.#isClosed = true;
+		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.
+		for (const talk of this.#talks.values()) for (const queued of talk.queue.splice(0)) this.#leave(this.store.folder(talk.id), queued);
 	}
 
 	/** Stops what a session left running in this program. */

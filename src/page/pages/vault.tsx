@@ -5,7 +5,7 @@ import { Button, IconButton } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { Row, List } from "../parts/row";
-import { Sheet, Sure } from "../parts/sheet";
+import { FormDialog, Sheet, Sure } from "../parts/sheet";
 import { arbor, notice, run, say, useAsked } from "../program";
 import { ago, since } from "../say";
 import { SessionLink } from "../session/items";
@@ -70,7 +70,7 @@ export function VaultScreen() {
 					const { name, label, changed, used } = secret;
 					return (
 						<Row
-							key={name} title={label || name} detail={label ? <span className="mono">{name}</span> : undefined} end={used ? `used ${since(used)}` : `from ${since(changed)}`}
+							key={name} title={label || name} detail={label ? <span className="mono">{name}</span> : undefined} end={used ? `used ${since(used)}` : `saved ${since(changed)}`}
 							acts={<>
 								<IconButton icon={<Eye size={16} />} label="Show it" onPress={() => void run(reveal(name))} />
 								<IconButton icon={<Pencil size={16} />} label="Change it" onPress={() => setOpen({ what: "change", secret })} />
@@ -108,21 +108,21 @@ export function SecretForm({ name: known, label: was = "", onClose }: { name?: s
 	const id = useId();
 	const save = () => name.trim() && value && void run(arbor.vault.set(name.trim(), value, label.trim()).then(onClose));
 	return (
-		<Dialog
-			title={known ? `Change ${known}` : "Add a secret"} onClose={onClose}
-			foot={<>
-				<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>
-				<Button kind="go" disabled={!name.trim() || !value} onPress={save}>Save</Button>
-			</>}
+		<FormDialog
+			title={known ? `Change ${known}` : "Add a secret"} onClose={onClose} changed={name !== (known ?? "") || label !== was || value !== ""}
+			go={<Button kind="go" disabled={!name.trim() || !value} onPress={save}>Save</Button>}
 		>
 			<div className="form">
 				{!known && <div><label htmlFor={`${id}-name`}>Name</label><Field id={`${id}-name`} value={name} onChange={setName} mono placeholder="mail/password" /></div>}
 				<div><label htmlFor={`${id}-value`}>Value</label><Field id={`${id}-value`} value={value} onChange={setValue} secret onEnter={save} /></div>
 				<div><label htmlFor={`${id}-label`}>What it is for</label><Field id={`${id}-label`} value={label} onChange={setLabel} onEnter={save} /></div>
 			</div>
-		</Dialog>
+		</FormDialog>
 	);
 }
+
+/** The log's words that need others in a sentence. */
+const DID: Record<string, string> = { shown: "looked at", missing: "looked for" };
 
 /** Who had what, the newest first. */
 function Log({ looked }: { looked: number }) {
@@ -137,7 +137,7 @@ function Log({ looked }: { looked: number }) {
 			{log.length === 0 && <p className="quiet">Nobody yet.</p>}
 			{log.map(({ at, name, did, who, session }, index) => (
 				<div className="line-row" key={index}>
-					<span className="cut"><bdi>{who}</bdi> {did} <span className="mono">{name}</span>{session && <> for <SessionLink id={session} /></>}</span>
+					<span><bdi>{who[0]?.toUpperCase()}{who.slice(1)}</bdi> {DID[did] ?? did} <span className="mono">{name}</span>{did === "missing" && ", which isn't there"}{session && <> for <SessionLink id={session} /></>}</span>
 					<span className="number end">{ago(at)}</span>
 				</div>
 			))}

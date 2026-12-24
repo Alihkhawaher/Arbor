@@ -7,14 +7,15 @@ results.
 
 In this order, and the order matters: a server keeps what it has read as long as the beginning stays the same.
 
-1. **The system prompt**: who it is, where it works, how to work, how to use tools, how to answer. After it come the parts' own
-   words (the list of skills, how to look for connectors), then the rules.
+1. **The system prompt**: who it is and where it works; how to work, how to use tools, how to answer; what the notes in brackets mean.
+   After it come the parts' own words (the list of skills, how to look for connectors), then the rules.
 2. **The tools**, with their texts.
 3. **The chat.**
 
 One and two are written into the chat's file at its first message and stay until the chat is made shorter, whatever changes around
 them. A tool that comes later can be used all the same. What changes with the day or the mode stands in brackets before a message:
-"Today is 2026-12-31. The user switched to the mode "act"."
+"Today is 2026-12-31. The user switched to the mode "act"." So does who wrote it, when that isn't the user at this moment: another
+session, the session's own timer or command, a program, or a schedule of the user's, where nobody may be there to answer.
 
 **Rules** are the user's own from the settings, then `AGENTS.md` and `CLAUDE.md`, from the repository's root down to the
 session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
@@ -22,6 +23,11 @@ one is still there that an Arbor before version 5 read, a new chat names it and 
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
+
+**The user's own system prompt.** This text stands in the settings (*Rules*, *System prompt*), where the user can change it. Theirs takes its
+place, and only its place: who it is and where, the notes in brackets, the parts' words and the rules stay around it, as Arbor doesn't work
+without them. Emptied, only those are left. A new session takes a change, an older one when its chat is made shorter. Only a text that
+differs from Arbor's is kept, so whoever didn't change it, or went back to it, gets a later version's by itself.
 
 ## Calls
 
@@ -59,13 +65,33 @@ again. A row that says the same as before is the same object and isn't drawn aga
 
 ## When something fails
 
-- **No connection**: five more tries. **The server is busy or loads a model**: twenty. In between it waits longer each time, or as
-  long as the server says. The chat shows what it waits for, and Stop ends it.
+- **No connection**: five more tries. **The server is busy**: twenty. In between it waits longer each time, or as long as the server
+  says. The chat shows what it waits for, and Stop ends it.
+- **The server loads its model**: Arbor asks every two seconds for as long as that takes, be it minutes. Stop ends the waiting.
+- **A picture or another file is refused**, or all of them together are too large: the model goes on without it, with a line in its place, and
+  the chat says so. The page keeps it. When the server doesn't say which one it means, Arbor leaves out one after the other, eight at
+  most, until the request passes. When none does, first all new ones are left out, then all.
+  Refused even so, it wasn't about the files: the turn ends with the server's words, and the next request has them all again.
 - **The chat is too long** for the server, whatever its list said: it is made shorter, and the same request goes out again.
 - **An answer is cut off** at its longest: the model goes on where it stopped, five times at most.
-- **Anything else** (a wrong key, no credit, a refusal) ends the turn with the server's own words.
+- **Anything else** (a wrong key, no credit, another refusal) ends the turn with the server's own words.
 
-What was written until a break stays in the chat.
+What was written until a break stays in the chat. When the provider's server or settings were the reason (it can't be reached, is busy,
+the key is wrong, there is no credit), the note of the failure keeps which provider was asked last.
+
+**Try again** goes on with a turn that failed, from where the chat stands and without a new message: after the server was started, or
+with another model. When the provider was the reason, a button beside it opens its settings. It can be done as long as the session is shown as failed, also after Arbor was closed, and in one window only.
+
+- The model, the thinking and the mode are those that are chosen now. The model hears of another mode or day, and that its answer was cut
+  off if it was. It doesn't hear that a request failed.
+- Nothing runs again: the results that are there stay, and a call that was cut off has one that says so.
+- What waits goes in as in any turn. A hook looks at each message once, so not again at one that is in the chat.
+- Words from elsewhere still count as that ([sessions.md](sessions.md)).
+- The message keeps its copy of the files. A restore to it also takes back what the session did after *Try again*.
+- When the model has nothing to answer, as a hook stopped the only message, Arbor says so.
+
+A new message goes on in the same way, with its own words added. Making the chat shorter changes nothing about a failure: it can still
+be tried again.
 
 ## On the disk
 
@@ -77,5 +103,5 @@ Files that several programs change are read again and written whole under a lock
 
 ## Numbers
 
-Each request is counted: what was read, how much of it came from the server's cache, what was written, both speeds, the price where
+Each request is counted, also one that was stopped or broke, as far as the server told its numbers: what was read, how much of it came from the server's cache, what was written, both speeds, the price where
 it is known. A session shows its own, the page *Use of models* the sums by day and model.

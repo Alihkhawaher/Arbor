@@ -69,7 +69,7 @@ export function putAside(path: string, folder: string, name: string) {
 	move(path, existsSync(to) ? `${to}-${newId()}` : to);
 }
 
-function readText(path: string): string | null {
+export function readText(path: string): string | null {
 	try {
 		return patiently(() => readFileSync(path, "utf8"));
 	} catch (error) {
@@ -89,7 +89,11 @@ export class Shared<T> {
 	#mark = "";
 	#looked = 0;
 
-	constructor(readonly path: string, private readonly empty: T) {
+	/** Why nothing can be read from it: a slip of the hand, for example. What was there before counts on. */
+	problem = "";
+
+	/** `isOurs`: Arbor can find out again what is in it, so a broken one gives way to a new one. */
+	constructor(readonly path: string, private readonly empty: T, private readonly isOurs = false) {
 		this.#value = empty;
 		this.#glance();
 	}
@@ -98,6 +102,19 @@ export class Shared<T> {
 	get(): T {
 		if (Date.now() - this.#looked >= LOOK_AGAIN) this.#glance();
 		return this.#value;
+	}
+
+	/** As the file is right now. Fails when it can't be read. */
+	fresh(): T {
+		this.#load();
+		return this.#value;
+	}
+
+	/** The same as `get` for whoever shows it: fails when the file is broken. */
+	whole(): T {
+		const value = this.get();
+		if (this.problem) throw new Error(this.problem);
+		return value;
 	}
 
 	change(change: (value: T) => T): T {
@@ -116,11 +133,14 @@ export class Shared<T> {
 		}
 		try {
 			this.#mark = "";
-			// One that a hand has broken is kept beside the new one.
-			if (!this.#load()) putAside(this.path, `${this.path}.broken`, newId());
+			if (!this.#load()) {
+				if (!this.isOurs) throw new Error(this.problem);
+				putAside(this.path, `${this.path}.broken`, newId());
+			}
 			const value = change(structuredClone(this.#value));
 			writeWhole(this.path, `${JSON.stringify(value, null, "\t")}\n`);
 			this.#value = value;
+			this.problem = "";
 			this.#look();
 			return value;
 		} finally {
@@ -143,17 +163,23 @@ export class Shared<T> {
 		}
 	}
 
-	/** False when what is in it is no JSON. Throws when it can't be read: then nothing is known of it. */
+	/** False when what is in it is no JSON, or not of its kind. Throws when it can't be read: then nothing is known of it. */
 	#load(): boolean {
 		const mark = this.#look();
 		if (mark === this.#mark) return true;
 		try {
 			const text = readText(this.path);
-			this.#value = text === null ? this.empty : (JSON.parse(text) as T);
+			const value: unknown = text === null ? this.empty : JSON.parse(text.replace(/^\uFEFF/, ""));
+			const isList = Array.isArray(this.empty);
+			if (typeof value !== "object" || !value || Array.isArray(value) !== isList || (Array.isArray(value) && value.includes(null)))
+				throw new SyntaxError(`it must be ${isList ? "a list: [ … ]" : "an object: { … }"}`);
+			this.#value = value as T;
 			this.#mark = mark;
+			this.problem = "";
 			return true;
 		} catch (error) {
 			if (!(error instanceof SyntaxError)) throw error;
+			this.problem = `Arbor can't read ${this.path}: ${error.message}. Mend it, or move it away. Until then nothing of it counts that wasn't read before, and Arbor changes nothing in it.`;
 			return false;
 		}
 	}
@@ -187,7 +213,7 @@ export class Lines {
 	}
 }
 
-function parse(line: Buffer | string): object | null {
+export function parse(line: Buffer | string): object | null {
 	try {
 		const value = line.length ? JSON.parse(line.toString()) : null;
 		return typeof value === "object" ? value : null;

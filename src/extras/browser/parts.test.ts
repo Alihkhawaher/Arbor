@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { madeUpContext, tempFolder } from "../../testing";
 import { address } from "./index";
 import { press } from "./keys";
 import { Hidden, isSecret } from "../secrets";
+import { placeOf, realOf, UNKNOWN } from "../place";
+import { Tabs } from "./index";
+import { BrowserTools } from "./tools";
 
 test("addresses are read as a person means them", () => {
 	expect(address("localhost:3000")).toBe("http://localhost:3000/");
@@ -35,4 +41,49 @@ test("secrets are known by their names and by what was typed", () => {
 	expect(hidden.clean(String.raw`"{\"token\":\"ab\\\"c\",\"n\":1}"`)).toBe(String.raw`"{\"token\":\"(hidden)\",\"n\":1}"`);
 	const form = (pin: string) => `--x\r\nContent-Disposition: form-data; name="pin"\r\n\r\n${pin}\r\n--x\r\nContent-Disposition: form-data; name="a"\r\n\r\nb\r\n--x--`;
 	expect(hidden.clean(form("12"))).toBe(form("(hidden)"));
+	expect(hidden.clean(`form-data; filename="b"; name="pin"\n\n12`)).toBe(`form-data; filename="b"; name="pin"\n\n(hidden)`);
+	expect(hidden.clean(`x eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc_-1 y`)).toBe("x (hidden) y");
+});
+
+test("no text takes long to be cleaned, whatever a page makes it of", () => {
+	const hidden = new Hidden();
+	for (const piece of [
+		'form-data; name="a"\n', 'form-data; name="a" ', "form-data; ", 'form-data; name="pin"\n\nx\n', `form-data; name="a"${"x".repeat(900)}\n`, "eyJaaaaaaaaaa-", "eyJaaaaaaaaaaaa.", '"a": "',
+		'\\"a\\": \\"', "a=", "a", "\\", '"', "Basic ", "Bearer aaaaaaa ", " ", "a%.[", '"a":', '"code":"1',
+	]) {
+		const text = piece.repeat(100_000 / piece.length);
+		const start = performance.now();
+		hidden.clean(text);
+		// Bun gives up a pattern after a second or so, and Node never.
+		expect([piece, performance.now() - start < 600]).toEqual([piece, true]);
+	}
+});
+
+test("a file on another computer is asked for each time, in Bypass too, and not even looked for before", async () => {
+	const folder = tempFolder();
+	const tools = new BrowserTools(new Tabs(folder), folder, () => {});
+	const [open] = tools.tools;
+	const urls = ["file://server.example/share/a.html", "file:////server.example/share/a.html", "file://///server.example/share/a.html", "file:///////server.example/share/a.html", "file:////%3F/UNC/server.example/share/a.html"];
+	if (process.platform === "win32") {
+		mkdirSync(join(folder, "in"));
+		// Only made, never followed: that would be a visit there.
+		// Not everybody on Windows may make one.
+		let made = true;
+		try {
+			symlinkSync("\\\\server.example\\share", join(folder, "in", "link"), "dir");
+		} catch {
+			made = false;
+		}
+		if (made) expect(realOf(join(folder, "in", "link", "a.html")).toLowerCase()).toBe("\\\\server.example\\share\\a.html");
+		urls.push("\\\\server.example\\share\\a.html", "\\\\?\\UNC\\server.example\\share\\a.html", ...(made ? ["in/link/a.html"] : []));
+	}
+	for (const url of urls) {
+		for (const asking of ["auto", "bypass"] as const) {
+			const needs = (await open.check({ url }, madeUpContext({ folder, asking }))).needs ?? [];
+			expect([url, needs.map(({ why, always, again }) => [why.includes("on another computer"), always, again])]).toEqual([url, [[true, true, undefined]]]);
+		}
+	}
+	writeFileSync(join(folder, "a.html"), "x");
+	expect((await open.check({ url: "a.html" }, madeUpContext({ folder }))).needs).toEqual([]);
+	expect(await placeOf(UNKNOWN)).toMatchObject({ kind: "web" });
 });

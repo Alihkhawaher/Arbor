@@ -2,7 +2,7 @@
 
 import type { ModelAnswer, Thinking } from "../api";
 import type { End, Out } from "./answer";
-import { all, argsOf, fitId, isObject, type Json, num, Print, str } from "./common";
+import { all, argsOf, fitId, isObject, type Json, num, Print, str, under } from "./common";
 import { type Ask, type Medium, parts } from "./files";
 import { thinkingFor } from "./table";
 import type { Talk } from "./talk";
@@ -65,8 +65,9 @@ export function messages(at: Target, ask: Ask, out: Out): Talk {
 		asked.thinking = { type: "adaptive", display: "summarized" };
 	} else if (thinking !== "default") {
 		const budget = Math.min(BUDGET[thinking] ?? 0, Math.floor(most / 2));
-		// In the middle of calls these want the thinking that led to them, which another model's calls don't have.
-		const begun = turns.at(-1)?.content[0].type !== "tool_result" || isThinking(turns.at(-2)?.content[0] ?? words(""));
+		// In a row of calls these want the thinking that began it, and don't think again within it. Another model's has none.
+		const last = turns.findLastIndex(({ role, content }) => role === "user" && content[0].type !== "tool_result");
+		const begun = last === turns.length - 1 || isThinking(turns[last + 1].content[0]);
 		if (budget >= 1024 && begun) asked.thinking = { type: "enabled", budget_tokens: budget };
 	}
 	const effort = line.think ? thinkingFor(line, model.id, thinking).reasoning_effort : thinking;
@@ -181,7 +182,7 @@ class Reader {
 				this.usage(event.usage);
 				out.count({ written: num(event.usage?.output_tokens) });
 				const reason = str(event.delta?.stop_reason);
-				if (reason) out.end = ENDS[reason] ?? "done";
+				if (reason) out.end = under(ENDS, reason) ?? "done";
 				break;
 			}
 			case "message_stop":

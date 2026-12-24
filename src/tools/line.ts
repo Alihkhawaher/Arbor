@@ -9,15 +9,20 @@ export interface Piece {
 	text: string; // Without its quotes. A bracket is `()` in it, a block `{}`, a variable its name.
 	open: boolean; // Something in it is only known when it runs.
 	quoted: boolean; // It began with a quote.
+	quote?: number; // How much of it stands before its first quote.
+	listed?: boolean; // PowerShell: a comma stands before it.
+	stars?: boolean; // A `*`, `?` or `[` outside of quotes is in it.
 }
 
 export interface Command {
 	words: Piece[];
 	writes: { name: Piece; adds: boolean }[]; // By `>` and `>>`.
 	calls: string[]; // Methods it calls, in small letters: `[io.file]::delete`, `replace`.
+	of?: string; // The method between whose brackets it stands.
 	texts: string[]; // Here-documents it reads.
 	reads: Piece[]; // Files that come to its input.
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
+	fromInner?: boolean; // It gets what another command gives as a file: `<(...)`.
 	before: string; // The sign before it: "", ";", "|", "&&", "||", "&".
 	depth: number;
 	value: boolean; // PowerShell: a value, not a command.
@@ -58,6 +63,7 @@ class Reader {
 		});
 		let command = blank("");
 		let called = false;
+		let listed = false;
 		const end = (before: string) => {
 			if (command.words.length || command.writes.length || command.calls.length || command.sets) this.commands.push(command);
 			command = blank(before);
@@ -75,7 +81,10 @@ class Reader {
 			}
 			const next = text[this.at + 1];
 			const starts = command.words.length === 0;
-			if (SPACE.test(c) || (isPower && c === ",")) this.at++;
+			if (SPACE.test(c) || (isPower && c === ",")) {
+				listed ||= c === ",";
+				this.at++;
+			}
 			else if ((c === "\\" && shell === "bash" && next === "\n") || (c === "`" && isPower && next === "\n")
 				|| (c === "^" && shell === "cmd" && next === "\n")) this.at += 2;
 			else if (c === "\n" || c === "\r") {
@@ -111,6 +120,8 @@ class Reader {
 					end(command.before);
 					continue;
 				}
+				if (listed) word.listed = true;
+				listed = false;
 				command.words.push(word);
 				if (isPower && word.text === "--%") throw new Unclear();
 				if (isPower && word.text.endsWith("{}") && BLOCKS.test(command.words[0].text)) end(";");
@@ -130,6 +141,7 @@ class Reader {
 		if (inner) {
 			this.at++;
 			this.code(")");
+			command.fromInner ||= sign === "<";
 			return true;
 		}
 		const same = this.match(/&?[ ]?(?:\d+|-)(?=$|[\s;|&)}])/y);
@@ -209,6 +221,7 @@ class Reader {
 				word.text += inside.replace(/^\r?\n/, "");
 				if (next === '"') this.within(inside);
 			} else if (c === "'" && shell !== "cmd") {
+				word.quote ??= word.text.length;
 				this.at++;
 				word.text += this.until("'");
 				while (isPower && text[this.at] === "'") {
@@ -221,14 +234,19 @@ class Reader {
 				this.at += 2;
 			} else if (c === "`") this.backtick(open);
 			else if (c === "$" && shell !== "cmd") this.variable(open);
+			// `ri('a')` is `ri ('a')`.
+			else if (isPower && c === "(" && !command.words.length && !command.value && /^[a-z][\w-]*$/i.test(word.text)) break;
 			else if (isPower && "({".includes(c)) {
 				const [, call] = c === "(" ? (/((?:\[[\w.]+\]::|(?<=\.|::))\w+)$/.exec(word.text.slice(-120)) ?? []) : [];
 				if (call) command.calls.push(call.toLowerCase());
 				this.at++;
+				const inner = this.commands.length;
 				this.code(c === "(" ? ")" : "}");
+				if (call) for (const one of this.commands.slice(inner)) one.of ??= call;
 				open(c === "(" ? "()" : "{}");
 			} else {
 				if (c === "%" && shell === "cmd") word.open = true;
+				if ("*?[".includes(c)) word.stars = true;
 				word.text += c;
 				this.at++;
 			}
@@ -239,6 +257,7 @@ class Reader {
 
 	private doubled(word: Piece, open: (as: string) => void): void {
 		const { text, shell } = this;
+		word.quote ??= word.text.length;
 		this.at++;
 		for (;;) {
 			const c = text[this.at];

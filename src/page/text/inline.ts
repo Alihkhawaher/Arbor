@@ -19,7 +19,8 @@ interface Run {
 const SPECIAL = /[\\`*_~![<\n]|\bhttps?:\/\//g;
 const WORD = /[\p{L}\p{N}]/u;
 const SIGN = /[\p{P}\p{S}]/u;
-const TO = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+// No two parts of it can take the same letters in turn: a text made for that would freeze the page.
+const TO = /^\(\s*(?!\s)(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 /** A link's text is not looked for further than this. */
 const FAR = 2000;
 
@@ -42,16 +43,17 @@ function closings(text: string): Map<number, number> {
 
 /** An address in plain text goes on to the next space, without the full stop or bracket that belongs to the sentence. */
 function bare(text: string, at: number): string {
-	let found = /^[^\s<>"`|]+/.exec(text.slice(at, at + FAR))?.[0] ?? "";
-	for (;;) {
-		const last = found.at(-1) ?? "";
-		const count = (sign: string) => found.split(sign).length;
-		if (/[.,;:!?'*_~]/.test(last) || (last === ")" && count(")") > count("(")) || (last === "]" && count("]") > count("["))) {
-			found = found.slice(0, -1);
-		} else {
-			return found;
-		}
+	const found = /^[^\s<>"`|]+/.exec(text.slice(at, at + FAR))?.[0] ?? "";
+	const count = (sign: string) => found.split(sign).length;
+	/** Closed more often than opened. */
+	const over: Record<string, number> = { ")": count(")") - count("("), "]": count("]") - count("[") };
+	let end = found.length;
+	for (; end; end--) {
+		const last = found[end - 1];
+		if (over[last] > 0) over[last]--;
+		else if (!/[.,;:!?'*_~]/.test(last)) break;
 	}
+	return found.slice(0, end);
 }
 
 /** A link's name has no links of its own: a press would go to another place than the tip says. */
@@ -268,18 +270,24 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 	return plain(done);
 }
 
-/** What stands beside a link whose name is an address, but not the one it leads to. The host as the net knows it, without look-alike letters. */
+/** What looks like a host, by a name or by numbers, anywhere in a text. It is looked for only where a word begins, and has few parts, or a long word takes seconds. */
+const HOST = /(?<![\p{L}\p{N}-])(?:[\p{L}\p{N}-]+\.){1,30}(?:[xX][nN]--[a-zA-Z\d-]+|\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\d.])/gu;
+
+/**
+ * What stands beside a link in whose name is an address, but not the one it leads to, and beside each address with a user's name before
+ * its host. The host as the net knows it, without look-alike letters.
+ */
 export function leadsElsewhere(name: string, to: string): string | null {
-	const at = name.search(/https?:\/\//i);
-	const said = at >= 0 ? bare(name, at) : /^\s*((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?)\s*$/u.exec(name)?.[1];
-	if (!said) return null;
 	try {
 		const real = new URL(to);
-		const full = /^https?:/i.test(said);
-		const shown = new URL(full ? said : `https://${said}`);
-		const host = (url: URL) => url.host.replace(/^www\./, "");
-		if (host(shown) !== host(real)) return real.host;
-		return !full || shown.href.replace(/\/$/, "") === real.href.replace(/\/$/, "") ? null : to;
+		if (real.username || real.password) return real.host;
+		const host = (url: string) => new URL(url).host.replace(/^www\./, "");
+		const whole = [...name.matchAll(/https?:\/\//gi)].map(({ index }) => bare(name, index));
+		// Letters that nobody sees are out, and what only looks like a full stop is one.
+		const rest = name.replace(/https?:\/\/\S*/gi, " ").normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/[\u3002\ua4f8\u0701\u0702]/g, ".");
+		const said = [...whole, ...(rest.match(HOST) ?? []).map((one) => `${real.protocol}//${one}`)];
+		if (said.some((one) => host(one) !== host(to))) return real.host;
+		return !whole.length || new URL(whole[0]).href.replace(/\/$/, "") === real.href.replace(/\/$/, "") ? null : to;
 	} catch {
 		return to;
 	}

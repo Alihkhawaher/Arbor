@@ -4,13 +4,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
 import type { VaultStore } from "../vault/store";
+import { isOpenName } from "../vault/tools";
 import type { McpTool } from "./client";
-import { faultOf, identity, isOn, namesIn, stowed } from "./entry";
+import { faultOf, identity, isOn, namesIn, placeOf, stowed } from "./entry";
 import { soundsFinal, toolName, vaultPlace } from "./names";
 import { Server } from "./server";
 
@@ -21,18 +22,20 @@ export const FIRST = {
 const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
 export const FREE = "approvals.mcp";
 
-/** Raised when lists that were kept before are no good any more: they are asked for again. */
-const FORM = 2;
+/** Raised when what is kept changes its form. Lists of tools from before 2 are no good and are asked for again. */
+const FORM = 3;
 
 /** What is kept of a server. */
 interface Kept {
 	form?: number;
 	identity: string; at: number; tools: McpTool[];
+	place?: string; // The address that the names in `may` were typed in for; see `placeOf`.
 	/**
 	 * Names in the vault that this entry may read: what was typed into it, and what the user saved. Not for another address or
 	 * program.
 	 */
 	may: string[];
+	had?: string[]; // Those that it might read for the same address, before it was changed in the file. A save gives them back.
 	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
 }
 
@@ -55,8 +58,12 @@ export class Servers implements McpServers {
 
 	start(host: Host): void {
 		this.host = host;
-		this.begin();
 		void this.wake();
+	}
+
+	/** A picture or a sound that a tool gave stays as long as its session. */
+	sessionGone(session: string): void {
+		rmSync(join(this.folder, "mcp-files", session), { recursive: true, force: true });
 	}
 
 	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
@@ -75,15 +82,24 @@ export class Servers implements McpServers {
 
 	private keptOf(name: string, row: Fields): Kept {
 		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
-		if (kept?.identity !== identity(row))
-			return { identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {} };
-		return kept.form === FORM ? kept : { ...kept, at: 0, tools: [] };
+		const now = identity(row);
+		const isSame = kept?.identity === now || (kept && kept.form !== FORM && kept.identity === identity(row, false));
+		if (!isSame) {
+			const had = kept?.place === placeOf(row) ? [...new Set([...kept.may, ...(kept.had ?? [])])] : [];
+			return { identity: now, at: 0, tools: [], may: [], had, round: kept?.round ?? {} };
+		}
+		return { ...kept, identity: now, ...((kept.form ?? 0) < 2 ? { at: 0, tools: [] } : {}) };
 	}
 
 	private keep(name: string, row: Fields, change: Partial<Kept>): void {
 		this.kept.change((all) => {
-			all[name] = { ...this.keptOf(name, row), form: FORM, ...change };
+			all[name] = { ...this.keptOf(name, row), form: FORM, place: placeOf(row), ...change };
 		});
+	}
+
+	/** The names of those that are on, at once: whether they answer is another matter. */
+	on(): string[] {
+		return Object.entries(this.rows()).filter(([, row]) => isOn(row)).map(([name]) => name);
 	}
 
 	/** Brings what runs in line with the file, which another program or the user may have changed. */
@@ -101,13 +117,20 @@ export class Servers implements McpServers {
 
 	/** Puts secrets that somebody typed into the file into the vault. */
 	private async tidy(): Promise<void> {
-		for (const [name, row] of Object.entries(this.rows())) await this.stow(name, row);
+		for (const [name, row] of Object.entries(this.rows())) {
+			const next = await this.stow(name, row);
+			// At once: later nobody could tell whether its folder or environment is still the one from before.
+			const { [name]: kept } = this.kept.read() as Record<string, Kept>;
+			if (kept && kept.form !== FORM) this.keep(name, next, {});
+		}
 	}
 
 	private async stow(name: string, row: Fields): Promise<Fields> {
 		const secrets: [string, string][] = [];
 		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
 		if (next === row) return row;
+		// First, so that nobody reads the new ones for the address from before, which may have had them under the same names.
+		this.keep(name, next, {});
 		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
 		const { may } = this.keptOf(name, next); // Without the new secrets it is what it was: one in `args` was only typed in anew.
 		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
@@ -123,8 +146,11 @@ export class Servers implements McpServers {
 		});
 	}
 
+	/** Nobody waits for it. What goes wrong, such as a full disk, is said to whoever opens the page of the servers. */
+	private readonly wake = () => this.startNew().catch(() => {});
+
 	/** Starts what has no list of tools yet, or an old one. */
-	private async wake(): Promise<void> {
+	private async startNew(): Promise<void> {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
 			if (!isOn(row) || faultOf(row) || this.running.get(name)?.state === "signIn") continue;
@@ -143,12 +169,19 @@ export class Servers implements McpServers {
 		const who = `the MCP server ${name}`;
 		const server = new Server(name, row, {
 			secret: async (secret, session) => {
-				if (!this.keptOf(name, row).may.includes(secret))
-					throw new Error(
-						`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. Save the `
-							+ `entry once in Settings, MCP servers, to allow that.`
-					);
-				return this.vault.get(secret, who, session);
+				const check = () => {
+					if (!this.keptOf(name, row).may.includes(secret))
+						throw new Error(
+							`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. `
+								+ `Save the `
+								+ "entry once in Settings, MCP servers, to allow that. For another address the key has to be typed "
+								+ `in again.`
+						);
+				};
+				check();
+				const value = await this.vault.get(secret, who, session);
+				check(); // The entry may have got another address meanwhile, and this may be the key for that one.
+				return value;
 			},
 			readSignIn: () => this.vault.get(`${place}/sign-in`, who),
 			keepSignIn: (value) => this.vault.change(`${place}/sign-in`, value, who, `Sign-in for the MCP server ${name}`),
@@ -228,17 +261,18 @@ export class Servers implements McpServers {
 		const server = this.server(name, row);
 		return this.result(
 			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context.session.id), server,
+			join(this.folder, "mcp-files", context.session.id),
 		);
 	}
 
-	private result(result: Fields, server: Server): ToolResult {
+	private result(result: Fields, server: Server, folder: string): ToolResult {
 		const texts: string[] = [];
 		const files: string[] = [];
 		const add = (data: unknown, kind: unknown) => {
 			const bytes = Buffer.from(textOf(data), "base64");
 			const type = textOf(kind).split("/").at(-1)?.replace(/^x-|\+.*$|[^a-z0-9]/g, "") || "bin";
 			const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
-			const file = join(this.folder, "mcp-files", `${hash}.${{ jpeg: "jpg", mpeg: "mp3" }[type] ?? type}`);
+			const file = join(folder, `${hash}.${{ jpeg: "jpg", mpeg: "mp3" }[type] ?? type}`);
 			if (!existsSync(file)) writeWhole(file, bytes);
 			files.push(file);
 			texts.push(`[${textOf(kind) || "a file"}: ${file}]`);
@@ -293,6 +327,13 @@ export class Servers implements McpServers {
 		if (fault) throw new Error(fault);
 		await this.look();
 		if (clean !== was && this.rows()[clean]) throw new Error(`There is a server named ${clean} already.`);
+		// A key belongs to the address that it was typed in for. Names without an owner are the user's, for whatever they like.
+		const { [was ?? clean]: kept } = this.kept.read() as Record<string, Kept | undefined>;
+		const own = kept?.place === placeOf(config) ? [...kept.may, ...(kept.had ?? [])] : [];
+		const foreign = namesIn(config).filter((secret) => !isOpenName(secret) && !own.includes(secret));
+		if (foreign.length)
+			throw new Error(`Not saved: ${foreign.join(" and ")} in the vault ${foreign.length > 1 ? "were" : "was"} given for `
+				+ `${kept?.place || "something else"}, not for this. Type the key itself in the place of \${vault:...}.`);
 		let row = config;
 		if (was && was !== clean) {
 			// Its secrets go with it.
@@ -315,10 +356,10 @@ export class Servers implements McpServers {
 			Object.assign(rows, Object.fromEntries(all));
 		});
 		if (was && was !== clean) await this.forget(was);
-		const own = `${vaultPlace(clean)}/`;
-		this.keep(clean, row, { may: namesIn(row) });
+		const place = `${vaultPlace(clean)}/`;
+		this.keep(clean, row, { may: namesIn(row), had: [] });
 		for (const secret of await this.vault.names()) {
-			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
+			if (secret.startsWith(place) && secret !== `${place}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");
 		}
 		this.changed();

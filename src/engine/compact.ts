@@ -4,7 +4,7 @@
  */
 
 import { type ContextUse, ModelError, type ModelInfo, type ModelMessage } from "../api";
-import { type Entry, idOf, INTERRUPTED, type Log, type MessageEntry } from "./log";
+import { type Entry, idOf, INTERRUPTED, isGiven, type Log, type MessageEntry } from "./log";
 import type { Turn } from "./turn";
 
 const ONE_MEDIA = 1_500;
@@ -217,7 +217,7 @@ function asking(messages: ModelMessage[], words: string): ModelMessage[] {
 	return messages;
 }
 
-const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && !entry.blocked && entry.from.by === "user";
+const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && isGiven(entry);
 const shorten = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[…]` : text);
 
 /** The number from which on all stays: at most `room` tokens, no call without its results, and all that nobody has answered. */

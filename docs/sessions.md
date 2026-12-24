@@ -29,43 +29,92 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
   message box.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
-  turn.
+  turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
+  taken back, as the hook has to look at it first.
+- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
+  the next turn has begun, it is gone when the page is loaded again.
+- **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an
+  answer until the user writes again. What had to go on waiting is kept in the session's folder: for a hook that has to look at it, after a
+  *Not now* to messages of other sessions, or for another window that works on the session. After the next start it is shown as waiting
+  again, with the session's chat. It begins nothing by itself: it goes in with the next turn, before what is written then, or can be taken
+  back. When the chat is only made shorter, it goes on waiting.
+- **A file in that folder that is no message** as Arbor writes them is put aside, into `inbox.odd/`, and the chat says so.
 - **Files** given with a message are kept as they were when it was sent, in the session's own folder.
 
 ## Sub sessions
 
 A model can start a session (`start_session`) for a piece of work, on another model if it wants, and goes on or ends its turn. When
-the new one is done, its last answer comes back as a message, whether it finished, failed or was stopped.
+the new one is done, its last answer comes back as a message, whether it finished, failed or was stopped. When one that failed is tried
+again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
 - It may do no more than its parent: Bypass only if that has it, Plan if that plans. Work in another folder asks first.
-- Three levels at most, five starts within ten minutes, six messages within one, so that sessions can't keep each other busy for
-  ever.
+- Three levels at most, five starts within ten minutes, six messages within one.
+- After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
+  each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.
+  `arbor -p` has nobody to ask: there it rests. The count begins anew when Arbor starts.
 - The user can start one too, from the list of sessions, and can talk to any of them.
 
 Any session can read what another one said last, and send it a message (`list_sessions`, `read_session`, `send_to_session`). The
 answer comes as a message as well; nobody waits in a loop.
 
-**Whose words count.** A message from a session's own sub session or parent counts like the user's. Words from any other session,
-from a timer that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and
-a lasting yes given in it ends with the user's next message. The same goes for a parent in Auto that writes to a sub session in
-Bypass: it can't have things done there that it would have to ask for itself.
+**Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
+there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
+that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
+yes given in it ends with the user's next message. If such a turn failed, its words are still unanswered: the turn that goes on with
+them asks as well, also when the user writes something. All this holds also for a message from another window that says it is the user's: any
+program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to
+a sub session in Bypass: it can't have things done there that it would have to ask for itself.
+
+A message that waited when Arbor closed asks more for the same reason, also when the user wrote it. It lies in a file, and a command that an
+agent runs can write such a file, too, and read whatever Arbor could sign it with. Taken back into the message box and sent again, it is the
+user's.
 
 In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
 changes.
 
+## Deleting
+
+A deleted session ends, and so do its sub sessions, which are deleted with it. Their folders go to `trash/` in Arbor's folder, whole, and
+stay there until the user empties it. Copies of files from before its messages are gone.
+
 ## Going back
 
 Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. Of the files only what this session did goes back; the chat names what stayed as it
-was. The restore itself can be undone until the chat goes on. The chat's file keeps
-everything; going back is a line in it, too.
+back to before it: the files, the chat, or both. Of the files only what this session did goes back.
+
+Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
+restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
+possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it. A failed
+turn that went with the restore is back as well, and can be tried again.
+
+The chat's file keeps everything; going back is a line in it, too.
+
+## Sessions that a schedule begins
+
+They are like any other, with three differences: such a session is always in Auto, it has no parent, and its first message says which
+schedule it is from. What it asks waits for the user. When there is no model, or its provider, folder or project is gone, no session is
+made, and whoever wanted it hears why. That goes for a sub session, too: the model that starts it gets the reason.
+
+## A chat as a file
+
+A chat can be saved as Markdown, all of it, also while the session works: then as it is at that moment.
+
+- **What is in it:** the name, folder, model and days at the top. Then each message with who wrote it and when, each answer, and each step
+  as a row that opens to its detail and result. A result ends after 2,000 characters, and says so. Files stand there by their paths. It
+  says where the chat went back to an earlier message, and where a summary took the place of the older part.
+- **What isn't:** the system prompt, the notes in brackets, the thinking, and what was taken back.
+- **What somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
+  are lower than the file's own, and a picture is a link, so that opening the file loads nothing. For that a block of code inside a list
+  moves to the start of the line. In a few places, as in code that stands in a quote, "<" is to be read as "&lt;".
+
+It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`.
 
 ## Several programs
 
 Each window has an engine of its own on the same folder. A session is worked on by one program at a time, the one that has claimed
-it. A message sent to it from another window waits in its folder and goes in at its next step. All windows see the same list, two
-seconds late at most. A program that crashed holds nothing: after a minute and a half without a sign of life another one takes its
+it. A message sent to it from another window waits in its folder and goes in at its next step. The window that it was sent from shows it as
+waiting until then. All windows see the same list, two seconds late at most. A program that crashed holds nothing: after a minute and a half without a sign of life another one takes its
 sessions.
 
 ## Tasks that come along

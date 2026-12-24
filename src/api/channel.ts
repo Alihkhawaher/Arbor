@@ -9,7 +9,10 @@ import type { Program } from "./program";
 
 export type Service = Exclude<keyof Program, "listen">;
 
-const SERVICES: readonly Service[] = ["backend", "shell", "workspace", "mcp", "vault", "connectors", "memory", "browser"];
+/** By name, so that none can be forgotten. */
+const SERVICES = Object.keys({
+	backend: 1, shell: 1, workspace: 1, mcp: 1, vault: 1, connectors: 1, memory: 1, browser: 1, schedules: 1,
+} satisfies Record<Service, 1>) as Service[];
 
 export type ToProgram = { ask: number; of: Service; call: string; args: unknown[] };
 export type ToPage = { answer: number; value: unknown } | { answer: number; error: string; loads?: true } | { event: Event };

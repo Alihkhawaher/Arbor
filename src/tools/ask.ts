@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Tool } from "../api";
 import { listOf, neededText, oneLine, schema } from "./args";
-import { slashes } from "./files";
+import { leadsFar, slashes } from "./files";
 import { projectFolders } from "./ignore";
 
 export const askTool: Tool = {
@@ -46,8 +46,13 @@ export function heading(text: string): Record<string, string> {
 const FOLDERS = [".arbor/skills", ".agents/skills", ".claude/skills"];
 
 export class Skills {
-	/** `own`: the folder of the user's, then that of Arbor's own. `off`: the names of those that the user turned off. */
-	constructor(private readonly own: string[], private readonly off: () => string[] = () => []) {}
+	/** `own`: the folder of the user's, then that of Arbor's own. `off`: the names of those that the user turned off. `servers`: the MCP servers. */
+	constructor(private readonly own: string[], private readonly off: () => string[] = () => [], private readonly servers: () => string[] = () => []) {}
+
+	/** One of Arbor's own may say at its top that it is for one system (`platform`) or for the tools of one MCP server (`server`) alone. */
+	private fits({ platform = process.platform, server }: Record<string, string>): boolean {
+		return platform === process.platform && (!server || this.servers().includes(server));
+	}
 
 	/** The user's go before a project's of the same name, as anybody may have written those, and both before Arbor's own. */
 	all(folder: string): Skill[] {
@@ -56,10 +61,12 @@ export class Skills {
 		const [users, ...ofArbor] = this.own;
 		const trusted = new Set<Skill>();
 		for (const place of [...(users ? [users] : []), ...ofProject, ...ofArbor]) {
-			for (const entry of existsSync(place) ? readdirSync(place).sort() : []) {
+			for (const entry of !leadsFar(place) && existsSync(place) ? readdirSync(place).sort() : []) {
 				const file = join(place, entry, "SKILL.md");
-				if (!existsSync(file)) continue;
-				const { name = entry, description = "" } = heading(readFileSync(file, "utf8"));
+				if (leadsFar(file) || !existsSync(file)) continue;
+				const top = heading(readFileSync(file, "utf8"));
+				if (ofArbor.includes(place) && !this.fits(top)) continue;
+				const { name = entry, description = "" } = top;
 				const first = found.get(name.toLowerCase());
 				const skill = { name, about: oneLine(description, 400), folder: realpathSync(join(place, entry)) };
 				if (!first) found.set(name.toLowerCase(), skill);

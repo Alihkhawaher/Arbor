@@ -280,7 +280,7 @@ try {
 	await until("the held answer", () => server.holding())
 	await make("sessions", async () => {
 		await unfold("Mend the cart")
-		await autumn.click("[role=log]")
+		await autumn.click("[role=list][aria-label=Session]")
 	})
 	server.release()
 	await autumn.sees("wide and narrow.")

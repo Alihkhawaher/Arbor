@@ -2,8 +2,9 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
+import { fileOf, siteOf, UNKNOWN } from "../place";
 import { type Hidden, isSecret } from "../secrets";
-import { BUSY, type Connection, type Told } from "./connection";
+import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
 
@@ -16,6 +17,8 @@ const KEPT = 1_000;
 const SIDE = 3_000;
 /** So long after its last touch the user counts as using the page: the model waits. */
 const USING = 5_000;
+/** Where an element is pressed, across and down: its middle, or beside that when something lies over it, as a tip does. */
+const POINTS = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
 /** Nobody fetches the pictures any more: no new ones are made. */
 const UNWATCHED = 3_000;
 
@@ -29,11 +32,15 @@ export interface Request {
 /** `from`: where the page was then. */
 export interface Said { kind: string; text: string; where: string; from: string }
 export interface Reading { title: string; url: string; text: string; top: number; height: number; view: number }
-/** One frame of the page, and the world in it where our scripts are. */
-interface Frame { id: string; session: string; world: string }
+/** One frame of the page, and the world in it where our scripts are. `origin`: whose the browser says it is; "://" when it doesn't. */
+interface Frame { id: string; session: string; world: string; origin: string }
+/** Where a frame is, the one around it, and where it was before. */
+interface Stand { url: string; parent: string; last: string }
 export interface Element { frame: Frame; object: string }
-/** `does`: what a click on it, or Enter in it, seems to do. `url`: of the frame that it is in. */
-export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; url: string }
+/** A point of the page, and the frames it leads through to what it was taken of. `node`: a frame's element in the one around it. */
+interface Spot { x: number; y: number; way: { session: string; x: number; y: number; frame?: string; node?: number }[] }
+/** `does`: what a click on it, or Enter in it, seems to do. `frame`: the id of the frame that it is in. */
+export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; frame: string }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
 /** What a page needs of the browser around it. */
@@ -66,14 +73,35 @@ export class Page {
 	private readonly frames = new Map<string, Frame>();
 	/** The page's own session and those of frames that run apart, with the one each hangs on. */
 	private readonly sessions = new Map<string, { parent: string; frame: string }>();
-	/** The address of each frame with the one around it, and the files that the page took pictures and the like from. */
-	private readonly places = new Map<string, { url: string; parent: string }>();
+	/** Each frame, the page itself first; and the files that the page took pictures and the like from. */
+	private readonly places = new Map<string, Stand>();
 	private readonly taken = new Set<string>();
+	/** The browser gives each page that comes a number: that of the one here, and of the last that Arbor itself opened. */
+	private loader = "";
+	private ours = "";
+	/** The numbers of pages that answered a form; what the last deed on the page did; and what led to the page here, if that was a form. */
+	private readonly forms = new Set<string>();
+	deed: About["does"] = "";
+	resends: About["does"] = "";
+	/** The other computer that the user let this page read files of. */
+	private server = "";
+	/** While a deed is done: fails when the page went elsewhere since it was judged, so that nothing meant for one page reaches another. */
+	private sure = () => {};
+	private meant = "";
+	/** The frame that has the focus, as it was judged. */
+	private focused = "";
+	/** While the model presses something: the script by which each new frame begins shut, of each session. */
+	private readonly shut = new Map<string, Promise<string>>();
+	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
+	private turn: Promise<unknown> = Promise.resolve();
+	private readonly leaving = new Set<() => void>();
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
-	/** `target` is also the id of its main frame. */
-	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, private readonly maker = "") {
+	/** `target` is also the id of its main frame. `maker`: whose page opened it; "" for one that Arbor opened. */
+	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "") {
+		if (maker) this.ours = "none";
+		this.places.set(target, { url: this.url, parent: "", last: maker });
 		this.begin(main, "", target);
 	}
 
@@ -82,7 +110,11 @@ export class Page {
 		return { id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1 };
 	}
 
-	private call = (method: string, params: object = {}, most?: number, session = this.main) => this.browser.call(session, method, params, most);
+	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
+		if (!/Session with given id not found/.test(error.message)) throw error;
+		this.leave(session);
+		throw new Error(GONE);
+	});
 
 	/** Everything a session needs is sent at once, before the page's first own line runs. */
 	private begin(session: string, parent: string, frame: string): void {
@@ -90,14 +122,25 @@ export class Page {
 		const tell = (method: string, params?: object) => this.browser.tell(session, method, params);
 		for (const part of ["Page", "Runtime", "Log"]) tell(`${part}.enable`);
 		tell("Network.enable", { maxPostDataSize: 65_536 });
+		tell("Fetch.enable", { patterns: [{ urlPattern: "file:*" }] });
 		tell("Runtime.addBinding", { name: BINDING, executionContextName: WORLD });
 		tell("Page.addScriptToEvaluateOnNewDocument", { source: SCRIPT, worldName: WORLD, runImmediately: true });
 		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] });
+		if (this.shut.size) this.shutNew(session);
 		if (session === this.main) {
 			this.measure();
 			tell("Emulation.setFocusEmulationEnabled", { enabled: true });
 		}
 		tell("Runtime.runIfWaitingForDebugger");
+	}
+
+	/** A session has ended, and with it all below it: of those the browser tells nothing. */
+	leave(session = this.main): void {
+		if (!this.sessions.delete(session)) return;
+		for (const [id, { parent }] of this.sessions) if (parent === session) this.leave(id);
+		this.drop((frame) => frame.session === session);
+		this.browser.drop(session);
+		for (const go of this.leaving) go();
 	}
 
 	lives(): Promise<boolean> {
@@ -114,13 +157,13 @@ export class Page {
 
 	private readonly events: Record<string, (told: Told, session: string) => void> = {
 		"Target.attachedToTarget": ({ sessionId, targetInfo }, session) => this.begin(sessionId, session, targetInfo.targetId),
-		"Target.detachedFromTarget": ({ sessionId }) => {
-			this.sessions.delete(sessionId);
-			this.drop((frame) => frame.session === sessionId);
-		},
+		"Target.detachedFromTarget": ({ sessionId }) => this.leave(sessionId),
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
-			if (context.name === WORLD && id) this.frames.set(id, { id, session, world: context.uniqueId });
+			if (context.name !== WORLD || !id) return;
+			this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
+			// One that was left while it was shut, or began so, would stay so.
+			if (!this.shut.size) this.browser.tell(session, "Runtime.callFunctionOn", { functionDeclaration: "() => arbor.open()", uniqueContextId: context.uniqueId });
 		},
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
@@ -141,17 +184,32 @@ export class Page {
 		"Page.frameStartedLoading": ({ frameId }) => frameId === this.target && this.load(true),
 		"Page.frameStoppedLoading": ({ frameId }) => frameId === this.target && this.load(false),
 		"Page.frameNavigated": ({ frame }) => {
-			const url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
-			if (frame.id === this.target) {
-				this.places.clear();
-				this.taken.clear();
-				this.went(url);
-			} else this.places.set(frame.id, { url, parent: frame.parentId ?? this.places.get(frame.id)?.parent ?? "" });
+			const url: string = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
+			const parent = frame.parentId ?? this.places.get(frame.id)?.parent ?? "";
+			// Of a file that wasn't let through nothing is there.
+			const stand = { url: frame.unreachableUrl && !this.opens(url) ? "about:blank" : url, parent, last: this.whose(frame.id) };
+			if (frame.id !== this.target) return void this.places.set(frame.id, stand);
+			this.places.clear();
+			this.places.set(frame.id, stand);
+			this.taken.clear();
+			this.loader = frame.loaderId;
+			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
+			this.went(url);
 		},
 		// An empty one goes nowhere: a page can write into it all the same.
-		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId }),
+		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId, last: "" }),
 		"Page.frameDetached": ({ frameId, reason }) => reason === "remove" && this.places.delete(frameId),
-		"Page.navigatedWithinDocument": ({ frameId, url }) => frameId === this.target && this.went(url),
+		"Page.navigatedWithinDocument": ({ frameId, url }) => {
+			const stand = this.places.get(frameId);
+			if (stand) stand.url = url;
+			if (frameId === this.target) this.went(url);
+		},
+		"Fetch.requestPaused": ({ requestId, request }, session) => {
+			if (this.opens(request.url)) return this.browser.tell(session, "Fetch.continueRequest", { requestId });
+			this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+			const word = "The page wanted a file that leads to another computer. It wasn't fetched: that needs the user's yes, for which browser_open asks.";
+			if (!this.news.includes(word)) this.news.push(word);
+		},
 		"Page.javascriptDialogOpening": ({ type, message }, session) => {
 			const yes = this.accept || type === "alert" || type === "beforeunload";
 			this.browser.tell(session, "Page.handleJavaScriptDialog", { accept: yes });
@@ -165,7 +223,9 @@ export class Page {
 			this.load(false);
 			this.drop(() => true);
 		},
-		"Network.requestWillBeSent": ({ requestId, request, type, timestamp, redirectResponse }, session) => {
+		"Network.requestWillBeSent": ({ requestId, loaderId, request, type, timestamp, redirectResponse }, session) => {
+			// A redirect can make a plain request of a form.
+			if (requestId === loaderId) this.forms[request.method === "GET" ? "delete" : "add"](loaderId);
 			const before = redirectResponse && this.request(session, requestId);
 			if (before) this.answered(before, redirectResponse, timestamp);
 			if (/^(data|blob):/.test(request.url)) return;
@@ -227,7 +287,7 @@ export class Page {
 
 	private say(kind: string, text: string, at?: { url?: string; lineNumber?: number }): void {
 		const where = at?.url ? `${at.url}:${(at.lineNumber ?? 0) + 1}` : "";
-		this.said.push({ kind, text: this.around.hidden.clean(text).slice(0, 4_000), where, from: this.url });
+		this.said.push({ kind, text: this.around.hidden.clean(text.slice(0, 20_000)).slice(0, 4_000), where, from: this.whose() });
 		if (this.said.length > KEPT) this.told.said = Math.max(0, this.told.said - this.said.splice(0, KEPT / 10).length);
 	}
 
@@ -257,14 +317,37 @@ export class Page {
 	}
 
 	/** The addresses of all that it shows: its own, those of its frames, and for a picture of it those of its pictures from files. */
-	shows = (pictures: boolean): string[] => [this.target, ...this.places.keys()].map((id) => this.whose(id)).concat(pictures ? [...this.taken] : []);
+	shows = (pictures: boolean): string[] => [...this.places.keys()].map((id) => this.whose(id)).concat(pictures ? [...this.taken] : []);
 
-	/** The address that a frame counts as, without one the page itself: what a page writes into a frame or a window of its own is that page's. */
+	/**
+	 * The address that a frame counts as, without one the page itself. One without an address of its own is of whoever made it, and that
+	 * is what the browser says. Where it doesn't, as of `data:` or in a sandbox, only a page that Arbor itself opened is no stranger's.
+	 */
 	whose(id = this.target): string {
-		const { url, parent } = this.places.get(id) ?? { url: this.url, parent: "" };
-		const maker = /^blob:(https?:.*)/.exec(url)?.[1];
-		if (maker || !/^(about|data|blob):/.test(url)) return maker ?? url;
-		return id === this.target ? this.maker || url : this.whose(parent || this.target);
+		const { url, parent, last } = this.places.get(id) ?? { url: UNKNOWN, parent: "", last: "" };
+		if (!/^(about|data|blob):/.test(url)) return url;
+		const { origin = "" } = this.frames.get(id) ?? {};
+		if (/^https?:/.test(origin)) return origin;
+		if (id === this.target && this.loader === this.ours) return url;
+		const file = origin === "file://" ? (parent ? this.whose(parent) : last) : "";
+		return file.startsWith("file:") ? file : UNKNOWN;
+	}
+
+	/** Whether the page may have this file: what leads to another computer only from the one that the user said yes to. */
+	private opens = (url: string) => ["", this.server].includes(serverOf(url));
+
+	/** From here on, until it is `done`, a deed is meant for the page as it is now. */
+	mean(frame = this.target): () => void {
+		const at = () => [this.target, frame].map((id) => siteOf(this.whose(id))).join(" ");
+		const before = at();
+		this.meant = this.loader;
+		return (this.sure = () => {
+			if (at() !== before) throw new Error(`The page has changed since this was planned, so nothing more was done. It is at ${this.url} now; look at it with browser_read.`);
+		});
+	}
+
+	done(): void {
+		[this.accept, this.meant, this.sure] = [false, "", () => {}];
 	}
 
 	/** What went wrong since the model last looked, and what else it should know. */
@@ -362,83 +445,199 @@ export class Page {
 
 	/** What using it would do. Null: what has the focus. */
 	async about(element: Element | null, enter: boolean): Promise<About | null> {
-		const of = ({ id }: Frame) => ({ url: this.whose(id) });
-		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), ...of(element.frame) };
+		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), frame: element.frame.id };
+		this.focused = this.target;
 		for (const frame of await this.all()) {
 			const about = await this.inside(frame, "(enter) => arbor.about(null, enter)", [enter]).catch(() => null);
-			if (about) return { ...about, ...of(frame) };
+			if (about) return { ...about, frame: (this.focused = frame.id) };
 		}
 		return null;
 	}
 
-	/** Its middle, scrolled into sight, in the page's pixels. Null: it takes no place on the page. */
-	private async middle({ frame, object }: Element): Promise<{ x: number; y: number } | null> {
+	/** How far a frame that runs apart, or the page, is scrolled, and how large it is. */
+	private async view(session: string): Promise<number[]> {
+		const root = this.frames.get(this.sessions.get(session)?.frame ?? "");
+		if (!root) throw new Error(GONE);
+		return this.inside(root, "() => [scrollX, scrollY, innerWidth, innerHeight]");
+	}
+
+	/** A point of it, scrolled into sight, in the page's pixels. Null: it takes no place on the page. */
+	private async spot({ frame, object }: Element, [across, down] = POINTS[0]): Promise<Spot | null> {
 		const ask = (method: string, params: object, session: string) => this.answers(this.call(method, params, ANSWERS, session));
 		await ask("DOM.scrollIntoViewIfNeeded", { objectId: object }, frame.session).catch(() => {});
 		// A frame that runs apart counts from its own corner.
-		const owners: { session: string; backendNodeId: number }[] = [];
+		const owners: { session: string; inner: string; backendNodeId: number }[] = [];
+		let inner = frame.session;
 		for (let { parent, frame: id } = this.sessions.get(frame.session) ?? { parent: "", frame: "" }; parent; { parent, frame: id } = this.sessions.get(parent) ?? { parent: "", frame: "" }) {
 			const { backendNodeId } = await ask("DOM.getFrameOwner", { frameId: id }, parent);
 			await ask("DOM.scrollIntoViewIfNeeded", { backendNodeId }, parent).catch(() => {});
-			owners.push({ session: parent, backendNodeId });
+			owners.push({ session: parent, inner, backendNodeId });
+			inner = parent;
 		}
 		const { quads } = await ask("DOM.getContentQuads", { objectId: object }, frame.session).catch(() => ({ quads: [] }));
 		const quad: number[] | undefined = quads.find((quad: number[]) => Math.abs(quad[2] - quad[0]) > 1 && Math.abs(quad[5] - quad[1]) > 1);
 		if (!quad) return null;
-		const at = { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 };
-		for (const { session, backendNodeId } of owners) {
-			const { model } = await ask("DOM.getBoxModel", { backendNodeId }, session);
-			at.x += model.content[0];
-			at.y += model.content[1];
+		const within = ([x, y, x1, y1, , , x3, y3]: number[], across: number, down: number) => ({ x: x + (x1 - x) * across + (x3 - x) * down, y: y + (y1 - y) * across + (y3 - y) * down });
+		const point = within(quad, across, down);
+		const at: Spot = { ...point, way: [{ session: frame.session, ...point, frame: frame.id }] };
+		for (const { session, inner, backendNodeId: node } of owners) {
+			// The page around it may show it larger, smaller or turned.
+			const [, , width, height] = await this.view(inner);
+			const { model } = await ask("DOM.getBoxModel", { backendNodeId: node }, session);
+			const point = within(model.content, at.x / width, at.y / height);
+			Object.assign(at, point).way.push({ session, ...point, node });
 		}
 		return at;
 	}
 
-	private mouse = (type: string, x: number, y: number, more: object = {}) => this.answers(this.call("Input.dispatchMouseEvent", { type, x, y, ...more }));
+	/** Whether the browser itself finds nothing else at the point, through all frames. */
+	private async isFree({ way }: Spot): Promise<boolean> {
+		for (const { session, x, y, frame, node } of way) {
+			const [left, top] = await this.view(session);
+			const hit = await this.call("DOM.getNodeForLocation", { x: Math.floor(x + left), y: Math.floor(y + top) }, ANSWERS, session).catch(() => null);
+			if (!hit || (node ? hit.backendNodeId !== node : hit.frameId !== frame)) return false;
+		}
+		return true;
+	}
+
+	private async inTurn<T>(work: () => Promise<T>): Promise<T> {
+		const mine = this.turn.then(work);
+		this.turn = mine.catch(() => {});
+		return mine;
+	}
+
+	private shutNew(session: string): void {
+		const made = this.answers(this.call("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.gate = {}", worldName: WORLD }, ANSWERS, session));
+		const script = made.then(({ identifier }) => identifier, (error) => {
+			if (this.sessions.has(session)) throw error;
+			return "";
+		});
+		// For a frame that comes during a press nobody waits: a failure that nobody hears of would end the whole program.
+		script.catch(() => {});
+		this.shut.set(session, script);
+	}
+
+	/**
+	 * The model's mouse or keys: what they do reaches only this element, or what has the focus in this frame. In every other frame, also in
+	 * one that comes meanwhile, it is stopped before the page hears of it.
+	 */
+	private only = (id: string, element: Element | null, keys: boolean, work: () => Promise<void>): Promise<void> => this.inTurn(async () => {
+		const each = <T>(what: (frame: Frame) => Promise<T>) => Promise.all([...this.frames.values()].map((frame) => what(frame).catch((error) => {
+			// One that is gone has a new one in its place, which began shut.
+			if (frame.id === id || this.frames.get(frame.id) === frame) throw error;
+		})));
+		let stopped: unknown[] = [];
+		try {
+			this.sure();
+			for (const session of this.sessions.keys()) this.shutNew(session);
+			await Promise.all(this.shut.values());
+			if (!this.frames.has(id)) throw new Error(GONE);
+			await each((frame) => this.inside(frame, "(el, keys) => arbor.shut(el, keys)", frame.id === id ? [element, keys] : [null, false]));
+			await work();
+		} finally {
+			const made = [...this.shut];
+			this.shut.clear();
+			for (const [session, script] of made) script.then((identifier) => this.browser.tell(session, "Page.removeScriptToEvaluateOnNewDocument", { identifier }), () => {});
+			stopped = await Promise.all([...this.frames.values()].map((frame) => this.inside(frame, "() => arbor.open()").catch(() => false)));
+		}
+		if (stopped.some(Boolean)) throw new Error(keys ? LEFT : "Something came under the pointer during the press, and that got nothing of it. Look at the page again with browser_read.");
+	});
+
+	/** Whether so many presses reached what they were meant for. A page that was left or closed by one can't tell. */
+	private async landed(id: string, presses: number, whole = false): Promise<boolean> {
+		const frame = this.frames.get(id);
+		const landed = frame && (await this.inside(frame, "(whole) => arbor.landed(whole)", [whole]).catch(() => undefined));
+		return landed === undefined || landed >= presses;
+	}
+
+	/** A press or a key. The browser never answers for one that went to a frame which is gone by then: false. */
+	private send(method: string, params: object, most?: number): Promise<unknown> {
+		let left = () => {};
+		const gone = new Promise<false>((done) => this.leaving.add((left = () => void setTimeout(done, 100, false))));
+		return Promise.race([this.call(method, params, most), gone]).finally(() => this.leaving.delete(left));
+	}
+
+	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<unknown> {
+		// A button that is down is let go of in any case.
+		if (type !== "mouseReleased") this.sure();
+		return this.answers(this.send("Input.dispatchMouseEvent", { type, x, y, ...more }));
+	}
 
 	async click(element: Element, button: "left" | "right" = "left", times = 1): Promise<void> {
-		const over = await this.inside(element.frame, "(el) => arbor.over(el)", [element]);
-		const at = await this.middle(element);
+		let at = await this.spot(element);
 		if (!at) return void (await this.inside(element.frame, "(el) => el.click()", [element]));
-		// Asked again after scrolling: what lay over it may have been the edge of a list.
-		const still = over && (await this.inside(element.frame, "(el) => arbor.over(el)", [element]));
-		if (still) throw new Error(`Something lies over it: "${still}". Deal with that first, or press Escape.`);
-		await this.mouse("mouseMoved", at.x, at.y);
-		for (let clickCount = 1; clickCount <= times; clickCount++) {
-			await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
-			await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
-		}
+		await this.only(element.frame.id, element, false, async () => {
+			const look = async (at: Spot, point: number[]): Promise<string> =>
+				(await this.inside(element.frame, "(el, across, down) => arbor.over(el, across, down)", [element, ...point])) || ((await this.isFree(at)) ? "" : "a frame, or something over the frame it is in");
+			let [over, where] = ["", POINTS[0]];
+			for (const point of POINTS) {
+				at = await this.spot(element, point);
+				if (!at) throw new Error(MISSED);
+				await this.mouse("mouseMoved", at.x, at.y);
+				const lies = await look(at, (where = point));
+				over = lies && (over || lies);
+				if (!lies) break;
+			}
+			for (let clickCount = 1; at && clickCount <= times; clickCount++) {
+				if (clickCount > 1) over = await look(at, where);
+				if (over) throw new Error(`Something lies over it: "${over}". Deal with that first, or press Escape.`);
+				await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
+				const answered = await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
+				if (!(await this.landed(element.frame.id, clickCount, answered === false))) throw new Error(MISSED);
+			}
+		});
 	}
 
 	async hover(element: Element): Promise<void> {
-		const at = await this.middle(element);
+		const at = await this.spot(element);
 		if (at) await this.mouse("mouseMoved", at.x, at.y);
 	}
 
-	/** Writes into a field in place of what it holds; without one, where the cursor is. */
-	async type(text: string, element: Element | null): Promise<void> {
+	/** Writes into a field in place of what it holds; without one, where the cursor is. False: the page went on by itself with the last letter. */
+	async type(text: string, element: Element | null): Promise<boolean> {
 		if (element) {
 			// A click first, as some fields come to life only by it.
 			await this.click(element).catch(() => {});
-			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return;
-			if (!text) return this.press("Delete");
+			this.focused = element.frame.id;
+			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return true;
 		}
+		const id = this.focused;
+		const frame = this.frames.get(id);
 		// Letter by letter, as pages listen to keys; a long text at once.
-		if (text.length > 200 || /[\r\n]/.test(text)) return void (await this.answers(this.call("Input.insertText", { text })));
-		for (const letter of text) await this.keys([keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]);
+		if (!text && element) await this.press("Delete");
+		else if (text.length <= 200 && !/[\r\n]/.test(text)) await this.keys([...text].flatMap((letter) => [keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]));
+		else {
+			await this.only(id, null, true, async () => {
+				this.sure();
+				// Into a plain field it goes without the keyboard, where no other frame can hear it.
+				if (frame && (await this.inside(frame, "(text) => arbor.put(text)", [text]))) return;
+				await this.answers(this.call("Input.insertText", { text }));
+				if (!(await this.landed(id, 1))) throw new Error(LEFT);
+			});
+		}
+		return this.frames.get(id) === frame;
 	}
 
+	/** For what had the focus when it was judged. */
 	press = (combination: string) => this.keys(press(combination));
 
-	private async keys(events: object[]): Promise<void> {
-		for (const event of events) await this.answers(this.call("Input.dispatchKeyEvent", event));
+	private keys(events: ReturnType<typeof press>): Promise<void> {
+		const frame = this.focused;
+		return this.only(frame, null, true, async () => {
+			let presses = 0;
+			for (const event of events) {
+				if (event.type !== "keyUp") this.sure();
+				await this.answers(this.send("Input.dispatchKeyEvent", event));
+				if (event.type !== "keyUp" && !(await this.landed(frame, ++presses))) throw new Error(LEFT);
+			}
+		});
 	}
 
 	choose = (element: Element, option: string): Promise<void> => this.inside(element.frame, "(el, option) => arbor.choose(el, option)", [element, option]);
 	checked = (element: Element): Promise<boolean> => this.inside(element.frame, "(el) => arbor.checked(el)", [element]);
 
 	async scroll(where: string, element: Element | null): Promise<void> {
-		if (element) return void (await this.middle(element));
+		if (element) return void (await this.spot(element));
 		const to: Record<string, string> = { top: "0, 0", bottom: "0, document.documentElement.scrollHeight" };
 		if (to[where]) return void (await this.inside((await this.all())[0], `() => scrollTo(${to[where]})`));
 		await this.mouse("mouseWheel", this.width / 2, this.height / 2, { deltaX: 0, deltaY: (where === "up" ? -0.8 : 0.8) * this.height });
@@ -468,13 +667,15 @@ export class Page {
 		return typeof result.value === "string" ? result.value : (JSON.stringify(result.value, null, 1) ?? result.description ?? "undefined");
 	}
 
-	/** Goes to an address and waits until it is there. Gives the status of the answer. */
+	/** Goes to an address, which the user chose or said yes to, and waits until it is there. Gives the status of the answer. */
 	async go(url: string, signal?: AbortSignal): Promise<number | undefined> {
 		const before = this.counted;
-		const { errorText, isDownload } = await this.call("Page.navigate", { url }, COMES).catch((error: Error) => {
+		this.server = serverOf(url);
+		const { errorText, isDownload, loaderId } = await this.call("Page.navigate", { url }, COMES).catch((error: Error) => {
 			this.browser.tell(this.main, "Page.stopLoading");
 			throw error.message === BUSY ? new Error(`${url} didn't answer within ${COMES / 1_000} seconds.`) : error;
 		});
+		if (loaderId) this.ours = loaderId;
 		// A download is no page: the one before stays.
 		if (errorText && !isDownload && !(errorText === "net::ERR_ABORTED" && this.loads)) throw new Error(`${url} didn't open: ${WHY[errorText] ?? errorText}.`);
 		await this.settle(signal);
@@ -490,7 +691,8 @@ export class Page {
 		await this.call("Page.navigateToHistoryEntry", { entryId: entry.id });
 	}
 
-	reload = () => this.call("Page.reload");
+	/** Not one that came just now, which may send a form. */
+	reload = () => this.call("Page.reload", { loaderId: this.meant || this.loader || undefined });
 	stop = () => this.call("Page.stopLoading");
 	close = () => this.browser.tell("", "Target.closeTarget", { targetId: this.target });
 
@@ -554,7 +756,7 @@ export class Page {
 		for (let next = this.hand.shift(); next; next = this.hand.shift()) {
 			const [method, params] = this.event(next);
 			// A page that hangs may not hold up the user for long.
-			await this.call(method, params, 2_000).catch(() => {});
+			await this.inTurn(() => this.send(method, params, 2_000)).catch(() => {});
 		}
 		this.handing = false;
 	}
@@ -607,11 +809,21 @@ export class Page {
 	}
 }
 
+const MISSED = "The press didn't reach it, and nothing else got it: it is disabled, it moved, or something came in its way. Look at the page again with browser_read.";
+const LEFT = "The focus went elsewhere, so nothing more was typed, and what has it now got nothing. Look at the page again with browser_read.";
 const WHY: Record<string, string> = {
 	"net::ERR_NAME_NOT_RESOLVED": "there is no such address", "net::ERR_CONNECTION_REFUSED": "nothing answers there; is its server running?",
 	"net::ERR_INTERNET_DISCONNECTED": "this computer is offline", "net::ERR_CONNECTION_TIMED_OUT": "it doesn't answer", "net::ERR_FILE_NOT_FOUND": "there is no such file",
 	"net::ERR_CERT_AUTHORITY_INVALID": "its certificate isn't from an authority that is trusted", "net::ERR_CERT_DATE_INVALID": "its certificate has run out",
 };
+
+function serverOf(url: string): string {
+	try {
+		return /^file:/i.test(url) ? fileOf(url).server : "";
+	} catch {
+		return url; // No path of this system: who knows where the browser would look.
+	}
+}
 
 /** An object in the console, as far as DevTools gives it along. */
 function preview(arg: Told): string {

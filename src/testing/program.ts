@@ -161,8 +161,13 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			carryOut: noted("carryOut", (id: string) => (set(id, { mode: "act" }), false)),
 			stop: noted("stop", (id: string) => stoppers.get(id)?.abort()),
 			answer: noted("answer", (id: string, item: number, answer: Answer) => {
-				waiting.get(`${id} ${item}`)?.(answer);
+				const take = waiting.get(`${id} ${item}`);
+				if (!take) throw new Error("Nothing waits for this answer any more.");
+				take(answer);
 				waiting.delete(`${id} ${item}`);
+			}),
+			chatFile: async (id: string) => ({
+				name: `${infoOf(id).title || "Session"}.md`, text: `# ${infoOf(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}`,
 			}),
 			context: async () => ({ window: 32_000, compactAt: 28_000, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
 			stats: async () => [MADE_UP_USAGE],
@@ -170,7 +175,7 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			models: async () => [MODEL],
 		}),
 		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
-		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"),
+		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"),
 	};
 	return program;
 }

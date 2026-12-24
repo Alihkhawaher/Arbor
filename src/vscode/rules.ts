@@ -1,6 +1,7 @@
 /** What the old Arbor had in folders for every project: rules, which are one text here, and workflows and hooks, which stay. */
 
-import { readFile, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Rest } from "./move";
@@ -75,6 +76,18 @@ async function filesIn(folder: string): Promise<string[]> {
 		if ((await ifThere(stat(join(folder, name)), null))?.isFile()) names.push(name);
 	}
 	return names.sort();
+}
+
+/** The old tasks, also in folders below. This Arbor's own templates stand in folders of the same place, with a guide and no head. */
+export async function oldTasks(old: string): Promise<Rest[]> {
+	const folder = join(old, "tasks");
+	const names: string[] = [];
+	for (const name of (await ifThere(readdir(folder, { recursive: true }), [])).map((name) => name.replaceAll("\\", "/")).sort()) {
+		if (!name.endsWith(".md") || existsSync(join(folder, name.split("/")[0], "GUIDE.md"))) continue;
+		if (parts(await readFile(join(folder, name), "utf8").catch(() => "")).head) names.push(name);
+	}
+	if (!names.length) return [];
+	return [{ what: "the tasks", why: `This Arbor has no list of tasks. The old ones are in ${folder}: ${names.join(", ")}.` }];
 }
 
 /** What stands between two lines of `---` at the top says when a rule counts. */

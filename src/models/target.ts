@@ -1,7 +1,7 @@
 /** One provider, ready to be asked: its line of the table, its address, its key, and everything that is sent there. */
 
 import { ModelError, type Server } from "../api";
-import { type Ask as NetAsk, NetError, nearby, type Reply, request } from "../net";
+import { type Ask as NetAsk, NetError, nearby, type Reply, request, webAddress } from "../net";
 import { sign } from "./bedrock";
 import { bodyText, type Json, parse } from "./common";
 import { fromNet, refusal } from "./fail";
@@ -128,7 +128,7 @@ export class Target {
 	}
 
 	/** Whatever went wrong, as a `ModelError` without a key in it: some servers repeat the one they refuse, whole or with stars. */
-	fail(error: unknown, begun = false): ModelError {
+	fail(error: unknown): ModelError {
 		const made = error instanceof ModelError ? error
 			: error instanceof NetError ? (error.status ? refusal(this.name, !!this.field(KEY), error.status, error.headers, error.body)
 				: fromNet(error))
@@ -137,7 +137,7 @@ export class Target {
 		for (const secret of Object.values(this.server.secrets).map((one) => one.trim())) {
 			if (secret.length >= 6) message = message.replaceAll(secret, "…");
 		}
-		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, begun || made.begun, made.loads);
+		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, made.begun, made.loads);
 	}
 }
 
@@ -151,9 +151,8 @@ function join(base: string, page: string): string {
 
 /** What people type as an address: http for their own network when they left it out, and `/v1` when they gave only the server. */
 export function addressOf(typed: string, format: Format): string {
-	const full = /^\w+:\/\//.test(typed) ? typed : `${nearby(`http://${typed}`) ? "http" : "https"}://${typed}`;
-	if (!URL.canParse(full)) throw new ModelError("refused", "The address isn't a web address, such as http://localhost:8080/v1.");
-	const url = new URL(full);
+	const url = webAddress(typed);
+	if (!url) throw new ModelError("refused", "The address isn't a web address, such as http://localhost:8080/v1.");
 	let path = url.pathname.replace(/\/+$/, "").replace(/\/(chat\/completions|messages|models|responses)$/, "");
 	if (format === "messages" ? !path.endsWith("/v1") : !path) path += format === "gemini" ? "/v1beta" : "/v1";
 	[url.pathname, url.hash] = [path, ""];

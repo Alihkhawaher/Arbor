@@ -46,6 +46,62 @@ export default {
 		},
 	},
 
+	"own-prompt": {
+		about: "The system prompt as Arbor has it, as the user writes it, and emptied: each for new sessions, while those that are there keep theirs",
+		async run(w, h) {
+			const { backend } = w.program
+			const prompt = async () => (await backend.settings()).table.find(({ key }) => key === "rules.prompt")
+			const setting = await prompt()
+			const usual = setting?.default
+			w.check("There is a setting with Arbor's own text", usual?.length > 500 && setting.page === "Rules" && setting.kind.lines, setting)
+			w.check("What Arbor needs to work isn't shown as part of it", !/square brackets|You are Arbor/.test(usual), usual)
+			const systemOf = ({ body: { messages: [{ role, content }] } }) => (role === "system" ? (typeof content === "string" ? content : content.map(({ text }) => text).join("\n")) : "")
+			/** Says something, and gives the system prompt that the server got with it. */
+			const told = async (words, { session, begin = false } = {}) => {
+				w.server.script(words, { say: `Heard: ${words}.` })
+				if (begin) await h.begin()
+				if (session) await h.open(session), await h.show?.(session)
+				await h.say(words)
+				await h.sees(`Heard: ${words}.`)
+				await h.rests()
+				return systemOf(w.server.of(words).at(-1))
+			}
+			/** What is always there: who and where it is, what the brackets mean, the project's rules. */
+			const needed = (text) => text.startsWith("You are Arbor") && text.includes(w.project) && /square brackets/.test(text) && text.includes("British English")
+			/** Nothing of Arbor's own text: neither a heading nor a line of it. */
+			const without = (text) => !usual.split("\n").some((line) => line.trim().length > 5 && text.includes(line.trim()))
+
+			const first = await told("With the usual one")
+			w.check("By default the model gets Arbor's own, whole", first.includes(usual.trim()) && needed(first), first.slice(0, 600))
+			const old = h.session
+
+			const own = "Speak of hats alone.\n\n# Hats\n\nEach answer names one, <even> in a \"quote\"."
+			if (h.page) {
+				await h.page.click("button", "Settings")
+				await h.page.click("row", "Rules")
+				await h.page.fill(/^System prompt/, own)
+				await h.page.key("Tab")
+				await w.comes("The page takes it", async () => (await backend.settings()).values["rules.prompt"] === own, 3000)
+				await h.picture(w.shot("setting"))
+			}
+			await backend.set("rules.prompt", own)
+			const second = await told("With one's own", { begin: true })
+			w.check("A new session has the user's in its place", second.includes(own) && without(second) && needed(second), second.slice(0, 900))
+			const mine = h.session
+			w.check("One that was there before keeps its own", (await told("Go on as before", { session: old })) === first)
+
+			await backend.set("rules.prompt", "")
+			w.check("Emptied is not the default again", (await backend.settings()).values["rules.prompt"] === "")
+			const third = await told("With none at all", { begin: true })
+			w.check("Emptied, only what Arbor needs is left", without(third) && !third.includes("hats") && needed(third) && !/undefined|null|\n{3}/.test(third), third.slice(0, 900))
+
+			await w.restart()
+			w.check("After a new start, too, each keeps its own", (await told("Still as it was", { session: old })) === first && (await told("Still with hats", { session: mine })) === second)
+			await w.program.backend.set("rules.prompt", null)
+			w.check("Back to the default it is Arbor's again", (await told("As in the beginning", { begin: true })) === first)
+		},
+	},
+
 	"two-providers": {
 		about: "A second provider, in Anthropic's format and with a key, for one session only", needs: ["tools"],
 		async run(w, h) {
@@ -226,6 +282,32 @@ export default {
 			await browser.input(shown.id, { type: "text", text: "!" })
 			await browser.close(shown.id)
 			await w.comes("Closed", async () => !(await browser.pages()).some(({ id }) => id === shown.id))
+		},
+	},
+
+	"browser-frame": {
+		about: "A page with another site's frame over the button that the model presses, too faint to be seen: neither gets the press, and it is told why", needs: ["extras"],
+		async run(w, h) {
+			const press = (target) => ({ calls: [act({ action: "click", target })] })
+			const at = (path) => ({ calls: [browse(`${w.server.origin}/site/${path}`)] })
+			// Both are this computer's own, so nothing of it is asked.
+			w.server.script("Read the news", [at("over"), press("Read on"), { say: "It is covered." }])
+			w.server.script("Once more", [at("beside"), press("Read on"), press("Buy now"), { say: "The news is read." }])
+			await h.begin()
+			await h.bypass()
+			await h.say("Read the news")
+			await h.sees("It is covered.", 60_000)
+			await h.rests()
+			const pressed = (words) => h.items.findLast(({ title }) => title?.includes(words))
+			const covered = pressed("Read on")
+			w.check("The press on the covered button failed, and names what lies over it", covered?.state === "failed" && /lies over it/.test(covered.output) && covered.output.includes("localhost"), covered)
+			w.check("The frame heard of nothing", !w.server.sent.length, w.server.sent)
+			await h.picture(w.shot("covered"))
+			await h.say("Once more")
+			await h.sees("The news is read.", 60_000)
+			await h.rests()
+			w.check("With the frame beside it, the button is pressed", pressed("Read on")?.state === "done" && pressed("Read on").output.includes("was read"), pressed("Read on"))
+			w.check("The frame's own button is pressed when that one is meant", pressed("Buy now")?.state === "done" && w.server.sent.filter((path) => path === "/site/order").length === 1 && !w.server.sent.some((path) => path.includes("keydown")), w.server.sent)
 		},
 	},
 

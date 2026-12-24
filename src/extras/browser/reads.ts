@@ -10,14 +10,19 @@ const list = (text: string) => new Set(text.split(/\s+/));
 const METHODS = list(`querySelector querySelectorAll getElementById getElementsByClassName getElementsByTagName getElementsByName closest matches contains
 	getAttribute getAttributeNames hasAttribute hasAttributes hasChildNodes getBoundingClientRect getClientRects getComputedStyle getPropertyValue checkVisibility
 	elementFromPoint elementsFromPoint item namedItem getItem createTreeWalker nextNode getEntries getEntriesByType getEntriesByName now matchMedia getSelection
-	getAnimations assignedNodes assignedElements getRootNode scrollIntoView scrollTo scrollBy get map forEach filter find findLast findIndex findLastIndex some every
+	getAnimations assignedNodes assignedElements getRootNode scrollIntoView scrollTo scrollBy map forEach filter find findLast findIndex findLastIndex some every
 	reduce reduceRight flatMap flat slice concat join includes indexOf lastIndexOf at keys values entries has toSorted toReversed from of isArray fromEntries hasOwn
-	getOwnPropertyNames test exec match matchAll replace replaceAll split trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase toLocaleUpperCase padStart
+	getOwnPropertyNames test exec match matchAll replaceAll split trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase toLocaleUpperCase padStart
 	padEnd startsWith endsWith charAt charCodeAt codePointAt substring substr repeat normalize localeCompare toString toFixed toPrecision toISOString toLocaleString
 	toLocaleDateString toLocaleTimeString getTime getFullYear getMonth getDate getDay getHours getMinutes getSeconds stringify parse abs ceil floor round max min pow
 	sqrt trunc sign hypot log error warn info table isInteger isFinite isNaN`);
 /** They change a list: one that the script made. */
 const CHANGE = list("push unshift pop shift splice add set delete clear sort reverse fill");
+/** A text is their holder. Something else's `replace` changes the page, or leaves it. */
+const TEXTS = list("href src innerText textContent value title text innerHTML outerHTML className id name pathname search hash join trim toString toLowerCase toUpperCase String slice");
+const HOLDS = list("searchParams headers");
+/** What may be asked of an address. Alone it could be sent elsewhere under another name. */
+const ADDRESS = list("href pathname search hash host hostname origin port protocol");
 const FUNCTIONS = list(`parseInt parseFloat isNaN isFinite Number String Boolean Array BigInt Date encodeURIComponent decodeURIComponent encodeURI decodeURI
 	getComputedStyle matchMedia getSelection scrollTo scrollBy`);
 const MAKES = list("Set Map WeakSet WeakMap Date URL URLSearchParams RegExp Array Error");
@@ -34,7 +39,7 @@ const HEADS = list("if for while switch catch");
 const WORDS = new Set([...BEFORE, ...HEADS, ...DECLARES, "await", "of", "function", "async", "new"]);
 /** Ways around all this; and what the language calls by itself. */
 const NEVER = list("eval Function constructor prototype __proto__ Reflect Proxy Symbol call apply bind import export class super with yield debugger arguments callee");
-const HOOKS = list("toString valueOf toJSON then");
+const HOOKS = list("toString valueOf toJSON then location");
 const SETS = list("= += -= *= /= %= **= <<= >>= >>>= &= |= ^= &&= ||= ??=");
 const SIGNS = [">>>=", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "...", "=>", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "++", "--", "?.", "&&", "||", "??", "**", "<<", ">>"];
 const CLOSES: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
@@ -245,7 +250,9 @@ function check(all: Token[], { named, sites }: Own): void {
 		if (is === "text" && HOOKS.has(v)) unclear();
 		if (is === "template" && last && (last.is === "name" ? !BEFORE.has(last.v) && !["await", "of"].includes(last.v) : last.is !== "sign" || isSign(last, ")", "]", "}"))) unclear();
 		if (is === "name") {
-			if (NEVER.has(v) || (HOOKS.has(v) && !(v === "toString" && isMember(at) && isSign(next, "(")))) unclear();
+			if (v === "location") {
+				if (!isSign(next, ".", "?.") || !ADDRESS.has(all[at + 2]?.v)) unclear();
+			} else if (NEVER.has(v) || (HOOKS.has(v) && !(v === "toString" && isMember(at) && isSign(next, "(")))) unclear();
 			if (isMember(at)) continue;
 			if (v === "delete") unclear();
 			if (v === "for" && !(isSign(next, "(") && (DECLARES.has(all[at + 2]?.v) || isSign(all[at + 2], ";")))) unclear();
@@ -276,8 +283,13 @@ function check(all: Token[], { named, sites }: Own): void {
 			if (all[at - 2]?.is !== "name" || all[at - 2].v !== "function") unclear();
 			return;
 		}
-		if (CHANGE.has(name)) {
-			const holder = all[at - 3];
+		const holder = all[at - 3];
+		const giver = isSign(holder, ")") ? all[holder.pair - 1] : holder;
+		if (name === "replace") {
+			if (all[at + 1]?.is !== "pattern" && !["text", "template"].includes(holder?.is) && !(giver?.is === "name" && TEXTS.has(giver.v))) unclear();
+		} else if (name === "get") {
+			if (!isMade(at - 3) && !(giver !== holder ? MAKES : HOLDS).has(giver?.v)) unclear();
+		} else if (CHANGE.has(name)) {
 			const fresh = isSign(holder, ")") ? all[holder.pair - 1]?.is === "name" : isSign(holder, "]") && isSign(all[holder.pair - 1] ?? all[holder.pair], "(", "[", ",", "=", ";", "=>", "?", ":");
 			if (!fresh && !isMade(at - 3)) unclear();
 		} else if (!METHODS.has(name) || (name === "now" && !["performance", "Date"].includes(all[at - 3].v))) unclear();

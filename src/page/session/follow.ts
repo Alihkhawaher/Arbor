@@ -1,6 +1,6 @@
 /** A session as this page holds it: its items, kept up to date by the program's events, and the rows they are shown in. */
 
-import { applyChange, type Chat, type Event, type Item, type Live, type ToolItem } from "../../api";
+import { applyChange, type Chat, type Event, type Item, type Live, type NoteItem, type ToolItem } from "../../api";
 import { arbor, say } from "../program";
 import { useEffect, useMemo, useStore } from "../view";
 
@@ -15,9 +15,16 @@ export interface Shown {
 	grows: boolean;
 	/** The oldest question that is open: the keys are for it. */
 	asks: boolean;
+	/** The failure at the end of the chat. */
+	fails: boolean;
 }
 
 export const waiting = (item: Item): item is ToolItem => item.type === "tool" && item.state === "waits" && item.ask !== null;
+/** Why the last turn failed, when nothing but notes came after it: from there it can go on. */
+export function failureOf(items: readonly Item[]): NoteItem | undefined {
+	const last = items.findLast((item) => item.type !== "note" || item.level === "error");
+	return last?.type === "note" ? last : undefined;
+}
 const isRead = (item: Item) => item.type === "tool" && item.kind === "read" && item.state === "done" && !item.files.length;
 /** What stands on the trunk; a message stands between two of them. */
 const isStep = (item: Item | undefined) => item !== undefined && item.type !== "message";
@@ -29,6 +36,7 @@ const isStep = (item: Item | undefined) => item !== undefined && item.type !== "
 export function rowsOf(items: readonly Item[], working: boolean, before: Map<string, Shown>, keys = true): Shown[] {
 	const rows: Shown[] = [];
 	const asking = items.find(waiting);
+	const failure = failureOf(items);
 	for (let at = 0; at < items.length; at++) {
 		const from = at;
 		if (isRead(items[at])) while (at + 1 < items.length && isRead(items[at + 1])) at++;
@@ -42,10 +50,11 @@ export function rowsOf(items: readonly Item[], working: boolean, before: Map<str
 			last: isStep(own[0]) && !isStep(items[at + 1]) && !grows,
 			grows,
 			asks: keys && own[0] === asking,
+			fails: own[0] === failure,
 		};
 		const old = before.get(row.key);
 		const same =
-			old && old.first === row.first && old.last === row.last && old.grows === grows && old.asks === row.asks &&
+			old && old.first === row.first && old.last === row.last && old.grows === grows && old.asks === row.asks && old.fails === row.fails &&
 			old.items.length === own.length && old.items.every((item, index) => item === own[index]);
 		rows.push(same ? old : row);
 	}

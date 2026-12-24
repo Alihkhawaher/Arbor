@@ -2,6 +2,7 @@ import { honest } from "../../api";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
 import { Check, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
+import { pathOf } from "../say";
 import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
 import type { Hidden, Line } from "./compare";
@@ -80,7 +81,7 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 			const link = (
 				<a
 					href={part.to}
-					data-tip={part.to}
+					data-tip={honest(part.to)}
 					target="_blank"
 					rel="noreferrer"
 					onClick={(event) => {
@@ -100,7 +101,7 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 
 function decode(address: string): string {
 	try {
-		return decodeURIComponent(address.replace(/^file:\/+/, ""));
+		return /^file:\/\//i.test(address) ? pathOf(address) : decodeURIComponent(address);
 	} catch {
 		return address;
 	}

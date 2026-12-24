@@ -7,11 +7,16 @@ takes it out here and writes it into its page.
 
 - **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the tasks that come along have proved
   themselves.
+- **The vault in the browser**: Arbor fills in a sign-in or a card on a site itself, without the model seeing it, and each secret has a
+  switch "Ask me each time", which only the user can change.
+- **The user's own Claude or ChatGPT plan** as one more provider, never the default. For Claude through the Claude Code that the user has
+  installed and signed in to; Arbor offers no sign-in for it and reads no token.
+- **More commands that only read** pass without a question: `du -sh *`, `echo $PATH`, `git diff --name-only | Split-Path -Leaf`.
 
 ## Before a release
 
 - The package has the license of this branch and the NOTICE in it, not the older one of two parts.
-- It was tried on Node 22, and on macOS and Linux. So far all tests ran on Windows.
+- It was tried on Node 22.13, the oldest that will do, and on macOS and Linux. So far all tests ran on Windows.
 - The owner has said yes to the tag and the release.
 - With the release, the note above "VS Code" in the README's "Install" goes: it says that version 5 has none yet.
 
@@ -24,6 +29,9 @@ takes it out here and writes it into its page.
 - Guards of connectors and the look at commands are against mistakes. What gets past them stands in [asking.md](asking.md), "What
   isn't covered".
 - A page holds as many items of a chat as were scrolled to; the older ones come when they are wanted.
+- In the browser, an entry of a menu that has a name of its own and a link in it: the press is refused with "Something lies over it", or goes
+  beside the link. The link itself can be pressed by its number.
+- Leaving a page that builds its frames anew all the time can take more than ten seconds.
 
 ## For the owner
 

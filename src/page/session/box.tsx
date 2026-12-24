@@ -8,9 +8,9 @@ import { Choice } from "../parts/choice";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
-import { draftOf, keepDraft } from "../kept";
+import { draftOf, isKept, keepDraft } from "../kept";
 import { arbor, run } from "../program";
-import { nameOf } from "../say";
+import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 
@@ -20,17 +20,20 @@ const messageOf = (key: string): Message => (({ text, files }) => ({ text, files
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
 
-/** Model, thinking, Plan or Act, Auto or Bypass. */
-export function Choices({ chosen, onChange }: { chosen: Chosen; onChange: (change: SessionChange) => void }) {
+/** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
+export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: string; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
-	const models = useModelOptions(value);
+	const { options, groups } = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
 	return (
 		<>
-			<Choice bare label="Model" none="Choose a model" {...models} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
+			<Choice
+				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} groups={groups} value={value || undefined}
+				 onChange={(name) => onChange({ model: refOf(name) ?? undefined })}
+			/>
 			{levels.length > 0 && (
 				<Choice
-					bare label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
+					bare={!usual} label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
 					options={(["default", ...levels] as Thinking[]).map((level) => ({ value: level, label: THINKING[level] }))}
 				/>
 			)}
@@ -144,19 +147,24 @@ export function MessageBox(p: BoxProps) {
 			if (latest.current === sent) change(NOTHING);
 		}
 	};
+	// Dropped anywhere on the page it is meant for the message, but for a window over it.
+	const drop = useRef(take);
+	drop.current = take;
+	useEffect(() => {
+		const listen = (event: DragEvent) => void (document.querySelector("dialog[open]") || drop.current(event, event.dataTransfer));
+		addEventListener("drop", listen);
+		return () => removeEventListener("drop", listen);
+	}, []);
 	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }));
 	return (
-		<div
-			className={names("composer", p.chosen.asking === "bypass" && "free")}
-			onDragOver={(event) => event.preventDefault()}
-			onDrop={(event) => take(event, event.nativeEvent.dataTransfer)}
-		>
+		<div className={names("composer", p.chosen.asking === "bypass" && "free")}>
 			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
 			<Field
 				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
 			{suggested}
+			{!isKept(p.draft) && <p className="quiet" role="status">This text is too long to be kept: it is gone when you leave this page.</p>}
 			<div className="tools">
 				<div>
 					<IconButton icon={<Plus size={16} />} label="Add files or pictures" onPress={() => void run(arbor.shell.pickFiles().then(addFiles))} />
@@ -176,12 +184,6 @@ export function MessageBox(p: BoxProps) {
 			</div>
 		</div>
 	);
-}
-
-/** file:///C:/a%20b.png is C:/a b.png. */
-export function pathOf(url: string): string {
-	const path = decodeURIComponent(new URL(url).pathname);
-	return /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
 }
 
 /** What is being written right before the caret: "@" and a part of a file's name, or "/" and one of a skill's at the very beginning. */

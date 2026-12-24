@@ -3,14 +3,16 @@
  * don't tell what runs: code in quotes, a program that starts another, a file that is written, a folder outside the project.
  */
 
-import { isInside, pathOf, realPath, shown, slashes } from "./files";
-import { readWords, type Known } from "./reading";
+import type { Need } from "../api";
+import { isFolder, isInside, realPath, shown, slashes } from "./files";
+import { optionsOf } from "./options";
+import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
-import { filesOf, isFolder, type Step } from "./steps";
+import { filesOf, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
-const { PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
+const { BY_PIPE, PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
 
 /** Variables that change which program runs, or what it loads. */
 const STEERS = /^(?:PATH|PATHEXT|LD_|DYLD_|GIT_|NODE_OPTIONS|NODE_PATH|PYTHON|PERL|RUBY|BASH_ENV|ENV|IFS|PROMPT_COMMAND|EDITOR|VISUAL|PAGER|COMSPEC|SHELL|npm_config_)/i;
@@ -25,13 +27,33 @@ const startsOthers = (word: string) => [LAUNCHERS, SHELLS, LANGUAGES].some((name
 const SED_RUNS = /(?:^|[;{}\s\d$/])s(\W)(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gpiImM\d]*[ew]|(?:^|[;{}\d$/])\s*[ew](?:\s|$)/;
 const INSTALLED = /^(?:\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+|[a-z]:[\\/](?:windows|program files(?: \(x86\))?)[\\/].*)$/i;
 
+/** Says of each part behind `|` in PowerShell what comes to it. Of what nobody here knows it is text. */
+export function followPipes(steps: Step[], where: Where): void {
+	const before = new Map<number, Step>(); // By depth: a block's own commands stand between two of a line.
+	for (const step of steps) {
+		const { shell, command } = step;
+		const last = before.get(command.depth);
+		if (shell === "powershell" && command.before === "|") step.comes = (last && knownOf(last, where)?.hands) ?? "text";
+		before.set(command.depth, step);
+	}
+}
+
+/** `Import-Csv a.csv | Copy-Item -Destination b`: only what comes through `|` names the files. */
+function isLed(step: Step): boolean {
+	const { name, comes } = step;
+	if (!comes || comes === "files" || !BY_PIPE.has(name)) return false;
+	const own = optionsOf(step);
+	return own.style === "cmdlet" && !own.plain.length && !own.of("path", "literalpath", "filepath").length;
+}
+
 /** What the strict reader knows of this part; null when it doesn't know it. */
-function knownOf({ command, before, pieces, first, shell, at }: Step, { session }: Where): Known | null {
+function knownOf(step: Step, { session }: Where): Known | null {
+	const { command, before, pieces, first, shell, at } = step;
 	const writes = command.writes.some(({ name }) => !NOWHERE.test(name.text));
 	if (before.length || !first || writes || command.calls.length || at.length !== 1
 		|| [first, ...pieces].some((piece) => piece.open)) return null;
 	try {
-		return readWords([first, ...pieces].map(({ text, quoted }) => ({ text, quoted })), shell, session.folder, at[0]);
+		return readWords([first, ...pieces], shell, session.folder, at[0], step.comes ?? null);
 	} catch {
 		return null;
 	}
@@ -40,21 +62,42 @@ function knownOf({ command, before, pieces, first, shell, at }: Step, { session 
 /** Whether this part is known to only read, and only what may be read without a question. */
 export function onlyReads(step: Step, where: Where): boolean {
 	const known = knownOf(step, where);
-	return known?.does === "reads" && [...known.paths, step.at[0]].every((path) => asksToRead(where, path) === null);
+	return known?.does === "reads" && !asksOf([...known.paths, step.at[0]], step.shell, where).length;
+}
+
+/** Why reading these asks, for a pattern also what it finds behind a link: its name doesn't show where that leads. */
+export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
+	return paths.flatMap((path) => {
+		const links: string[] = [];
+		const isMuch = /[*?[]/.test(path) && !matching(path, shell, links);
+		const needs = [path, ...links].flatMap((one) => asksToRead(where, one) ?? []);
+		return isMuch && !needs.length ? { why: `Reads what fits ${path}, more than Arbor looks through` } : needs;
+	});
 }
 
 /** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
-function inside(name: string, { at }: Step, { session }: Where): string | null {
-	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
-	const path = pathOf(at[0], name);
+function inside(name: string, step: Step, { session }: Where): string | null {
+	if (!name || step.at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
+	const [path, other] = filesOf(name, step) ?? [];
+	if (!path || other) return null;
 	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
 	return isThere ? slashes(shown(session.folder, path)) : null;
 }
 
 /** The names of all parts that don't only read; null when one of them can't have one. */
 export function namesOf(steps: Step[], where: Where): string[] | null {
-	const all = steps.map((step) => named(step, where));
+	const all = steps.map((step) => named(step, where) ?? byOption(step, where));
 	return all.includes(null) ? null : [...new Set(all.flatMap((some) => some ?? []))];
+}
+
+/** `cargo fmt --check`, `mvn -v`: the project says what runs then, but the strict reader knows it. */
+function byOption(step: Step, where: Where): string[] | null {
+	const end = step.args.findIndex((arg) => arg.startsWith("-"));
+	const known = end >= 0 ? knownOf(step, where) : null;
+	const { folder } = where.session;
+	const isOfProject = known?.does === "runs" && known.paths.every((path) => isInside(folder, path) && isInside(realPath(folder), realPath(path)));
+	return isOfProject
+		? [[step.name, ...step.args.filter((arg, at) => at < end || arg.startsWith("-"))].join(" ")] : null;
 }
 
 function named(step: Step, where: Where): string[] | null {
@@ -63,14 +106,13 @@ function named(step: Step, where: Where): string[] | null {
 	const [isEnv = "", variable = ""] = /^\$\{?env:(.*)$/i.exec(command.sets) ?? [];
 	if (isEnv && STEERS.test(variable)) return null;
 	if (command.writes.some(({ name }) => !NOWHERE.test(name.text)) || command.calls.length) return null;
+	if (isLed(step)) return null;
 	// An expression, or a variable that is set.
 	if (!first || command.value) return before.some((word) => STEERS.test(word.text)) ? null : [];
 	if (first.open || before.some(({ text }) => /^(?:sudo|doas|xargs)$/.test(programName(text))
 		|| /^(?:-S|--split-string|-C|--chdir)/.test(text) || STEERS.test(text))) return null;
-	if (GOES.has(name) || /^pop(?:d|-location)$/.test(name)) {
-		const to = pieces.findLast((piece) => !/^-|^\/d$/i.test(piece.text));
-		const there = to ? filesOf(to, step) : [];
-		return there?.every((path) => isFolder(path) && isInside(realPath(where.session.folder), realPath(path))) && step.at.length
+	if (GOES.has(name)) {
+		return step.goes?.every((path) => isFolder(path) && isInside(realPath(where.session.folder), realPath(path))) && step.at.length
 			? [] : null;
 	}
 	const isOpen = pieces.some((piece) => piece.open);
@@ -157,6 +199,8 @@ function targets(name: string, args: string[]): string[] | null {
 
 function runsCode(name: string, args: string[]): boolean {
 	const own = RUNS_OF[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
+	// `gh auth status -t` shows the token, as `gh auth token` does.
+	if (name === "gh" && args[0] === "auth" && (args[1] === "token" || args.some((arg) => /^-\w*t|^--show-t/.test(arg)))) return true;
 	return has(args, own) || args.some((arg) => {
 		const [flag] = arg.split("=");
 		return flag.length > 4 && [...RUNS].some((whole) => whole.startsWith(flag));

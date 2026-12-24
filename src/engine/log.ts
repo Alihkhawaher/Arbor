@@ -17,8 +17,9 @@ export type MessageEntry = {
 	sent: string; media: string[]; // As the model reads it.
 	mode: Mode; day: string;
 	foreign?: true; // Words from elsewhere were in its turn.
+	unsure?: true; // It says that it is the user's, but came through a file that any program could have written.
 	own?: true; // The engine's own words to the model: no item.
-	blocked?: true; // The model never got it: a hook said no, or could not look at it.
+	blocked?: true; // The model never got it: a hook said no.
 };
 export type AnswerEntry = {
 	t: "answer"; at: number; // When it began.
@@ -32,7 +33,7 @@ export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" |
 	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string };
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean }; // `undo`: only as `walk` gives it.
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -51,12 +52,20 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	| { t: "back"; to: number | null; files: boolean } // Taken back to before this item; null: only the files.
+	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; failed?: boolean; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
+type Back = Extract<Line, { t: "back" }>;
 
 export const INTERRUPTED =
 	"This call was stopped before its end. What it did until then is not known: look before you do it again.";
+
+/** The user's own words, also those that a schedule kept for them. */
+export const isUsers = ({ by }: Origin) => by === "user" || by === "schedule";
+
+/** What the page or the terminal gave, or a schedule. */
+export const isGiven = (entry: MessageEntry) => isUsers(entry.from) && !entry.unsure && !entry.blocked;
 
 /** The number of its first item. */
 export function idOf(entry: Entry): number {
@@ -65,16 +74,31 @@ export function idOf(entry: Entry): number {
 	return "id" in entry ? entry.id : 0;
 }
 
-/** The entries of a chat from the last one on, without what was taken back, until `take` returns true. */
-function walk(path: string, take: (entry: Entry) => boolean | void) {
+/** What a restore's note says once that was undone. */
+export const undone = (text: string) => `Undone: ${text}`;
+
+/**
+ * The entries of a chat from the last one on, without what was taken back, until `take` returns true. A restore comes as its note, and
+ * goes to `back` when it has none.
+ */
+function walk(path: string, take: (entry: Entry) => boolean | void, back?: (line: Back) => void) {
 	let gone = Number.POSITIVE_INFINITY;
-	let undone = false;
+	let isUndone = false;
+	let isLast = true; // As in `LogFile`: nothing but notes came after it.
 	readBack(path, (line: Line) => {
-		if (line.t === "forth") undone = true;
+		if (line.t === "note") return line.id < gone && take(line);
+		const undo = isLast && line.t === "back";
+		isLast = false;
+		if (line.t === "forth") isUndone = true;
 		else if (line.t === "session") return false;
 		else if (line.t === "back") {
-			if (!undone && line.to !== null) gone = Math.min(gone, line.to);
-			undone = false;
+			const { to, note } = line;
+			const isShown = note && note.id < gone;
+			if (!note && !isUndone && line.next <= gone) back?.(line);
+			if (!isUndone && to !== null) gone = Math.min(gone, to);
+			const text = note && isUndone ? undone(note.text) : note?.text;
+			isUndone = false;
+			return isShown && take({ t: "note", level: "info", ...note, text: text!, undo });
 		} else if (idOf(line) < gone) return take(line);
 		return false;
 	});
@@ -115,6 +139,8 @@ export class Log extends LogFile {
 	entries: Entry[] = [];
 	head: Head | null = null;
 	readonly leftOut = new Set<string>();
+	/** Left out as well for the moment, to see whether these are what a provider refuses. */
+	onTrial = new Set<string>();
 
 	constructor(path: string) {
 		super(path);
@@ -164,6 +190,14 @@ export class Log extends LogFile {
 		return (this.lastSent ?? this.compacted)?.foreign === true;
 	}
 
+	/** Whether there is something that the model hasn't answered, or an answer of its that isn't at its end. */
+	get isOpen(): boolean {
+		const last = this.entries.findLast((entry) => entry.t === "answer" || (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.call));
+		if (last?.t !== "answer") return last !== undefined;
+		const { text, calls, end } = last.answer;
+		return last.cut === true || end !== "done" || calls.length > 0 || !text.trim();
+	}
+
 	get lastAnswer() {
 		return this.#lastWhere("answer");
 	}
@@ -185,18 +219,20 @@ export class Log extends LogFile {
 
 	/** The files the user gave, also before the last summary. */
 	given(): string[] {
-		const files = this.entries.flatMap((entry) =>
-			entry.t === "message" && entry.from.by === "user" && !entry.blocked ? entry.files : [],
-		);
+		const files = this.entries.flatMap((entry) => (entry.t === "message" && isGiven(entry) ? entry.files : []));
 		return [...(this.compacted?.given ?? []), ...files];
 	}
 
+	isOut(file: string): boolean {
+		return this.leftOut.has(file) || this.onTrial.has(file);
+	}
+
 	#sendable(media: string[]): string[] {
-		return media.filter((file) => !this.leftOut.has(file));
+		return media.filter((file) => !this.isOut(file));
 	}
 
 	#withoutLeft(text: string, media: string[]): string {
-		const lines = media.filter((file) => this.leftOut.has(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
+		const lines = media.filter((file) => this.isOut(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
 		return [text, ...lines].join("\n");
 	}
 
@@ -239,26 +275,9 @@ export class Log extends LogFile {
 	}
 }
 
-function toolItem(entry: ResultEntry): ToolItem {
-	const { id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole } = entry;
-	return {
-		type: "tool",
-		id,
-		at,
-		tool,
-		kind,
-		state,
-		title,
-		detail,
-		detailKind,
-		written: 0,
-		ask: null,
-		output: text,
-		files,
-		session,
-		took,
-		cut: whole !== undefined,
-	};
+function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole }: ResultEntry): ToolItem {
+	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took };
+	return { type: "tool", ...shown, written: 0, ask: null, output: text, cut: whole !== undefined };
 }
 
 /** The item of a result with all of it. */
@@ -291,12 +310,30 @@ export function itemsOf(entry: Entry): Item[] {
 		return items;
 	}
 	if (entry.t === "result") return [toolItem(entry)];
-	if (entry.t === "note") return [{ type: "note", id: entry.id, at: entry.at, level: entry.level, text: entry.text }];
+	if (entry.t === "note") {
+		const { id, at, level, text, undo, provider } = entry;
+		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }), ...(provider && { provider }) }];
+	}
 	if (entry.t === "compacted") {
 		const { id, at, before, after, summary } = entry;
 		return [{ type: "compacted", id, at, before, after, summary }];
 	}
 	return [];
+}
+
+/** What an entry has for the page, with a row for each call of an answer: the one of its result, if it has any, came before. */
+function rowsOf(entry: Entry, whole: boolean, runs: boolean): Item[] {
+	const items = whole && entry.t === "result" ? [wholeItem(entry)] : itemsOf(entry);
+	if (entry.t === "answer") {
+		const now = runs && ({ state: "running", output: "" } as const);
+		entry.answer.calls.forEach((call, n) => items.push({ ...brokenOff(entry.ids.calls[n], entry.at, call.name), ...now }));
+	}
+	return items;
+}
+
+/** Every item from the last one on, one at a time; of those with the same number the first counts. `back`: as in `walk`. */
+export function eachItem(path: string, { runs }: { runs: boolean }, take: (item: Item) => void, back: (line: Back) => void) {
+	walk(path, (entry) => rowsOf(entry, false, runs).forEach(take), back);
 }
 
 /** Every item of a chat, whole, the oldest first. */
@@ -313,14 +350,7 @@ export function readItems(
 ): { items: Item[]; more: boolean } {
 	const items = new Map<number, Item>();
 	walk(path, (entry) => {
-		const found = whole && entry.t === "result" ? [wholeItem(entry)] : itemsOf(entry);
-		for (const item of found) if (item.id < before) items.set(item.id, item);
-		if (entry.t === "answer") {
-			entry.answer.calls.forEach((call, n) => {
-				const id = entry.ids.calls[n];
-				if (id < before && !items.has(id)) items.set(id, { ...brokenOff(id, entry.at, call.name), ...(runs && { state: "running", output: "" }) });
-			});
-		}
+		for (const item of rowsOf(entry, whole, runs)) if (item.id < before && !items.has(item.id)) items.set(item.id, item);
 		// The results of an answer stand behind it, each with a smaller number than what may have come between them.
 		return (entry.t === "answer" || entry.t === "message") && items.size > most;
 	});

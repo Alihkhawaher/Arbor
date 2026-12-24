@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { nearby } from "../net";
 
 export type Fields = Record<string, unknown>;
 
@@ -14,6 +15,14 @@ export const sleep = (time: number) => new Promise<void>((done) => void setTimeo
 
 export function clip(text: string, most: number): string {
 	return text.length > most ? `${text.slice(0, most)}…` : text;
+}
+
+/** Whether an address leads to this computer or its network, by its name or by what the name stands for. */
+export async function isNear(address: string): Promise<boolean> {
+	if (nearby(address)) return true;
+	const { lookup } = await import("node:dns/promises"); // Only here, as it takes long to load.
+	const found = await lookup(new URL(address).hostname, { all: true }).catch(() => []); // Behind a proxy no name is known here.
+	return found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}/`));
 }
 
 /** What waits for `work`, but no longer than `time`, and not after a stop. The work itself goes on. */

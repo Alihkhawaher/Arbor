@@ -1,6 +1,6 @@
 /** `arbor -p`: one turn without anybody to ask. The answer goes to the output, everything else beside it. */
 
-import type { Answer, SessionInfo } from "../api";
+import type { Answer, Ask, SessionInfo } from "../api";
 import type { Options } from "./args";
 import { type Core, Flow, Following, messageOf, pastSession, rests, type Waiting, wanted } from "./follow";
 import { linesOf } from "./items";
@@ -26,6 +26,8 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const words = options.words.join(" ");
 	const file = piped.length > MOST_PIPED && await backend.keepFile("input.txt", Buffer.from(piped).toString("base64"));
 	const text = [words, file ? `The input is in the file ${file}.` : piped.trimEnd()].filter(Boolean).join("\n\n");
+	// It goes on with what was read of them before, or as if nothing was set.
+	await backend.settings().catch((error) => beside(`${error.message}\n`));
 	const past = pastSession(await backend.sessions(), options);
 	const change = await wanted(program, options);
 	let info: SessionInfo;
@@ -37,23 +39,24 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const line = (data: object) => options.json && out(`${JSON.stringify(data)}\n`);
 
 	const refused: string[] = [];
-	const answered = new Set<string>();
+	/** The questions themselves: a step can ask more than once. */
+	const answered = new Set<Ask>();
 	const answer = ({ session, item }: Waiting) => {
-		const key = `${session} ${item.id}`;
-		if (answered.has(key)) return;
-		answered.add(key);
 		const { ask } = item;
-		const allowed = ask.type === "approval" && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
+		// Gone since, as with a sub session that was stopped: nobody needs an answer any more.
+		if (!following.waiting.some((one) => one.item.ask === ask)) return;
+		const inPerson = ask.type === "approval" && !!ask.inPerson;
+		const allowed = ask.type === "approval" && !inPerson && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
 		if (!allowed) {
 			const what = ask.type === "question" ? ask.question : ask.type === "secret" ? ask.name : item.detailKind === "command" ? item.detail.trim() : item.title;
 			refused.push(what);
-			beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
+			if (inPerson) beside(`Refused, as only somebody who looks at it can say yes, --allow can't: ${oneLine(what)}\n${ask.why.map((why) => `  ${oneLine(why)}\n`).join("")}`);
+			else beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
 		}
 		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, words: allowed ? "" : `${NOBODY} Find a way that needs no yes, or say what is missing.` }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }
 			: { type: "secret", value: null };
-		// Not from within the event: the engine may still be telling others of the question.
-		setImmediate(() => backend.answer(session, item.id, given).catch((error) => fail(error)));
+		backend.answer(session, item.id, given).catch((error) => fail(error));
 	};
 
 	const flow = new Flow();
@@ -70,7 +73,12 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const look = () => {
 		// Before the message is in, a session that rests only hasn't begun.
 		if (!sent) return;
-		following.waiting.forEach(answer);
+		for (const one of following.waiting) {
+			if (answered.has(one.item.ask)) continue;
+			answered.add(one.item.ask);
+			// Not from within the event: the engine may still be telling others of the question.
+			setImmediate(answer, one);
+		}
 		const resting = rests(following.info);
 		for (const item of flow.next(following.chat.items, resting).done) {
 			line({ type: "item", item });
@@ -88,6 +96,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const stop = () => void backend.stop(info.id).catch(() => {});
 	try {
 		info = following.info ?? info;
+		if (!info.model) await backend.providers(); // Fails with what is wrong in their file.
 		if (!info.model) throw new Error(`No model is set up yet: "arbor providers add" does it.`);
 		flow.last = following.chat.items.at(-1)?.id ?? 0;
 		line({ type: "session", id: info.id, folder: info.folder, model: info.model });

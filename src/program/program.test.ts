@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import type { Engine, Event, ToolSource } from "../api";
+import { type Engine, type Event, ModelError, type ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
@@ -73,6 +73,13 @@ test("all of Arbor opens, talks, closes, and finds everything again", async () =
 	const again = await openArbor(around(data));
 	try {
 		expect((await again.backend.sessions()).map((info) => [info.id, info.state])).toEqual([[id, "idle"]]);
+		// The guide to the tools of a server is there while the server is on.
+		const hasGuide = async () => (await again.workspace.skills(tempFolder())).some(({ name }) => name === "devbox-vms");
+		expect(await hasGuide()).toBe(false);
+		await again.mcp.save("devbox-vms", { command: "made-up-program" }, null);
+		expect(await hasGuide()).toBe(true);
+		await again.mcp.setOn("devbox-vms", false);
+		expect(await hasGuide()).toBe(false);
 		expect(await texts(again, id)).toEqual(["Hello", "You said message 1."]);
 		await say(again, id, "And now?");
 		expect(await texts(again, id)).toEqual(["Hello", "You said message 1.", "And now?", "You said message 2."]);
@@ -216,6 +223,43 @@ test("a session works on the files, and its checkpoint takes the work back", asy
 		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Friday\n");
 	} finally {
 		await arbor.close();
+	}
+}, 30_000);
+
+test("what a failed turn does when it goes on, also after a start, is taken back with its message", async () => {
+	const project = tempFolder();
+	const file = join(project, "due.txt");
+	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Made up", "-c", "user.email=made@up", "-c", "core.autocrlf=false", ...args], { cwd: project });
+	git("init", "-q");
+	writeFileSync(file, "Monday\n");
+	git("add", "due.txt");
+	git("commit", "-q", "-m", "Begin");
+	const data = folder();
+	const down = { fail: new ModelError("refused", "Nothing answers.") };
+	// Of what a command changes only the copies of the whole project know.
+	const write = (word: string) => ({ calls: [{ name: "run_command", args: { command: `echo ${word} > due.txt` } }] });
+	let id = "";
+	for (const [turns, content] of [[[write("Tuesday"), down], "Tuesday"], [[write("Friday"), { text: "Done." }], "Friday"]] as const) {
+		const arbor = await openArbor(around(data), { ...noted([]), models: () => madeUpModels([...turns]) });
+		try {
+			const state = async () => (await arbor.backend.sessions()).find((one) => one.id === id)?.state;
+			if (id) {
+				await arbor.backend.change(id, { asking: "bypass" });
+				await arbor.backend.again(id);
+			} else {
+				const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+				({ id } = await arbor.backend.create({ folder: project, model: { provider: provider.id, model: "small" }, asking: "bypass" }));
+				await arbor.backend.send(id, { text: "Change it", files: [] });
+			}
+			while (!["idle", "failed"].includes((await state()) ?? "")) await new Promise((done) => setTimeout(done, 20));
+			expect(readFileSync(file, "utf8").trim()).toBe(content);
+			if (content !== "Friday") continue;
+			const { items } = await arbor.backend.open(id);
+			expect(await arbor.backend.restore(id, items[0].id, { files: true, chat: true })).toEqual([]);
+			expect(readFileSync(file, "utf8")).toBe("Monday\n");
+		} finally {
+			await arbor.close();
+		}
 	}
 }, 30_000);
 

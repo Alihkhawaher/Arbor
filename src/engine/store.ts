@@ -9,7 +9,10 @@ import { dayOf } from "./prompt";
 /** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
 export type Kept = Omit<SessionInfo, "state" | "asking" | "jobs" | "queued">;
 export type Allowed = { key: string; label: string; folder: string | null };
-type Known = Record<string, { at: number; models: ModelInfo[] }>;
+/** `of`: the provider as it was when its server said this. */
+type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
+/** `saved` is another one each time, as a new key changes nothing else that is kept here. */
+export type Saved = Provider & { saved?: string };
 
 /** One folder in two spellings is one folder. */
 export function samePath(path: string): string {
@@ -25,7 +28,7 @@ export class Store {
 	readonly programs: Programs;
 	readonly settings: Shared<Record<string, unknown>>;
 	readonly projects: Shared<Project[]>;
-	readonly providers: Shared<Provider[]>;
+	readonly providers: Shared<Saved[]>;
 	readonly allowed: Shared<Allowed[]>;
 	readonly models: Shared<Known>;
 	/** The hooks the user said yes to, and the files their commands name: the hash of each, by its path. */
@@ -34,6 +37,8 @@ export class Store {
 	readonly oldNames: Shared<string[]>;
 	/** What sessions do that work in another program. */
 	readonly elsewhere = new Map<string, State>();
+	/** The sessions whose last turn failed, in whichever program, also before a start: it can still go on. */
+	readonly failed = new Set<string>();
 	readonly #owners = new Map<string, string>();
 	readonly #sessions = new Map<string, Kept>();
 	readonly #list: Lines;
@@ -42,14 +47,14 @@ export class Store {
 
 	constructor(readonly data: string) {
 		mkdirSync(join(data, "sessions"), { recursive: true });
-		const file = <T>(name: string, empty: T) => new Shared<T>(join(data, name), empty);
+		const file = <T>(name: string, empty: T, isOurs = false) => new Shared<T>(join(data, name), empty, isOurs);
 		this.settings = file("settings.json", {});
 		this.projects = file("projects.json", []);
 		this.providers = file("providers.json", []);
 		this.allowed = file("allowed.json", []);
-		this.models = file("models.json", {});
+		this.models = file("models.json", {}, true);
 		this.hooks = file("hooks-allowed.json", {});
-		this.oldNames = file("oldnames.json", []);
+		this.oldNames = file("oldnames.json", [], true);
 		this.programs = new Programs(data);
 		this.#list = new Lines(join(data, "sessions", "list.jsonl"));
 		this.#sums = new Lines(join(data, "sums.jsonl"));
@@ -69,7 +74,10 @@ export class Store {
 	#open() {
 		const { lines, end } = readOn(this.#list.path, 0);
 		this.#read = end;
-		for (const line of lines) this.#take(line);
+		// Asked once for each program: the disk is slow, and there may be a hundred thousand lines.
+		const alive = new Map<string, boolean>();
+		const lives = (id: string) => alive.get(id) ?? (alive.set(id, this.programs.lives(id)), alive.get(id)!);
+		for (const line of lines) this.#take(line, lives);
 		const there = new Set(
 			readdirSync(join(this.data, "sessions"), { withFileTypes: true })
 				.filter((entry) => entry.isDirectory())
@@ -84,7 +92,7 @@ export class Store {
 		if (!this.programs.alone()) return;
 		// Nobody else reads or writes them now, so they can be made short.
 		if (lines.length > 2 * this.#sessions.size + 200) {
-			const text = [...this.#sessions.values()].map((kept) => `${JSON.stringify({ kept })}\n`).join("");
+			const text = [...this.#sessions.values()].map((kept) => `${JSON.stringify({ kept, ...(this.failed.has(kept.id) && { state: "failed" }) })}\n`).join("");
 			writeWhole(this.#list.path, text);
 			this.#read = Buffer.byteLength(text);
 		}
@@ -94,14 +102,16 @@ export class Store {
 		}
 	}
 
-	#take(line: { kept?: Kept; gone?: string; state?: State; by?: string }): string | null {
+	#take(line: { kept?: Kept; gone?: string; state?: State; by?: string }, lives = (id: string) => this.programs.lives(id)): string | null {
 		const id = line.gone ?? line.kept?.id;
 		if (!id) return null;
 		if (line.kept) this.#sessions.set(id, line.kept);
 		else this.#sessions.delete(id);
 		if (line.kept && !line.state) return id;
 		this.elsewhere.delete(id);
-		if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && this.programs.lives(line.by)) {
+		this.failed.delete(id);
+		if (line.state === "failed") this.failed.add(id);
+		else if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && lives(line.by)) {
 			this.elsewhere.set(id, line.state);
 			this.#owners.set(id, line.by);
 		}
@@ -232,11 +242,26 @@ export class Store {
 
 	// ---- Models
 
+	/** A provider as it was saved last, in whichever window. Null: it is gone. */
+	markOf(id: string): string | null {
+		const provider = this.providers.get().find((one) => one.id === id);
+		return provider ? JSON.stringify(provider) : null;
+	}
+
+	/** What a provider offers, as far as its server said it since the provider was saved last. */
+	offers(id: string): { at: number; models: ModelInfo[] } | null {
+		const known = this.models.get()[id];
+		if (!known) return null;
+		// An older Arbor didn't write down of what it was.
+		const isOfNow = known.of === undefined ? !this.providers.get().some((one) => one.id === id && one.saved) : known.of === this.markOf(id);
+		return isOfNow ? known : null;
+	}
+
 	/** What is known of a model, and since when. */
 	model({ provider, model }: ModelRef): { info: ModelInfo; at: number } | null {
-		const known = this.models.get()[provider];
+		const known = this.offers(provider);
 		const info = known?.models.find(({ id }) => id === model);
-		return info ? { info, at: known.at } : null;
+		return known && info ? { info, at: known.at } : null;
 	}
 
 	close() {

@@ -1,8 +1,9 @@
 /** OpenAI's chat completions, as llama.cpp and most others speak them, with llama.cpp's own numbers. */
 
+import { basename } from "node:path";
 import type { ModelAnswer } from "../api";
 import type { Out } from "./answer";
-import { all, argsText, isObject, type Json, nineId, num, Print, str } from "./common";
+import { all, argsText, isObject, type Json, nineId, num, parse, Print, str, under } from "./common";
 import { type Ask, type Media, type Medium, parts } from "./files";
 import { claudeOf } from "./messages";
 import { type Line, thinkingFor } from "./table";
@@ -35,7 +36,7 @@ export function chat(at: Target, ask: Ask, out: Out, llama: boolean): Talk {
 		// The last, so that a longer conversation begins with the bytes of the shorter one.
 		messages: messagesOf(line, ask, by, claude, print),
 	};
-	const reader = new Reader(at, out);
+	const reader = new Reader(at, out, !!line.opens?.test(ask.model.id));
 	return {
 		page: "/chat/completions", body,
 		read: (event) => reader.read(event),
@@ -76,7 +77,7 @@ function messagesOf(line: Line, ask: Ask, by: string, claude: boolean, print: Pr
 const words = (text: string): Json => ({ type: "text", text });
 const contentOf = (text: string, files: Media): Json => (files.length ? parts(text, files, words, place) : text);
 
-function place({ kind, type, data, name }: Medium): Json {
+function place({ kind, type, data, path }: Medium): Json {
 	const url = `data:${type};base64,${data}`;
 	if (kind === "image") return { type: "image_url", image_url: { url } };
 	if (kind === "audio") {
@@ -84,7 +85,7 @@ function place({ kind, type, data, name }: Medium): Json {
 		return { type: "input_audio", input_audio: { data, format } };
 	}
 	if (kind === "video") return { type: "video_url", video_url: { url } };
-	return { type: "file", file: { filename: name, file_data: url } };
+	return { type: "file", file: { filename: basename(path), file_data: url } };
 }
 
 /** Null for an answer of thinking alone: servers refuse a message that says nothing. */
@@ -118,8 +119,8 @@ class Reader {
 	private readonly details: Json[] = []; // Signed or sealed thinking in pieces, which goes back as it is.
 	private chunk: Json = null; // Mistral's: thinking as a part of the content.
 
-	constructor(private readonly at: Target, private readonly out: Out) {
-		this.tags = new Tags(out);
+	constructor(private readonly at: Target, private readonly out: Out, opens: boolean) {
+		this.tags = new Tags(out, opens);
 	}
 
 	read(event: Json): boolean {
@@ -162,7 +163,7 @@ class Reader {
 
 	/** A thinking's text comes in many pieces and is one again when it goes back; its signature comes with the last. */
 	private detail(piece: Json) {
-		const field = { "reasoning.text": "text", "reasoning.summary": "summary" }[str(piece?.type)];
+		const field = under({ "reasoning.text": "text", "reasoning.summary": "summary" }, str(piece?.type));
 		const last = this.details.at(-1);
 		if (!field || last?.type !== piece.type || last.index !== piece.index || last.signature) {
 			this.details.push({ ...piece });
@@ -180,13 +181,17 @@ class Reader {
 		// Some number every call 0, or none at all: a new id with a name is a new call. A piece without either belongs to the last.
 		let call = calls.findLast((call) =>
 			index === null ? !id || call.id === id : call.index === index && (!id || !call.id || call.id === id || !name));
+		const given = piece?.function?.arguments;
+		// Without an id, too: when the arguments are whole, another name or more arguments with a name are the next call.
+		const made = call && call.place >= 0 && out.calls[call.place];
+		if (made && name && !id && (given || name !== made.name) && isObject(parse(made.args.join("")))) call = undefined;
 		if (!call) {
 			call = { index, id, place: -1, early: "" };
 			calls.push(call);
 			out.calling = true;
+			this.tags.settle();
 		}
 		call.id ||= id;
-		const given = piece?.function?.arguments;
 		call.early += typeof given === "string" ? given : isObject(given) ? JSON.stringify(given) : "";
 		if (call.place < 0 && name) call.place = out.call(call.id, name);
 		if (call.place < 0) return;

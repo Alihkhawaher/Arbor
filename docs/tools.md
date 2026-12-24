@@ -24,18 +24,31 @@ running is listed under it and can be stopped there. It ends with Arbor.
 
 Nobody can type into a command. Programs that would open an editor or ask for a password fail at once instead of waiting.
 
+The whole output of a command that is left running, or that writes much, is in `~/.arbor/commands/<session>`, pictures of `web_fetch` are in
+`~/.arbor/web/<session>`. Both go when the session is deleted.
+
 ## Checkpoints
 
 Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's
 index, commits, stashes and hooks are never touched, and nothing appears in the repository.
 
+- What is in the session's folder is kept, not the rest of the repository around it.
 - Left out: what `.gitignore` names, single files over 100 MB, a repository inside the repository, and what another program holds
-  open. The chat names them, once. A restore leaves them as they are.
+  open; and of files that are new or changed since the last checkpoint, those after the first 20,000 or the first GB. The chat names
+  what is left out for its size, its number or as it can't be read, once. A restore leaves all of these as they are.
+- A file comes back with the bytes it had, whatever git's settings make of line ends (`core.autocrlf`, `.gitattributes`) and
+  whatever filter a file goes through. Only for a large file that git holds as a pointer (Git LFS), and that wasn't changed, the user's own git
+  has to find the content.
+  The checkpoints of 5.0.1 don't say how each file's lines ended. Where the size that git noted doesn't tell it either, a file comes back
+  as git gives it. One whose text is the same stays as it is: when a command changed only its line ends, that isn't taken back.
 - Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
   outside the project.
 - A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
   gone. The files at the end of each turn are written down for this too. What it replaces has a copy first, for *Undo*, which goes by
   the same rule.
+- A restore that didn't get through names the files that aren't back yet: another program has them open, or they can't be written. The others are.
+  Done again, it goes on with those, also after Arbor ended in the middle of it, and one *Undo* takes all of it back. The same holds for *Undo*
+  itself.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
 
@@ -46,7 +59,8 @@ Several sessions and the user may work in one folder. So a file stays as it is, 
   known. Sessions that this one started count as this one.
 
 One thing can't be told apart: what the user changes by hand while a turn with commands runs counts as the session's. A restore takes
-that back too, and *Undo* brings it again.
+that back too, and *Undo* brings it again. A hook ([hooks.md](hooks.md)) is a command here: a turn in which one ran is such a turn, as nobody
+knows what it changed.
 
 ## Skills
 
@@ -54,3 +68,10 @@ A folder with a `SKILL.md`: a name and a line about when to use it at the top, t
 and reads one when it fits. They are looked for in `~/.arbor/skills` first, then in the
 project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among those that come with Arbor. So a project can't put its own in
 the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.
+
+Three come with Arbor, and a chat hears only of those that are of use to it:
+
+- `arbor-media`: how to make pictures, speech and videos well with the media tools ([connect.md](connect.md)).
+- `windows-sandbox`: how to try something in Windows Sandbox, a Windows that forgets all when it closes. On Windows alone.
+- `devbox-vms`: how to work with devbox VM Manager, a program that runs Docker images and Linux in small virtual machines. Only while an
+  MCP server named `devbox-vms`, its own, is on in the settings: Arbor neither has that program nor gets it.

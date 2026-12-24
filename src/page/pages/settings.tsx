@@ -3,15 +3,17 @@
 import type { Setting as Line, SettingValue } from "../../api";
 import { RotateCcw, Search, X } from "../../view/icons";
 import { Finder } from "../../view/search";
+import { formOf, keepForm } from "../kept";
 import { nameOfRef, refOf, useModelOptions } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Field, Segments, Setting, Switch } from "../parts/field";
 import { Empty } from "../parts/mark";
 import { List, Row } from "../parts/row";
+import { Sure } from "../parts/sheet";
 import { arbor, go, run, useAsked } from "../program";
 import { withCode } from "../session/items";
-import { type Child, useEffect, useMemo, useState } from "../view";
+import { type Child, useEffect, useMemo, useRef, useState } from "../view";
 import { McpServers } from "./mcp";
 import { Providers } from "./providers";
 
@@ -65,36 +67,82 @@ export function SettingsScreen({ at }: { at: string }) {
 
 const same = (one: SettingValue, other: SettingValue) => JSON.stringify(one) === JSON.stringify(other);
 
+/** So long after the last key a long text counts, also when its field isn't left. */
+const SOON = 2000;
+
 /** A setting with the control that its kind has. A switch or a choice counts at once, what is typed when the field is left. */
 function Value({ line, value }: { line: Line; value: SettingValue }) {
 	const { key, kind, label, help, default: usual } = line;
 	const set = (next: SettingValue | null) => run(arbor.backend.set(key, next));
+	const [back, setBack] = useState(false);
+	const [typed, setTyped] = useState(() => formOf<string>(`setting ${key}`) ?? null);
+	const reset = () => (setTyped(null), void set(null));
 	const large = kind.type === "list" || (kind.type === "text" && kind.lines);
 	return (
 		<div className={large ? "large" : undefined}>
 			<Setting title={label} about={help}>
 				{(id) => (
 					<div className="value">
-						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => void set(null)} />}
-						<Control id={id} line={line} value={value} set={set} />
+						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => (large ? setBack(true) : reset())} />}
+						<Control id={id} line={line} value={value} set={set} typed={typed} onType={setTyped} />
 					</div>
 				)}
 			</Setting>
+			{back && <Sure title={`“${label}” back to what it was at first?`} does="Put it back" onClose={() => setBack(false)} onYes={reset}>What you wrote there goes, and can't be brought back.</Sure>}
 		</div>
 	);
 }
 
-function Control({ id, line: { kind, label }, value, set }: { id: string; line: Line; value: SettingValue; set: (value: SettingValue) => Promise<boolean> }): Child {
-	const [typed, setTyped] = useState<string | null>(null);
-	// Another page, or the program itself, has changed it.
-	useEffect(() => setTyped(null), [JSON.stringify(value)]);
-	const text = (now: string, read: (text: string) => SettingValue, more: object = {}, wrong = "") => {
-		const keep = () => {
-			if (typed === null || wrong) return;
-			if (same(read(typed), value)) setTyped(null);
-			else void set(read(typed));
+interface ControlProps { id: string; line: Line; value: SettingValue; set: (value: SettingValue) => Promise<boolean>; typed: string | null; onType: (typed: string | null) => void }
+function Control({ id, line: { key, kind, label }, value, set, typed, onType }: ControlProps): Child {
+	const form = `setting ${key}`;
+	/** What was saved last, until the value has changed. `out`: whether that went well isn't known yet. */
+	const saved = useRef<{ text: string; out: boolean } | null>(null);
+	const left = useRef(false);
+	/** For a field with text: saves it, as it is when the field is left, or while it still has the keyboard. */
+	const save = useRef((_leaves: boolean) => {});
+	// The value is what was typed: then it is shown again. What was typed since stays, whoever changed the value.
+	const settled = useRef(() => {});
+	useEffect(() => settled.current(), [JSON.stringify(value)]);
+	const long = kind.type === "text" && kind.lines;
+	useEffect(() => {
+		if (typed === null || !long) return;
+		const timer = setTimeout(() => save.current(false), SOON);
+		return () => clearTimeout(timer);
+	}, [typed]);
+	useEffect(() => keepForm(form, typed), [typed]);
+	useEffect(() => {
+		// The page went before the field was left.
+		save.current(true);
+		return () => {
+			save.current(true);
+			// Until it is saved it stays kept: when that fails it is in the field the next time.
+			if (!saved.current?.out) keepForm(form, null);
 		};
-		return <Field id={id} value={typed ?? now} onChange={setTyped} onLeave={keep} onEnter={"lines" in more ? undefined : keep} wrong={wrong || undefined} {...more} />;
+	}, []);
+	const text = (now: string, read: (text: string) => SettingValue, more: object = {}, wrong = "") => {
+		settled.current = () => {
+			const last = saved.current;
+			if (typed !== null && (same(read(typed), value) || (left.current && last?.text === typed && !last.out))) onType(null);
+			// From now on the same words are something new.
+			if (!last?.out) saved.current = null;
+		};
+		save.current = (leaves) => {
+			if (typed === null || wrong) return;
+			left.current = leaves;
+			const last = saved.current;
+			if (last?.out && last.text === typed) return;
+			if (last?.text === typed || (!last?.out && same(read(typed), value))) return void (leaves && onType(null));
+			const now = { text: typed, out: true };
+			saved.current = now;
+			void set(read(typed)).then((well) => {
+				now.out = false;
+				if (!well && saved.current === now) saved.current = null;
+				if (well && formOf(form) === now.text) keepForm(form, null);
+			});
+		};
+		const leave = () => save.current(true);
+		return <Field id={id} value={typed ?? now} onChange={onType} onLeave={leave} onEnter={"lines" in more ? undefined : leave} wrong={wrong || undefined} {...more} />;
 	};
 	switch (kind.type) {
 		case "switch":
@@ -119,7 +167,7 @@ function Control({ id, line: { kind, label }, value, set }: { id: string; line: 
 			return (
 				<div className="amount">
 					{text(String(value), (path) => path.trim(), { mono: true })}
-					<Button onPress={() => void run(arbor.shell.pickFolder().then((path) => (path ? set(path) : null)))}>Choose</Button>
+					<Button onPress={() => void run(arbor.shell.pickFolder().then((path) => (path ? (onType(null), set(path)) : null)))}>Choose</Button>
 				</div>
 			);
 		case "text":
@@ -128,8 +176,8 @@ function Control({ id, line: { kind, label }, value, set }: { id: string; line: 
 }
 
 function ModelChoice({ id, label, value, set }: { id: string; label: string; value: string; set: (value: string) => void }) {
-	const { options, notes } = useModelOptions(nameOfRef(refOf(value)));
-	return <Choice id={id} label={label} none="None" value={value || undefined} onChange={set} options={[{ value: "", label: "None" }, ...options]} notes={notes} />;
+	const { options, groups } = useModelOptions(nameOfRef(refOf(value)));
+	return <Choice id={id} label={label} none="None" value={value || undefined} onChange={set} options={[{ value: "", label: "None" }, ...options]} groups={groups} />;
 }
 
 /** The lasting answers of "Don't ask again", to take back. */

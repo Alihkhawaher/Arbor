@@ -92,6 +92,8 @@ svg { flex: none; display: block; }
 .quiet { color: var(--quiet); }
 .more { color: var(--accent); }
 .less { color: var(--fail); }
+/* Only for a screen reader. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cut > .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* A path keeps its end, the file's name; what is cut is the folders before it. */
@@ -149,7 +151,8 @@ svg { flex: none; display: block; }
 	display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line);
 	border-radius: 6px; background: var(--field); color: var(--quiet); cursor: text;
 }
-.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* The ring is drawn inside: what is outside of a box may stay on the screen when the ring goes. */
+.field:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .field.wrong { border-color: var(--fail); }
 .field input, .field textarea {
 	flex: 1; min-width: 0; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--text); outline: none;
@@ -195,7 +198,10 @@ svg { flex: none; display: block; }
 	max-height: min(440px, calc(100vh - 16px)); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
 	background: var(--field); color: var(--text); box-shadow: var(--shadow); font: 13px/18px var(--read);
 	text-align: start; white-space: normal;
+	/* It may stand inside of what is selected on the page, and is no part of it. */
+	user-select: none;
 }
+.float :is(input, textarea) { user-select: text; }
 .float.tip {
 	min-width: 0; max-width: min(300px, calc(100vw - 16px)); padding: 5px 10px; border-radius: 6px;
 	pointer-events: none; white-space: pre-line;
@@ -222,6 +228,7 @@ svg { flex: none; display: block; }
 	min-height: 28px; padding: 4px 8px; gap: 6px; border-color: transparent; background: none; color: var(--quiet);
 }
 .choice.bare:hover, .choice.bare[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.choice.wrong, .choice.wrong:hover { border-color: var(--fail); color: var(--fail); }
 .dialog {
 	width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 20px 24px;
 	border: 1px solid var(--line); border-radius: 12px; background: var(--field); color: var(--text);
@@ -310,6 +317,7 @@ svg { flex: none; display: block; }
 	background: var(--raised); font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext;
 }
 .vscode-high-contrast .mine { border-color: var(--line); }
+.mine > .icon-button { float: inline-end; margin: -3px -8px -3px 6px; }
 .step { display: flow-root; position: relative; padding-left: 30px; }
 .step::before {
 	content: ""; position: absolute; left: 8.25px; top: 0; bottom: 0; width: 1.5px; background: var(--trunk);
@@ -455,6 +463,7 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 
 /* ---- What a row shows beside words ---- */
 
+.composer > p { padding: 4px 6px 0; }
 .mine > .from { margin-bottom: 4px; font: 12px/18px var(--read); color: var(--quiet); }
 .mine > .attached { margin-top: 8px; }
 .media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding-bottom: 8px; }
@@ -516,9 +525,9 @@ button.line-row:hover { background: var(--hover); }
 /* ---- The message box ---- */
 
 .composer { padding: 4px 8px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
-.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.composer:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 /* Bypass: nothing asks. The one thing on the page that is dark on light, or light on dark. */
-.composer.free { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.composer.free { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .composer.free .how > :last-child > [aria-checked="true"] {
 	background: var(--text); border-color: var(--text); color: var(--ground);
 }
@@ -595,6 +604,8 @@ button.line-row:hover { background: var(--hover); }
 .large .setting > :first-child { flex: none; }
 .large .value { flex-direction: row-reverse; align-items: flex-start; }
 .large .value > .field { flex: 1; }
+/* A long text scrolls in itself, so that what follows it is not far away. */
+.large textarea { max-height: min(480px, 60vh); }
 .opened-row { padding: 6px 0 16px 22px; }
 .opened-row > .output { margin-top: 10px; }
 .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
@@ -608,8 +619,21 @@ button.line-row:hover { background: var(--hover); }
 .sheet [role="list"] .row { margin-inline: -10px; }
 .sheet section { padding-top: 12px; }
 .sheet .line-row { padding-inline: 0; }
+.sheet .line-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .opened-row > ul { margin-top: 10px; padding-inline-start: 18px; }
 .opened-row > p { margin-bottom: 10px; }
+.schedule { padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.schedule > .title-line { min-height: 32px; }
+.schedule .acts { display: flex; flex: none; }
+.schedule > p { overflow-wrap: anywhere; }
+.when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.when > .choice { width: auto; }
+.when > .field { flex: 0 1 auto; }
+.when > .field:has(.mono) { flex: 1 1 140px; }
+.when > .field-wrong { flex-basis: 100%; margin: 0; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px; margin-top: 8px; }
+.form .days label { display: flex; gap: 6px; margin: 0; font-weight: 400; }
+.form b { display: block; margin-bottom: 4px; }
 .look-for { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-for > .field { flex: 1 1 240px; }
 .memo { padding: 6px 0 12px; border-bottom: 1px solid var(--line); }

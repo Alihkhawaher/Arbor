@@ -14,6 +14,9 @@ It guards against mistakes of a model. It is no wall against a program that mean
 **Only the user switches between Auto and Bypass**, in the page or in the terminal. No tool, setting, file, variable or link can. A
 new session is in Auto, and so is every session after Arbor was started again. A sub session begins as its parent is.
 
+**A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
+yeses count in it. Nobody may be there: what it asks waits for the user.
+
 ## What asks
 
 | | Auto | Bypass |
@@ -29,17 +32,23 @@ new session is in Auto, and so is every session after Arbor was started again. A
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
-| **What goes out**: a push, a deploy, an upload | asks once in a session for each place | the same |
+| **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
-| Another computer's files (`\\server\...`) | asks each time | asks each time |
+| Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
+| Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
+| Loading a page again that a form led to | asks as the form did | asks as the form did |
 | An MCP tool that says it only reads | runs | runs |
 | Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |
+| A connector's action that only reads | runs; one with an address in the user's own network asks | runs |
 
 A question names its reasons. *Allow*, *Don't ask again for ...* (it says for what), or a no with words, which the model gets. A
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
+
+A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
+with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
 
 **Words from elsewhere.** A turn that another session's or a program's words are in asks as in Auto, whatever the session is set to
 ([sessions.md](sessions.md), "Whose words count").
@@ -50,10 +59,49 @@ A line is read as its shell would read it: PowerShell, Bash or cmd, with what st
 shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
-  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. It is shared with another
-  program, so a change is made in both.
+  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` asks, and no yes
+  for it lasts. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a file
+  of the project may say which program answers.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
+
+**Where a push goes.** The question names the repository and the branch that git would move there, by the settings that decide it
+(`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`, a remote's `push`, `git -c`): on a branch made from `origin/main`, a
+plain `git push` may go to `main`. A yes for one branch is none for another. When only git knows the branch, or the line changes branch
+or settings before it pushes, it asks each time. `"$(git branch --show-current)"` is the open branch. An alias of git's (`git p`) is looked up and
+counts as what it stands for.
+
+**Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
+command with such a name in it asks, and Arbor doesn't look there before the yes, nor follow a link that leads there.
+With backslashes it always counts, but for a pattern, a comparison or a text that is only shown. With slashes it counts in quotes only where a
+file is taken: by a program known for that, after an option like `--file`, by `>`, in calls like `open(...)` and `[IO.File]::...`. Elsewhere it is
+an XPath or a remark: so `$p = '//server/share/a'; gc $p` isn't seen. Without quotes it counts for every program, but not when its first part is a
+folder that every Linux has: `docker exec web ls //app`. So the names that some programs give their own things ask as well: `bazel build //src/x`.
+Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
+finds.
+Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
+
+**What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
+`Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a
+file gives counts: `$(gh auth token)` is what it is there for.
+
+**Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
+back. When only the shell knows the folder, what deletes by a plain name there asks. In `link/../a` some programs go up from where the link
+leads, others from where it stands: both files are looked at, and one that asks is enough. In Bash `a/../b` is `b` only while `a` is an
+ordinary folder now, and nothing before it in the line can have put a link there. If not, or with a pattern before the `..`, a delete asks.
+
+**The folder for temporary files** is free to delete in, and only as long as the line can't have moved it: a line that sets `TMPDIR`, `TEMP`
+or `HOME`, takes names of variables from elsewhere (`export $(cat .env)`, `Set-Item "env:$k" $v`) or runs a script in the same shell asks
+before a delete by such a variable. A `TEMP` that is a whole drive, the user's own folder or `Documents` isn't taken for one. `mount` asks
+each time, as later commands may see it. A delete by a name that the line itself gave a folder (`ln -s ~/Documents x; rm -rf x/*`,
+`subst`, a junction) asks, too.
+
+**A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
+is before Bash 5.2 and in other shells.
+
+**Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
+`bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
 
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
@@ -61,18 +109,33 @@ command with more than 4,000 words always asks.
 ## Deleting
 
 `delete_file` moves to the recycle bin and never past it. Before that it checks that the bin can take it: that the drive has one,
-that it is on, that there is room. If not, the user is asked whether it may be gone for good. Whole drives, the user's main folders,
+that it is on, that there is room. If not, the user is asked whether it may be gone for good. When the look at the bin itself fails, the
+question says so; after a yes the file is moved there all the same, or stays where it is. Whole drives, the user's main folders,
 the system's folders and the session's own folder are never deleted.
 
 ## What isn't covered
 
 - **No file is kept from the agent** (the owner, 2026-12-23: "use .gitignore alone"). Searches leave out what `.gitignore` names, but the
   agent can read such a file by its path, and what it reads goes to its model's provider. A secret belongs in the vault.
+- **`web_fetch` asks nothing for an address outside of the user's network, in Plan mode either.** An address can carry something along
+  (`https://.../?a=...`), so a model that was talked into it by a page or a file could send out what it has read that way. The same holds
+  for a command that only gets something: `curl "https://.../$(...)"`.
+- `web_fetch` holds a request to the addresses that it found when it looked whether to ask. When the name couldn't be found then, as behind a
+  proxy that looks names up itself, the request looks it up anew, and a name that leads to the user's own network only then isn't noticed.
+- **A command that goes through a folder may look at where the links in it lead, on another computer, too:** `ls -la`, `rg word`, `grep -r`,
+  `cp -r`. Arbor's own search and patterns don't. The same holds for git, when a folder's `.git` stands on another computer.
+- A drive letter that stands for a share (`Z:`) is taken for a drive of this computer: the user connected it, and is signed in there. Outside
+  the session's folder it asks as any folder does.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
+- Bypass stops mistakes, not a model that hides what it does. Not seen: a new alias (`Set-Alias r Remove-Item; r a`), a program's name out
+  of a variable that wasn't given in the same line, a `TEMP` that a function of a module moves, or a line that puts
+  that name together outside of the ways above (`Set-Item "en$('v'):TE$x"`), `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
+  (`awk '{print > "a"}'`), and code for a language from a pipe (`... | python`).
 - A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
-  the project's files that its commands name, as they are, not to what those load. One that is broken refuses nothing: the chat says
-  so, and the work goes on. One that looks at calls and was changed since the yes isn't off: each call that it is for asks, until there is
-  a yes again.
-- A connector's code can do whatever Node can. Its kinds and guards are its author's word.
+  the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at
+  calls is never off without a word: when it can't do its work, or it or the shell was changed since the yes, each call that it is for
+  asks. When another one is broken, the chat says so, and the work goes on.
+- A connector's code can do whatever Node can. Its kinds, its guards and what it says it does are its author's word, and a model can
+  rewrite the code behind a lasting yes. Its tests must pass again then, but nobody is asked.
 - An alias, a git hook or a program of the same name earlier in `PATH` can make a known command do something else.
 - Builds and tests run the project's own code. That is what they are for.

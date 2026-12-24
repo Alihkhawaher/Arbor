@@ -59,6 +59,9 @@ export class SessionMemory {
 	private writing: Promise<void> | null = null;
 	private missed: NodeJS.Timeout | undefined;
 	private ended = false;
+	/** Whether it was on at the last look, and since when: what was said before that, while it was off, never gets in. */
+	private wasOn = true;
+	private since = 0;
 	/** The file can't be used while this program runs. The user was told. */
 	private lost = false;
 	/** When a session was forgotten: what is just being read of it doesn't come back. */
@@ -114,9 +117,17 @@ export class SessionMemory {
 	}
 
 	private turn(session: SessionInfo, items: Item[]): void {
-		// What is said while it is switched off doesn't get in later either.
-		if (!this.on()) return this.put({ id: session.id, title: "", folder: "", project: "", updated: Date.now() }, []);
-		this.add(session, items.map(keep).filter((line) => line !== null), session.updated);
+		this.add(session, items.filter(({ at }) => at > this.since).map(keep).filter((line) => line !== null), session.updated);
+	}
+
+	/** While it is off nothing is written. When it is switched on, a line without a session says so to all programs. */
+	private switched(): void {
+		const on = this.on();
+		if (on && !this.wasOn) {
+			this.since = Date.now();
+			this.put({ id: "", title: "", folder: "", project: "", updated: this.since }, []);
+		}
+		this.wasOn = on;
 	}
 
 	/** Reads the chats that say more than what is here: after a crash, a broken file, or when they came from an older Arbor. */
@@ -127,7 +138,7 @@ export class SessionMemory {
 		const known = await this.with((store) => store.known());
 		const rests = host.sessions().filter(({ state, recorded }) => !recorded && state !== "working" && state !== "waitsForYou");
 		for (const session of rests.sort((a, b) => b.updated - a.updated)) {
-			const until = known.get(session.id) ?? 0;
+			const until = Math.max(known.get(session.id) ?? 0, known.get("") ?? 0);
 			if (session.updated <= until) continue;
 			const items = await host.items(session.id).catch(() => null);
 			const missed = items?.filter(({ at }) => at > until) ?? [];
@@ -208,8 +219,9 @@ export class SessionMemory {
 				await rest();
 			} catch (error) {
 				if (error instanceof Lasting) {
-					this.lost = true;
 					this.queue.length = 0;
+					if (!session.id) return;
+					this.lost = true;
 					this.host?.note(session.id, `The session memory keeps nothing new until Arbor starts again. ${error.message}`);
 					return;
 				}
@@ -271,10 +283,12 @@ export class SessionMemory {
 		}],
 		start: (host) => {
 			this.host = host;
+			this.wasOn = this.on();
 			this.look(MISSED[0]);
 		},
 		tools: () => (this.on() ? [this.searchTool, this.readTool] : []),
 		turnEnded: (session, items) => this.turn(session, items),
+		changed: (what) => what === "settings" && this.switched(),
 		stop: async () => {
 			this.ended = true;
 			clearTimeout(this.missed);

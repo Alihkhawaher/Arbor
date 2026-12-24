@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played } from "../testing";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played, tempFolder } from "../testing";
 import { main } from "./main";
 
 async function run(program: MadeUpProgram, args: string[], { piped = "", env = {}, stop = new AbortController() }: { piped?: string | null; env?: Record<string, string>; stop?: AbortController } = {}) {
@@ -23,6 +25,9 @@ const asks: Played = async ({ ask, text }) => {
 	const answer = await ask({ title: "Run a command", detail: "npm test", detailKind: "command", ask: { type: "approval", why: ["Runs it"], again: "for npm" } });
 	await text(answer.type === "approval" && answer.yes ? "It ran." : "It did not run.");
 };
+
+/** Before that the script answers nothing. */
+const messageIsIn = () => new Promise((done) => setTimeout(done, 5));
 
 describe("arbor -p", () => {
 	test("prints the answer after the last step only, the way beside it", async () => {
@@ -62,6 +67,18 @@ describe("arbor -p", () => {
 		expect([allowed.code, allowed.out]).toEqual([0, "It ran.\n"]);
 	});
 
+	test("a guard that is held back: --allow is no yes to its call, and what is held back is said", async () => {
+		const why = "A guard you agreed to doesn't run: it was changed since your yes.\nnode check.js";
+		const held: Played = async ({ ask, text }) => {
+			const answer = await ask({ title: "Run a command", detail: "npm test", detailKind: "command", ask: { type: "approval", why: [why], again: null, inPerson: true } });
+			await text(answer.type === "approval" && answer.yes ? "It ran." : "It did not run.");
+		};
+		const { code, out, beside } = await run(madeUpProgram([held]), ["-p", "go", "--allow", "npm test"]);
+		expect([code, out]).toEqual([3, "It did not run.\n"]);
+		expect(beside).toContain("--allow can't: npm test\n  A guard you agreed to doesn't run: it was changed since your yes. node check.js\n");
+		expect(beside).not.toContain("says yes to it");
+	});
+
 	test("questions, secrets and sub sessions don't hold it up", async () => {
 		const answers: unknown[] = [];
 		const { code } = await run(madeUpProgram([async ({ sub, ask }) => {
@@ -70,6 +87,54 @@ describe("arbor -p", () => {
 		}]), ["-p", "go"]);
 		expect(answers).toMatchObject([{ type: "question" }, { type: "secret", value: null }]);
 		expect(code).toBe(3);
+	});
+
+	test("a question that goes away before its answer is no failure, each that comes at the same step is answered; another error is one", async () => {
+		const answers: string[] = [];
+		let taken: (() => void) | null = null;
+		const program = (wrong = "") => madeUpProgram([async ({ tool, text }) => {
+			const approval = { type: "approval" as const, why: [], again: null };
+			await messageIsIn();
+			const step = tool({ title: "gone", state: "waits", ask: approval });
+			step.set({ state: "running", ask: null });
+			await new Promise((done) => setImmediate(done));
+			for (const ask of [approval, { type: "question" as const, question: "Which?", options: [] }]) {
+				const answered = new Promise<void>((done) => (taken = done));
+				step.set({ title: "asked", state: "waits", ask });
+				await answered;
+				step.set({ state: "running", ask: null });
+			}
+			step.set({ state: "done" });
+			await text("Good.");
+		}], { backend: { answer: async (_: string, __: number, { type }: { type: string }) => {
+			if (!taken) throw new Error("Nothing waits for this answer any more.");
+			if (wrong) throw new Error(wrong);
+			answers.push(type);
+			taken();
+		} } });
+		const { code, out, beside } = await run(program(), ["-p", "go"]);
+		expect([code, out, answers]).toEqual([3, "Good.\n", ["approval", "question"]]);
+		expect(beside).not.toContain("gone");
+		const failed = await run(program("The disk is full."), ["-p", "go"]);
+		expect([failed.code, failed.beside.includes("The disk is full.")]).toEqual([1, true]);
+	});
+
+	test("a stop in the step between a question and its answer ends the run as stopped", async () => {
+		const stop = new AbortController();
+		const program = madeUpProgram([async ({ tool, stopped }) => {
+			const step = tool({ title: "npm test" });
+			await messageIsIn();
+			// As in the engine: a stop takes the question back at once.
+			stopped.addEventListener("abort", () => step.set({ state: "stopped", ask: null }));
+			step.set({ state: "waits", ask: { type: "approval", why: [], again: null } });
+			stop.abort();
+			await new Promise((done) => setTimeout(done, 20));
+		}]);
+		const { code, out, beside } = await run(program, ["-p", "--json", "go"], { stop });
+		expect(code).toBe(130);
+		expect(JSON.parse(out.trim().split("\n").at(-1)!)).toMatchObject({ type: "end", state: "stopped", refused: [] });
+		expect(beside).not.toContain("Nothing waits");
+		expect(program.calls.map(([name]) => name)).toEqual(["create", "send", "stop"]);
 	});
 
 	test("Bypass is the option's alone: not the environment's, not an earlier run's, not another session's", async () => {
@@ -138,6 +203,16 @@ describe("arbor -p", () => {
 	});
 });
 
+test("arbor -p names a broken file of settings and goes on, and one of providers as the reason when it has no model", async () => {
+	const program = madeUpProgram([async ({ text }) => text("Good.")]);
+	program.backend.settings = async () => Promise.reject(new Error("Arbor can't read settings.json"));
+	expect(await run(program, ["-p", "go"])).toMatchObject({ code: 0, out: "Good.\n" });
+	program.backend.providers = async () => Promise.reject(new Error("Arbor can't read providers.json"));
+	program.backend.create = async () => program.list[program.list.push(madeUpSession({ id: "none", model: null })) - 1];
+	const { code, beside } = await run(program, ["-p", "go"]);
+	expect([code, beside]).toEqual([1, "Arbor can't read settings.json\nArbor can't read providers.json\n"]);
+});
+
 test("arbor sessions and arbor providers", async () => {
 	const program = madeUpProgram([]);
 	program.list.push(madeUpSession({ id: "a", title: "First\nthing", updated: Date.now() - 7_200_000, folder: "/work", state: "idle" }), madeUpSession({ id: "bcd", title: "Second", updated: Date.now(), state: "waitsForYou" }));
@@ -146,4 +221,26 @@ test("arbor sessions and arbor providers", async () => {
 	expect(JSON.parse((await run(program, ["sessions", "--json"])).out)).toHaveLength(2);
 	expect((await run(program, ["providers"])).out).toBe("Made up  made-up · http://made.up/v1\n  made-up/small\n");
 	expect((await run(program, ["--version"])).code).toBe(0);
+});
+
+test("arbor save: the chat as a file, under the session's name or a given one, never in another file's place", async () => {
+	const folder = tempFolder();
+	const program = madeUpProgram([], { backend: { chatFile: async (id: string) => {
+		if (id === "bad") throw new Error("The disk is broken.");
+		return { name: "Mend it.md", text: "# Mend it\n" };
+	} } });
+	program.list.push(...["abc", "abd", "bad"].map((id) => madeUpSession({ id })));
+	const save = (...args: string[]) => run(program, ["save", ...args, "-C", folder]);
+	expect(await save("abc")).toMatchObject({ code: 0, out: `${join(folder, "Mend it.md")}\n`, ends: true });
+	const again = await save("abc");
+	expect([again.code, again.beside]).toEqual([1, `There is a ${join(folder, "Mend it.md")} already: give another name.\n`]);
+	expect((await save("abd", "other.md")).code).toBe(0);
+	mkdirSync(join(folder, "in"));
+	expect((await save("abd", "in")).out).toBe(`${join(folder, "in", "Mend it.md")}\n`);
+	expect((await save("abd", "none/there.md")).code).toBe(1);
+	expect((await save("ab")).beside).toContain("Several sessions begin with");
+	expect((await save("bad")).beside).toBe("The disk is broken.\n");
+	expect((await save()).code).toBe(2);
+	expect(readdirSync(folder).sort()).toEqual(["Mend it.md", "in", "other.md"]);
+	expect(readFileSync(join(folder, "other.md"), "utf8")).toBe("# Mend it\n");
 });

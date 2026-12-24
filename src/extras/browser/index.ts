@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
+import { isFar, realOf, remove, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
 import { Connection, type Told } from "./connection";
 import { Page } from "./page";
@@ -20,7 +21,9 @@ const IDLE = 30_000;
 /** What someone typed, as an address: "localhost:3000", "example.com", a file. */
 export function address(given: string, folder = ""): string {
 	const text = given.trim();
-	const file = isAbsolute(text) ? text : folder && text && existsSync(resolve(folder, text)) ? resolve(folder, text) : "";
+	const inside = folder && text && resolve(folder, text);
+	// Even to look whether it is there would be a visit to another computer.
+	const file = isAbsolute(text) ? text : inside && (isFar(realOf(inside)) || existsSync(inside)) ? inside : "";
 	const scheme = /^([a-z][a-z\d+.-]*):(?!\d)/i.exec(text)?.[1].toLowerCase();
 	if (!file && scheme && !["http", "https", "file"].includes(scheme) && text !== "about:blank") throw new Error(`Only pages (http, https) and files can be opened, not "${scheme}:".`);
 	const full = file ? pathToFileURL(file).href : scheme ? text : `${nearby(`http://${text}`) ? "http" : "https"}://${text}`;
@@ -42,8 +45,13 @@ export class Tabs {
 	private idle: NodeJS.Timeout | undefined;
 	private telling: NodeJS.Timeout | undefined;
 
+	/** Those of the user's own pages, and in a folder of its own those of each session, which go with it. */
+	readonly loaded: string;
+
 	/** `more`: switches for the browser, for tests. */
-	constructor(private readonly folder: string, private readonly more: string[] = []) {}
+	constructor(private readonly folder: string, private readonly more: string[] = []) {
+		this.loaded = join(folder, "downloads");
+	}
 
 	/** The page a session works on: the last one that was opened for it or by it. */
 	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
@@ -57,7 +65,7 @@ export class Tabs {
 				if (this.connection === made) this.connection = null;
 				for (const page of [...this.pages.values()]) this.lose(page);
 			};
-			// Nobody else has this profile, so what is left here is of downloads that broke off. Whole ones go to a folder that is never emptied.
+			// Nobody else has this profile, so what is left here is of downloads that broke off.
 			const loading = `${browser.profile}-loading`;
 			rmSync(loading, { recursive: true, force: true });
 			mkdirSync(loading);
@@ -107,12 +115,14 @@ export class Tabs {
 		else if (method === "Browser.downloadProgress") this.downloaded(browser, told);
 	}
 
-	private attach(browser: Connection, session: string, { targetId, openerId }: { targetId: string; openerId?: string }): void {
+	private attach(browser: Connection, session: string, { targetId, openerId, openerFrameId }: { targetId: string; openerId?: string; openerFrameId?: string }): void {
 		const all = [...this.pages.values()];
-		const opener = all.find((page) => page.target === openerId) ?? (this.expected ? undefined : all.sort((a, b) => b.used - a.used)[0]);
+		const known = all.find((page) => page.target === openerId);
+		const opener = known ?? (this.expected && !openerId ? undefined : all.sort((a, b) => b.used - a.used)[0]);
 		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
 		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
-		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, opener?.whose());
+		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : this.expected && !openerId ? "" : UNKNOWN);
+		page.deed = opener?.deed ?? "";
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
 			return page.close();
@@ -128,6 +138,7 @@ export class Tabs {
 
 	private lose(page: Page): void {
 		page.gone = true;
+		page.leave();
 		if (!this.pages.delete(page.id)) return;
 		this.changed();
 		if (this.pages.size) return;
@@ -162,8 +173,8 @@ export class Tabs {
 		page.loads--;
 		if (state !== "completed") return void page.news.push(big ? `${name} is larger than 100 MB and wasn't downloaded.` : `The download of ${name} broke off.`);
 		// Only letters that no system reads as something else, and never over another file.
-		const plain = basename(name).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "download";
-		const folder = join(this.folder, "downloads");
+		const plain = basename(name).slice(-300).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "download";
+		const folder = join(this.loaded, page.owner ?? "");
 		const end = extname(plain);
 		let path = join(folder, plain);
 		for (let n = 2; existsSync(path); n++) path = join(folder, `${basename(plain, end)} (${n})${end}`);
@@ -178,6 +189,7 @@ export class Tabs {
 
 	forget(session: string): void {
 		for (const page of this.pages.values()) if (page.owner === session) page.close();
+		remove(join(this.loaded, session));
 	}
 
 	async end(): Promise<void> {

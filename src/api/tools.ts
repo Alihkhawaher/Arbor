@@ -41,6 +41,7 @@ export interface Need {
 	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
 	why: string;
 	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	inPerson?: true; // Only whoever looks at it now can say yes, no answer given beforehand (`arbor -p --allow`): a guard of theirs doesn't run.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
 	/** What a lasting yes is for. Missing: it asks each time. */
 	again?: {
@@ -81,7 +82,7 @@ export interface Host {
 	items(session: string): Promise<Item[]>; // All of its chat, whole, read from the disk; no page gets it by this. One at a time.
 	/** Gives a session a message that its user didn't write: at the running turn's next step, else in a new turn. */
 	send(session: string, message: Message, from: Origin): Promise<void>;
-	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. */
+	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. Fails, and leaves none, without a folder or a model. */
 	start(session: NewSession, message: Message, from: Origin): Promise<SessionInfo>;
 	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. */
 	addJob(session: string, job: Job, stop: () => void): () => void;
@@ -134,13 +135,15 @@ export interface Checkpoints {
 	forget(session: string): Promise<void>;
 }
 
-/** Commands that no model wrote: the user's hooks. `src/tools` runs them in the shell that its own tool uses, with the same environment. */
+export type ShellKind = "powershell" | "bash";
+/** Commands that no model wrote: the user's hooks. `src/tools` runs them with the environment that its own tool gives. */
 export interface CommandRunner {
+	shell(): Promise<ShellKind>; // What the setting for commands means now. Fails when there is no shell.
 	/**
-	 * Runs it in the session's folder with `input` on its stdin. Ends with all it started: at its end, when its time is up, and at the
-	 * stop. Fails only when no shell can be started.
+	 * Runs it in this shell and the session's folder, with `input` on its stdin. Ends with all it started: at its end, when its time is
+	 * up, and at the stop. Fails only when this shell isn't there or can't be started.
 	 */
-	run(command: string, how: { session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
+	run(command: string, how: { shell: ShellKind; session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
 		code: number | null; // Null: it was ended, by the signal or as its time was up.
 		late: boolean; // Its time was up.
 		out: string; error: string; // At most `most` characters of each; the rest is read and dropped.

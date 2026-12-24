@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import http from "node:http";
+import http, { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import type { ModelInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { MODEL, madeUpContext, madeUpHost, tempFolder } from "../../testing";
+import { MODEL, madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import type { Fields } from "../util";
 import { VaultStore } from "../vault/store";
 import { plainType, typeByName, typeOf } from "./kinds";
 import { MediaTools } from "./make";
+import { Offers } from "./offers";
 import { asksToRead, placeFor, save } from "./places";
 
 const KEY = "made-up-key-0123456789";
@@ -352,6 +353,109 @@ test("a session whose server has nothing gets the one in the settings, with its 
 	const { call } = await open({ url: "", settings: { "media.server": server.url.replace("http://", "").replace("/v1", "/") } });
 	expect((await call("generate_image", { prompt: "A cat", model: "painter" })).ok).toBe(true);
 	expect(server.asked.every(({ key }) => key === "Bearer another-made-up-key")).toBe(true);
+});
+
+test("a media server is an address of the web, as people type it; anything else counts as none", async () => {
+	for (const [typed, url] of [
+		[" localhost:1234/ ", "http://localhost:1234/v1"], ["one.example:8443/v1/models", "https://one.example:8443/v1"],
+		["odd://one.example", ""], ["file:///etc", ""], ["one example", ""], ["", ""],
+	]) {
+		const offers = new Offers(join(tempFolder(), "media-models.json"), vault) as any;
+		offers.host = madeUpHost({ settings: { "media.server": typed } }); // Without a start: nobody is asked.
+		expect(offers.ofSettings(), typed).toBe(url);
+	}
+});
+
+/** A server that only writes down which key it was sent. */
+async function serve(name: string, seen: string[]) {
+	const server = createServer((asked, answer) => {
+		const { authorization = "no key" } = asked.headers;
+		seen.push(`${name} ${authorization}`);
+		answer.writeHead(authorization === "no key" ? 401 : 200, { "content-type": "application/json" }).end('{"data": []}');
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, stop: () => server.close() };
+}
+
+test("a provider that gets another address while its key is read: the old address never gets the new key", async () => {
+	const seen: string[] = [];
+	const [first, second] = [await serve("first", seen), await serve("second", seen)];
+	const provider = (url: string) => ({ id: "mine", name: "Mine", known: "openai", values: { url }, secrets: ["key"] });
+	const host = madeUpHost({ settings: { "media.server": "" } });
+	let now = provider(first.url);
+	host.providers = () => [now];
+	host.server = async () => {
+		await new Promise((done) => setTimeout(done, 20));
+		now = provider(second.url);
+		return { provider: now, secrets: { key: "key-of-the-second" } };
+	};
+	const offers = new Offers(join(tempFolder(), "media-models.json"), vault);
+	offers.start(host); // Asks for the list.
+	await wait(() => seen.length);
+	expect(seen).toEqual(["first no key"]);
+	now = provider(first.url);
+	const session = madeUpSession({ model: { provider: "mine", model: "any" } });
+	const server = await offers.server(session, new AbortController().signal, () => {}); // For a call: chosen anew.
+	await server.models();
+	expect(seen).toEqual(["first no key", "second Bearer key-of-the-second"]);
+	for (const one of [offers, first, second]) one.stop();
+});
+
+test("the media server's address and key change while the vault answers: the old address never gets the new key", async () => {
+	for (const when of ["list", "get"] as const) {
+		const seen: string[] = [];
+		const [first, second] = [await serve("first", seen), await serve("second", seen)];
+		await vault.set("media/key", `key-of-the-first-${when}`, "the test");
+		const host = madeUpHost({ settings: { "media.server": first.url } });
+		let moves = false;
+		const slow = async (name: string) => {
+			if (!moves || name !== when) return;
+			moves = false;
+			host.settings["media.server"] = second.url;
+			await vault.set("media/key", "key-of-the-second", "the test");
+		};
+		const offers = new Offers(join(tempFolder(), "media-models.json"), {
+			list: async () => (await slow("list"), vault.list()),
+			get: async (name: string, who: string) => (await slow("get"), vault.get(name, who)),
+		} as unknown as VaultStore);
+		if (when === "get") {
+			offers.start(host);
+			await wait(() => seen.length);
+		} else (offers as unknown as { host: unknown }).host = host; // Nobody has looked yet whose key it is.
+		moves = true;
+		const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+		await server.models().catch(() => {});
+		expect(moves).toBe(false);
+		host.settings["media.server"] = first.url;
+		await (await offers.server(madeUpSession(), new AbortController().signal, () => {})).models().catch(() => {});
+		expect(seen.filter((one) => one.includes("first Bearer key-of-the-second"))).toEqual([]);
+		expect(seen).toContain(when === "get" ? "second Bearer key-of-the-second" : "second no key");
+		for (const one of [offers, first, second]) one.stop();
+	}
+});
+
+test("the media server's key is for the address that it was typed in for", async () => {
+	const seen: string[] = [];
+	const [first, second] = [await serve("first", seen), await serve("second", seen)];
+	const folder = tempFolder();
+	await vault.set("media/key", "key-of-the-first", "the test");
+	const host = madeUpHost({ settings: { "media.server": first.url } });
+	const offers = new Offers(join(folder, "media-models.json"), vault);
+	offers.start(host);
+	await wait(() => seen.length);
+	host.settings["media.server"] = second.url;
+	offers.renew("settings");
+	await wait(() => seen.length > 1);
+	expect(seen).toEqual(["first Bearer key-of-the-first", "second no key"]);
+	const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+	expect(await server.models().catch(String)).toContain(`was given for ${new URL(first.url).origin}`);
+	expect(readFileSync(join(folder, "media-key.json"), "utf8")).not.toContain("key-of-the-first");
+
+	await vault.set("media/key", "key-of-the-second", "the test"); // Typed in again.
+	offers.renew("vault");
+	await wait(() => seen.at(-1)?.includes("Bearer"));
+	expect(seen.at(-1)).toBe("second Bearer key-of-the-second");
+	for (const one of [offers, first, second]) one.stop();
 });
 
 test("a picture: streamed, plain, by its address, several", async () => {

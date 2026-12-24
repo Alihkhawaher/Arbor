@@ -1,5 +1,6 @@
 /** OpenAI's responses: what its newest models want for work with tools, and some others offer too. */
 
+import { basename } from "node:path";
 import type { ModelAnswer } from "../api";
 import type { Out } from "./answer";
 import { all, argsText, fitId, type Json, num, str } from "./common";
@@ -44,10 +45,10 @@ export function responses(at: Target, ask: Ask, out: Out, summary: boolean): Tal
 const words = (text: string): Json => ({ type: "input_text", text });
 const contentOf = (text: string, files: Media): Json => (files.length ? parts(text, files, words, place) : text);
 
-function place({ kind, type, data, name }: Medium): Json {
+function place({ kind, type, data, path }: Medium): Json {
 	const url = `data:${type};base64,${data}`;
 	if (kind === "image") return { type: "input_image", detail: "auto", image_url: url };
-	return kind === "pdf" ? { type: "input_file", filename: name, file_data: url } : null;
+	return kind === "pdf" ? { type: "input_file", filename: basename(path), file_data: url } : null;
 }
 
 const said = (text: string): Json => ({ role: "assistant", content: text });

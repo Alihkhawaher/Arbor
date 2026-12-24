@@ -1,12 +1,12 @@
 /** The commands after a slash. What has a page of its own is there: `/web` opens it on the running program. */
 
-import type { ModelRef, Place, Provider, SettingValue, Thinking } from "../api";
+import type { ModelRef, Place, Provider, Setting, SettingValue, Thinking } from "../api";
 import type { ChatScreen } from "./chat";
 import { type Core, modelNamed, rests } from "./follow";
 import { count } from "./items";
 import { sessionChoices } from "./lists";
 import { type Choice, choose, enter, type Terminal } from "./terminal";
-import { oneLine } from "./text";
+import { cut, oneLine } from "./text";
 
 interface Command { about: string; run(chat: ChatScreen, words: string): Promise<unknown> }
 
@@ -107,7 +107,7 @@ const COMMANDS: Record<string, Command> = {
 			if (!item || !what) return;
 			await chat.program.backend.restore(id, item.id, what);
 			if (what.chat && !chat.box.text) chat.box.set(item.text);
-			chat.say("Done. /redo takes this back, once.");
+			chat.say("/redo takes this back, once.");
 		},
 	},
 	redo: { about: "takes the last /undo back", run: (chat) => chat.program.backend.undoRestore(session(chat)) },
@@ -134,10 +134,11 @@ const COMMANDS: Record<string, Command> = {
 	provider: { about: "sets up a provider of models", run: (chat) => setUp(chat) },
 	settings: { about: "changes a setting", run: (chat, words) => changeSetting(chat.program, chat.terminal, words, (text) => chat.say(text)) },
 	web: {
-		about: "this session as a page in the browser; /web settings, vault, memory, connectors, sessions",
+		about: "this session as a page in the browser; /web settings, vault, memory, connectors, schedules, sessions",
 		run(chat, words) {
 			const pages: Record<string, Place> = {
-				settings: { page: "settings", at: "" }, vault: { page: "vault" }, memory: { page: "memory" }, connectors: { page: "connectors" }, sessions: { page: "sessions" },
+				settings: { page: "settings", at: "" }, vault: { page: "vault" }, memory: { page: "memory" }, connectors: { page: "connectors" },
+				schedules: { page: "schedules" }, sessions: { page: "sessions" },
 			};
 			return chat.web(pages[words] ?? { page: "chat", session: chat.following?.id ?? null });
 		},
@@ -214,11 +215,19 @@ export async function addProvider({ backend }: Core, terminal: Terminal, say: (t
 	return provider;
 }
 
+/** In a list, or after a change: its first line. A long text of Arbor's own is only named. */
+function brief({ kind, default: usual }: Setting, shown: string): string {
+	if (kind.type === "text" && kind.lines && shown && shown.trim() === String(usual).trim()) return "Arbor's own text";
+	const [first, ...more] = shown.trim().split("\n");
+	const [[, begin] = ["", ""]] = cut([["", oneLine(first)]], 60);
+	return more.length && !begin.endsWith("…") ? `${begin} …` : begin;
+}
+
 async function changeSetting({ backend }: Core, terminal: Terminal, words: string, say: (text: string) => void): Promise<void> {
 	const { table, values } = await backend.settings();
 	const shown = (value: SettingValue) => (typeof value === "boolean" ? (value ? "on" : "off") : Array.isArray(value) ? value.join(", ") : `${value}`);
 	const setting = table.find(({ key }) => key === words)
-		?? await choose(terminal, "Settings", table.map((one) => ({ label: `${one.page}: ${one.label}`, about: `${shown(values[one.key] ?? one.default)}  ${one.help}`, value: one })));
+		?? await choose(terminal, "Settings", table.map((one) => ({ label: `${one.page}: ${one.label}`, about: `${brief(one, shown(values[one.key] ?? one.default))} · ${one.help}`, value: one })));
 	if (!setting) return;
 	const { kind } = setting;
 	const now = shown(values[setting.key] ?? setting.default);
@@ -228,5 +237,5 @@ async function changeSetting({ backend }: Core, terminal: Terminal, words: strin
 	if (typed === null) return;
 	const value = kind.type === "switch" ? typed === "on" : kind.type === "number" ? Number(typed) : kind.type === "list" ? typed.split(",").map((part) => part.trim()).filter(Boolean) : typed;
 	await backend.set(setting.key, value);
-	say(`${setting.label}: ${shown(value)}`);
+	say(`${setting.label}: ${brief(setting, shown(value))}`);
 }

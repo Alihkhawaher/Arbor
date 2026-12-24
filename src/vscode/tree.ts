@@ -11,6 +11,11 @@ const WORDS: Record<State, string> = {
 const REST = 100;
 /** How long VS Code may take from the top rows to asking for what is under the open ones. */
 const FETCH = 300;
+/**
+ * VS Code takes a change at once, but one that comes within 200 ms of another only when there was none for so long. Told more often,
+ * it would never draw the rows while sessions go on changing.
+ */
+const GATHERS = 250;
 /** "5 min" gets older although nothing happens. */
 const MINUTE = 60_000;
 
@@ -23,6 +28,8 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	projects: Project[] = [];
 	/** The icon of each provider, by its id. */
 	private icons = new Map<string, string>();
+	/** Why the projects or the providers can't be read now. What was read of them before counts on, and the sessions need neither. */
+	private readonly broken = new Map<"projects" | "providers", string>();
 	private rows: Row[] = [];
 	private parents = new Map<string, Row>();
 	private differ = false;
@@ -38,10 +45,12 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	private listed = false;
 	/** Whether VS Code was given the rows as they are now. Until then it can't find the one to be marked. */
 	private given = false;
-	/** Runs while VS Code is fetching. Told of a change now, it would forget the rows and then ask for what is under them. */
+	/** Runs while VS Code is fetching, or was told just now. Told of a change while it fetches, it would forget the rows and then ask for
+	 * what is under them. */
 	private fetching: NodeJS.Timeout | undefined;
 	/** It is to be told as soon as it is done. */
 	private late = false;
+	private told = Number.NEGATIVE_INFINITY;
 
 	constructor(private readonly folder: vscode.Uri, private readonly program: Promise<Pick<Program, "backend" | "listen">>) {
 		this.view = vscode.window.createTreeView("arbor.sessions", { treeDataProvider: this, showCollapseAll: true });
@@ -63,7 +72,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			if (event.type === "sessionGone") newer.add(event.session);
 			this.hear(event, backend);
 		});
-		const [sessions] = await Promise.all([backend.sessions(), this.askProjects(backend), this.askProviders(backend)]);
+		const [sessions] = await Promise.all([backend.sessions(), this.ask("projects", backend), this.ask("providers", backend)]);
 		for (const info of sessions) if (!newer.has(info.id)) this.sessions.set(info.id, info);
 		this.draw();
 		this.listed = true;
@@ -75,20 +84,24 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			this.sessions.set(event.info.id, event.info);
 			if (before && shown(before) === shown(event.info)) return;
 		} else if (event.type === "sessionGone") this.sessions.delete(event.session);
-		else if (event.type !== "changed") return;
-		else if (event.what === "projects") return void this.askProjects(backend).then(() => this.redraw(), () => {});
-		else if (event.what === "providers") return void this.askProviders(backend).then(() => this.redraw(), () => {});
-		else return;
+		else if (event.type !== "changed" || (event.what !== "projects" && event.what !== "providers")) return;
+		// A file that is mended is a change too.
+		else return void this.ask(event.what, backend).then(() => this.redraw());
 		this.redraw();
 	}
 
-	private async askProjects(backend: Program["backend"]): Promise<void> {
-		this.projects = await backend.projects();
-	}
-
-	private async askProviders(backend: Program["backend"]): Promise<void> {
-		const [known, providers] = await Promise.all([backend.knownProviders(), backend.providers()]);
-		this.icons = new Map(providers.map((one) => [one.id, iconOf(one, known.find(({ id }) => id === one.known))]));
+	/** Never fails: a broken file is named above the rows until it can be read again. */
+	private async ask(what: "projects" | "providers", backend: Program["backend"]): Promise<void> {
+		try {
+			if (what === "projects") this.projects = await backend.projects();
+			else {
+				const [known, providers] = await Promise.all([backend.knownProviders(), backend.providers()]);
+				this.icons = new Map(providers.map((one) => [one.id, iconOf(one, known.find(({ id }) => id === one.known))]));
+			}
+			this.broken.delete(what);
+		} catch (error) {
+			this.broken.set(what, error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	private redraw(): void {
@@ -101,6 +114,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 		const all = [...this.sessions.values()];
 		const waiting = all.filter(({ state }) => state === "waitsForYou").length;
 		const tooltip = waiting === 1 ? "1 session waits for you" : `${waiting} sessions wait for you`;
+		this.view.message = [...this.broken.values()].join("\n") || undefined;
 		this.view.badge = waiting ? { value: waiting, tooltip } : undefined;
 		this.differ = new Set(all.map((info) => this.icons.get(info.model?.provider ?? "")).filter(Boolean)).size > 1;
 		this.rows = rowsOf(all, this.projects);
@@ -116,17 +130,20 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 
 	private tell(): void {
 		this.late = this.fetching !== undefined;
-		if (!this.late) this.changed.fire();
+		if (this.late) return;
+		this.told = performance.now();
+		this.rest(GATHERS);
+		this.changed.fire();
 	}
 
-	/** VS Code was given rows, and may ask for more within this time. */
-	private gave(time: number): void {
+	/** VS Code is told of nothing for this time: it was given rows and may ask for more, or it was told just now. */
+	private rest(time: number): void {
 		clearTimeout(this.fetching);
 		this.fetching = setTimeout(() => {
 			this.fetching = undefined;
 			if (this.late) this.tell();
 			else this.mark(this.shown);
-		}, time);
+		}, Math.max(time, this.told + GATHERS - performance.now()));
 	}
 
 	/** Marks the row of the session whose tab is in front, once VS Code has it; the keyboard stays where it is. */
@@ -172,7 +189,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 
 	async getChildren(row?: Row): Promise<Row[]> {
 		if (!row) await this.ready;
-		this.gave(row ? REST : FETCH);
+		this.rest(row ? REST : FETCH);
 		if (row) return row.rows;
 		this.given = true;
 		this.late = false;

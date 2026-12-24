@@ -1,8 +1,8 @@
 /** Hooks: a project's own commands, which run only after the user's yes, and can make Arbor stricter but never looser. */
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { edit, read, write } from "../calls.mjs"
+import { edit, read, run, write } from "../calls.mjs"
 import { until } from "../world.mjs"
 import { arbor } from "./hard.mjs"
 
@@ -127,6 +127,56 @@ export default {
 			w.server.script("In a script", { say: "Said in a script." })
 			const { code, beside, out } = await arbor(w, ["-p", "In a script"])
 			w.check("`arbor -p` ends, runs none and says so", seen().length === lines && /hook/i.test(beside), { code, beside, out, ran: seen().slice(lines) })
+
+			// The file with the yes is back, but not its script.
+			w.write(FILE, JSON.stringify(HOOKS, null, "\t"))
+			w.write(SCRIPT, script("fourth"))
+			w.server.script("Greet anew", [{ calls: [edit(GREET, "Hallo", "Servus")] }, { say: "Tried." }])
+			const held = await arbor(w, ["-p", "Greet anew", "--allow", `Edit ${GREET}`])
+			w.check("--allow is no yes to a call whose guard is held back, and it says which", held.code === 3 && w.read(GREET).includes("Hallo") && held.beside.includes(COMMAND), held)
+			w.write(SCRIPT, script("third"))
+			w.server.script("Greet again", [{ calls: [edit(GREET, "Hallo", "Servus")] }, { say: "Greeted." }])
+			const back = await arbor(w, ["-p", "Greet again", "--allow", `Edit ${GREET}`])
+			w.check("With the guard as it was, --allow counts", back.code === 0 && w.read(GREET).includes("Servus"), back)
+		},
+	},
+
+	"held-guard": {
+		about: "`arbor -p --allow` where a guard, a hook with the user's yes, was changed since: refused, and it says which; with the guard as it was it runs", needs: ["tools", "engine/hooks.ts"], page: true,
+		async run(w, h) {
+			const guard = 'require("node:fs").readFileSync(0)\n'
+			const command = `node ${SCRIPT}`
+			w.write(SCRIPT, guard)
+			w.write(FILE, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "run_shell_command", hooks: [{ type: "command", command }] }] } }))
+			w.server.script("Say yes to the guard", { say: "It stands guard." })
+			await h.say("Say yes to the guard")
+			await h.asked("question", 15_000)
+			await h.reply("Run them")
+			await h.sees("It stands guard.", 15_000)
+			await h.rests()
+			await w.kill()
+
+			const make = "node make.js"
+			w.write("make.js", 'require("node:fs").writeFileSync("ran.txt", "yes")\n')
+			/** One turn of a script that has a yes to this command. */
+			const turn = async (words) => {
+				rmSync(join(w.project, "ran.txt"), { force: true })
+				w.server.script(words, [{ calls: [run(make)] }, { say: "That was it." }])
+				return { ...(await arbor(w, ["-p", words, "--allow", make])), ran: w.read("ran.txt") }
+			}
+			const before = await turn("With the guard as it was")
+			w.check("With the guard as it was, --allow is a yes", before.code === 0 && before.ran === "yes", before)
+			w.write(SCRIPT, `${guard}// Another one now.\n`)
+			const changed = await turn("With another guard")
+			w.check("With a changed guard the same is refused, and doesn't run", changed.code === 3 && changed.ran === null, changed)
+			w.check("It says what is held back, and doesn't offer --allow", changed.beside.includes(command) && !/--allow .* says yes/.test(changed.beside), changed.beside)
+			w.check("The model hears that it was refused", w.server.requests.at(-1).raw.includes("With another guard") && !w.server.requests.at(-1).raw.includes("(it ended with"), w.server.requests.at(-1).raw.slice(-600))
+			rmSync(join(w.project, SCRIPT))
+			const gone = await turn("With no guard at all")
+			w.check("So it is when the guard's file is gone", gone.code === 3 && gone.ran === null && gone.beside.includes(command), gone)
+			w.write(SCRIPT, guard)
+			const back = await turn("With the old guard back")
+			w.check("When it is back as it was, the yes counts again", back.code === 0 && back.ran === "yes", back)
 		},
 	},
 }

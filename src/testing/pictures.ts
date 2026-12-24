@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -37,11 +37,31 @@ const SCREENS: Record<string, Screen> = {
 	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
 	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
 	question: { at: chat("winter") },
+	restored: {
+		at: chat("done"),
+		then: async (_browser, made) => made.change("done", { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: 'The files are as they were before the message "Packets borrowed on 31 January". Left as it is, since something else changed it: src/due.ts', undo: true } }),
+	},
+	unsaved: {
+		at: chat("done"),
+		then: async (browser) => (await browser.key("F2"), await browser.until("document.querySelector('dialog input')"), await browser.type("Pictures"), await browser.key("Escape")),
+	},
+	toolong: { at: chat("done"), then: async (browser) => (await browser.run("document.querySelector('.composer textarea').focus()"), await browser.type("A log. ".repeat(80_000))) },
 	secret: { at: chat("key") },
 	answer: { at: chat("done") },
 	arabic: { at: chat("arabic") },
 	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
 	failed: { at: chat("late"), then: (_browser, made) => Promise.resolve(made.fails).then((fails) => void (fails["backend.answer"] = "The server at 127.0.0.1:8080 doesn't answer. Is it running?")).then(() => _browser.click(".ask .button.go")) },
+	again: {
+		at: chat("done"),
+		set: (made) => {
+			made.chats.done = [...made.chats.done, { type: "note", id: 900, at: Date.now(), level: "error", text: "Nothing answers at localhost:8090. Is the server running, and is the address right?", provider: "workshop" }];
+			made.update("done", { state: "failed" });
+		},
+	},
+	providers: {
+		at: chat("done"), set: (made) => void (manyModels(made), made.update("done", { model: { provider: "vanished", model: "oak-7b" } })),
+		then: (browser) => browser.click(".composer .choice[aria-label^='Model']"),
+	},
 	new: { at: chat(null) },
 	loads: {
 		at: { page: "settings", at: "Models" }, set: (made) => void ((made.providersNow = []), (made.loads = 1e9)),
@@ -69,7 +89,35 @@ const SCREENS: Record<string, Screen> = {
 	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
-	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key" }) },
+	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", session: at ? null : "late" })) }) },
+	schedules: { at: { page: "schedules" } },
+	unplanned: { at: { page: "schedules" }, set: (made) => void (made.schedules = { ...made.schedules, list: async () => [] }) },
+	plan: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(3) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },
+	weekly: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(4) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },
+	fields: {
+		at: { page: "schedules" },
+		then: async (browser) => {
+			await browser.click(".sheet > .title-line .button");
+			await browser.until("document.querySelector('dialog [aria-label^=\"When\"]')");
+			await browser.run("document.querySelector('dialog [aria-label^=\"When\"]').focus()");
+			await browser.key("ArrowDown");
+			await browser.until("document.querySelector('[role=listbox]')");
+			await browser.key("End");
+			await browser.key("Enter");
+			await browser.until("document.querySelector('dialog input.mono')");
+			await browser.run("(document.querySelector('dialog input.mono').focus(), document.querySelector('dialog input.mono').select())");
+			await browser.type("0 8 *");
+			await browser.until("document.querySelector('dialog .field-wrong')");
+		},
+	},
+	prompt: {
+		at: { page: "settings", at: "Rules" },
+		set: (made) => void (made.values = { ...made.values, "rules.prompt": Array.from({ length: 12 }, (_, at) => `# Part ${at + 1}\n\nLook before you change something, and say what you will do when it takes more than a few steps.\n\n- Small steps\n- No more than was asked for`).join("\n\n") }),
+	},
+	scheduled: {
+		at: chat("late"),
+		set: (made) => void (made.chats.late = numbered([{ type: "message", from: { by: "schedule", id: "due", name: "What is due today" }, text: "List the packets that are due today, and those that are late.", files: [] }])),
+	},
 	memory: { at: { page: "memory" }, then: async (browser) => (await browser.type("umlaut"), await browser.until("document.querySelector('mark')")) },
 	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },

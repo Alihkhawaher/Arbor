@@ -3,20 +3,8 @@
 import { copyFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
-	type Item,
-	type Live,
-	type ModelAnswer,
-	ModelError,
-	type ModelInfo,
-	type ModelMessage,
-	type ModelRef,
-	type NoteItem,
-	type Piece,
-	type Server,
-	type Tool,
-	type ToolItem,
-	type ToolSpec,
-	type Usage,
+	type Item, type Live, type ModelAnswer, ModelError, type ModelInfo, type ModelMessage, type ModelRef, type NoteItem,
+	type Piece, type Server, type Tool, type ToolItem, type ToolSpec, type Usage,
 } from "../api";
 import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
@@ -24,27 +12,35 @@ import { chatSize, Compactor, isFull } from "./compact";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
 import { Hooks } from "./hooks";
-import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
+import { type AnswerEntry, type Entry, INTERRUPTED, isUsers, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
 import { pause, toModelError, waitFor } from "./servers";
 import type { Queued, Talk } from "./talk";
 
-export type Outcome = "done" | "stopped" | { failed: string };
+/** Why a turn begins: for what waits, to make the chat shorter, or to go on with one that failed. */
+export type How = "answer" | "compact" | "again";
+/** `provider`: the one whose server or settings were the reason. */
+export type Outcome = "done" | "stopped" | { failed: string; provider?: string };
+/** Of these errors the provider's server or settings are the reason. A "refused" one can be anything. */
+const ITS_FAULT: string[] = ["lost", "busy", "key", "credit"];
 /** The user's stop, on its way up. */
 export class Stopped extends Error {}
 
 const GO_ON =
 	"[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
+const BROKE_OFF = "[Your last answer was cut off. Go on right after its last word.]";
 const SAY_SOMETHING = "[That answer was empty. Go on with the work, or say how it ended.]";
-const NOT_LOOKED_AT =
-	"The turn ended before the hooks had looked at this message, so the model doesn't get it. Send it again if it should.";
+/** So many messages of other sessions in a row, without a word of the user, are more than work needs. */
+const MOST_HEARD = 200;
+const GO = "Go on";
 const MOST_CUT = 5;
 const LIVE_EVERY = 200;
 const WRITTEN_EVERY = 100;
 /** Bigger ones go to no model. */
 const LARGEST_MEDIA = 50 << 20;
-const ABOUT_MEDIA = /\b(image|picture|photo|pixel|media|audio|video|pdf|document|attachment)/i;
+/** Where a provider refuses one of several files and doesn't say which, so many are left out one after the other to find it. */
+const MOST_TRIED = 8;
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|ogg|flac|mp4|webm|mov|pdf)$/i;
 
 /** Settles as `work` does, or at once when it is stopped. */
@@ -57,11 +53,18 @@ export function untilStop<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
 	});
 }
 
+/** Files that a provider may refuse, and what it said. */
+interface Blamed { files: string[]; why: string }
+/** For the file that a provider refuses. `left`: those still to be tried without, null before the first try. `out`: those that are to blame if a request passes. */
+interface Search { left: string[] | null; out: Blamed[]; trial: Blamed | null }
+
 export class Turn {
 	done: Promise<void> = Promise.resolve();
 	outcome: Outcome = "done";
 	/** What came until its end is in the chat, so that whatever waits now is newer. */
 	settled = false;
+	/** Why it ends after these calls: a hook wants it. */
+	halted: string | null = null;
 	log: Log | null = null;
 	/** The items it added, for whoever wants to know of a turn's end. */
 	readonly items: Item[] = [];
@@ -71,14 +74,23 @@ export class Turn {
 	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
+	#asks = ""; // The provider of the last try.
 	readonly #stopper = new AbortController();
 	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
 	/** Notes that came while an answer was written: they stand behind it in the log. */
+	/** The note about a server that doesn't answer yet, and what it said last. */
+	#retry: { id: number; said: string } | null = null;
 	#notes: { level: NoteItem["level"]; text: string }[] | null = null;
 
-	constructor(readonly core: Core, readonly talk: Talk, public compact: boolean) {
+	/** The chat is to be made shorter at the next step. */
+	compact: boolean;
+	/** It only makes the chat shorter: a turn that failed before it can go on as before. */
+	isAside: boolean;
+
+	constructor(readonly core: Core, readonly talk: Talk, readonly how: How, readonly afterFailure: boolean) {
+		this.compact = this.isAside = how === "compact";
 		this.calls = new Calls(this);
 		this.hooks = new Hooks(this);
 		this.#compactor = new Compactor(this);
@@ -137,9 +149,9 @@ export class Turn {
 		return this.chat.next++;
 	}
 
-	note(text: string, level: NoteItem["level"] = "info") {
+	note(text: string, level: NoteItem["level"] = "info", provider?: string) {
 		if (this.#notes || !this.log) (this.#notes ??= []).push({ level, text });
-		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text });
+		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text, ...(provider && { provider }) });
 	}
 
 	#tellNotes() {
@@ -153,11 +165,13 @@ export class Turn {
 	async run() {
 		try {
 			this.log = new Log(this.core.store.log(this.talk.id));
+			this.talk.goesOn(this.log);
+			this.core.canUndo(this.talk, this.log.last, false);
 			this.#tellNotes();
 			await this.#work();
 		} catch (error) {
 			if (this.signal.aborted) this.outcome = "stopped";
-			else this.outcome = { failed: reason(error) };
+			else this.outcome = { failed: reason(error), ...(error instanceof ModelError && ITS_FAULT.includes(error.kind) && { provider: this.#asks }) };
 		}
 		try {
 			this.#settle();
@@ -178,15 +192,16 @@ export class Turn {
 			this.settled = true;
 			return;
 		}
+		if (this.#retry) this.#retried(this.#retry.said);
 		// What came for the turn that ended: without a new turn it would wait unseen. What the user sent after the stop gets one.
 		if (!this.#stopped) this.core.collect(this.talk);
-		const { queue } = this.talk;
-		while (queue.length && (!this.#stopped || this.#stopped.has(queue[0]))) {
-			const blocked = this.hooks.has("UserPromptSubmit");
-			this.#enter({ blocked });
-			if (blocked) this.note(NOT_LOOKED_AT);
+		for (const queued of this.talk.queue.filter((one) => !this.#stopped || this.#stopped.has(one))) {
+			// A hook has to look at it first, so it waits for the next turn.
+			queued.rests ||= this.talk.isHeld(queued) || !this.hooks.loaded || this.hooks.has("UserPromptSubmit");
+			if (!queued.rests) this.talk.uncopied.push(this.#enter(queued));
 		}
-		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
+		if (outcome === "stopped") this.note("Stopped.");
+		else this.note(outcome.failed, "error", outcome.provider);
 		this.settled = true;
 	}
 
@@ -194,21 +209,38 @@ export class Turn {
 		// Of a crash: without them no server takes the conversation.
 		this.calls.close(INTERRUPTED);
 		const { talk } = this;
-		const queue = talk.queue;
+		const { how, chat } = this;
+		// Words from elsewhere that no answer has dealt with yet are in this turn, too.
+		const isForeign = this.afterFailure && chat.foreign && chat.isOpen;
 		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
-		if (queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
+		if (how === "answer" && !isForeign && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
 			talk.foreign = false;
 			talk.foreignYes.clear();
-		} else talk.foreign ||= this.chat.foreign;
-		const begin = this.compact ? "compact" : "answer";
-		await this.#take(begin === "answer");
+		} else talk.foreign ||= chat.foreign;
+		if (how === "compact") this.core.letStay(talk);
+		else if (how === "again") {
+			await this.hooks.load();
+			if (!(await this.#take())) {
+				if (!chat.isOpen) return;
+				// What it changes from here on can be taken back, too. The message keeps the copy it has.
+				await this.#copy(this.number());
+			}
+		}
+		// Nothing to answer: it was taken back, for example.
+		else if (!(await this.#take(true))) return;
 		// The session was made before there was a model.
 		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
 		if (first) this.core.update(talk.id, { model: first });
 		await this.#prepare();
-		if (begin === "compact") {
+		if (how === "again") this.#goOn();
+		if (how === "compact") {
 			this.compact = false;
 			await this.#compactor.run("asked");
+			// Only what came meanwhile has the session go on, and takes along what lay there.
+			this.core.collect(talk);
+			if (!talk.isDue) return;
+			talk.stays.clear();
+			this.isAside = false;
 			if (!(await this.#take())) return;
 		}
 		let cut = 0;
@@ -227,6 +259,7 @@ export class Turn {
 				[cut, empty] = [0, 0];
 				await this.calls.run(answer);
 				this.check();
+				if (this.halted) throw new Error(this.halted);
 			} else if (answer.end === "length") {
 				if (++cut > MOST_CUT) throw new Error("The answer reached the longest that is allowed again and again.");
 				this.nudge(GO_ON);
@@ -244,9 +277,17 @@ export class Turn {
 		}
 	}
 
+	/** The model hears what is another day or mode by now, and that its answer isn't at its end. Not that a request failed. */
+	#goOn() {
+		const { chat } = this;
+		const now = { mode: this.info().mode, day: dayOf(Date.now()) };
+		const isBroken = chat.messages().at(-1)?.role === "model";
+		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: "" });
+		if (text) this.nudge(text, now);
+	}
+
 	/** A word of the engine's own to the model. The page doesn't show it. */
-	nudge(text: string) {
-		const { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) };
+	nudge(text: string, { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) }) {
 		this.chat.add({
 			t: "message",
 			id: this.number(),
@@ -263,40 +304,87 @@ export class Turn {
 		});
 	}
 
+	/** A question of Arbor's own, as a row of the chat. The page knows it by `tool`. */
+	question(tool: string, title: string, detail = ""): ToolItem {
+		return this.row({ tool, kind: "question", state: "running", title, detail });
+	}
+
+	row(fields: Pick<ToolItem, "tool" | "kind" | "state" | "title"> & { detail?: string }): ToolItem {
+		const item: ToolItem = {
+			type: "tool", id: this.number(), at: Date.now(), detail: "", detailKind: "text", written: 0, ask: null, output: "", files: [],
+			session: null, took: null, cut: false, ...fields,
+		};
+		this.talk.change({ type: "add", item });
+		return item;
+	}
+
+	/** No call of the model's: it doesn't read this. */
+	answered({ type, ask, output, written, cut, ...shown }: ToolItem, yes: boolean, text: string) {
+		const state = yes ? "done" : this.signal.aborted ? "stopped" : "refused";
+		this.add({ ...shown, t: "result", call: "", state, text, media: [] });
+		this.check();
+	}
+
+	/** Sessions wrote to this one again and again, and the user never did: whether it goes on. What the user writes meanwhile is a yes. */
+	async #goesOn() {
+		const { talk } = this;
+		const item = this.question("messages", `${talk.heard} messages from other sessions`);
+		const wrote = new AbortController();
+		talk.wrote = () => wrote.abort();
+		const question = `Since you last wrote here, ${talk.heard} messages came from other sessions, and each one costs a turn. Should this session go on with them?`;
+		const answer = await this.calls.wait(item.id, { type: "question", question, options: [GO, "Not now"] }, AbortSignal.any([this.signal, wrote.signal]));
+		const yes = wrote.signal.aborted || (answer?.type === "question" && answer.text.trim() === GO);
+		if (yes) talk.heard = 0;
+		else talk.resting = !this.signal.aborted;
+		this.answered(item, yes, yes ? "It goes on." : "What other sessions send waits until you write here.");
+	}
+
 	/**
 	 * What waits goes into the conversation, and the files are kept as they are now. False when the model gets nothing of it. With
 	 * `first`, at the beginning, that ends the turn.
 	 */
 	async #take(first = false): Promise<boolean> {
-		const { queue } = this.talk;
+		const { talk } = this;
 		let got = false;
-		this.core.collect(this.talk);
-		if (queue.length) await this.hooks.load();
-		while (queue.length) {
-			const { message, from, foreign } = queue[0];
+		this.core.collect(talk);
+		for (const item of talk.uncopied.splice(0)) await this.#copy(item);
+		if (talk.next) await this.hooks.load();
+		for (let queued = talk.next; queued; queued = talk.next) {
+			const { message, from, foreign } = queued;
+			if (from.by === "session" && talk.heard >= MOST_HEARD) {
+				await this.#goesOn();
+				continue;
+			}
 			const { no, more } = await this.hooks.submit(message.text);
-			const item = this.#enter({ blocked: no !== null, more });
+			// Taken back meanwhile: what the hook said was about this one only.
+			if (!talk.queue.includes(queued)) continue;
+			const item = this.#enter(queued, { blocked: no !== null, more });
 			if (no !== null) {
 				const text = `A hook stopped this message, and the model doesn't get it: ${no}`;
-				if (first && !got && !queue.length) throw new Error(text);
+				if (first && !got && !talk.next) throw new Error(text);
 				this.note(text);
 				continue;
 			}
 			got = true;
-			if (from.by === "user" && !foreign) this.talk.keptOn = 0;
-			const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
-				this.check();
-				return `The files as they are now could not be kept: ${reason(error)}`;
-			});
-			if (said) this.note(said);
+			if (from.by === "user" && !foreign) talk.keptOn = 0;
+			await this.#copy(item);
 		}
 		return got;
 	}
 
-	/** The first message that waits. Gives its number. `more`: what a hook adds for the model. */
-	#enter({ blocked = false, more = "" }): number {
+	/** Keeps the files as they are now, for the way back to this message. */
+	async #copy(item: number) {
+		const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
+			this.check();
+			return `The files as they are now could not be kept: ${reason(error)}`;
+		});
+		if (said) this.note(said);
+	}
+
+	/** One that waited. Gives its number. `more`: what a hook adds for the model. */
+	#enter(queued: Queued, { blocked = false, more = "" } = {}): number {
 		const { talk, core } = this;
-		const { message, from, foreign, lead } = talk.queue[0];
+		const { message, from, foreign, lead } = queued;
 		const info = this.info();
 		const { files, media, missed } = this.#keep(message.files);
 		const before = this.chat.lastSent ?? null;
@@ -318,8 +406,10 @@ export class Turn {
 			sent: blocked ? "" : more ? `${sent}\n\n[Added by a hook: ${more}]` : sent,
 			...(blocked && { blocked: true }),
 			...(talk.foreign && { foreign: true }),
+			...(foreign && isUsers(from) && { unsure: true }),
 		});
-		talk.queue.shift();
+		talk.queue.splice(talk.queue.indexOf(queued), 1);
+		if (from.by === "session") talk.heard++;
 		if (missed.length) this.note(`The model gets only the path of what can't be read right now: ${missed.join(", ")}`);
 		core.update(talk.id, { updated: Date.now(), ...(!info.title && !blocked && { title: titleOf(message.text, files) }) });
 		return id;
@@ -408,7 +498,7 @@ export class Turn {
 		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
 		const more = await untilStop(Promise.all(asked), this.signal);
 		const tools: ToolSpec[] = this.tools.map(({ name, about, schema }) => ({ name, about, schema }));
-		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, rules, more), rules, tools });
+		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, String(this.core.setting("rules.prompt")), rules, more), rules, tools });
 	}
 
 	// ---- A request
@@ -474,11 +564,14 @@ export class Turn {
 		const { core, talk } = this;
 		const head = this.chat.head;
 		if (!head) throw new Error("The chat has no beginning.");
-		let retry: number | null = null; // The note about it.
-		for (let tries = 0; ; tries++) {
+		let tries = 0;
+		const search: Search = { left: null, out: [], trial: null };
+		this.chat.onTrial.clear();
+		for (;;) {
 			this.check();
 			// Asked anew each time: the user may have chosen another model while a server was down.
 			const ref = this.ref();
+			this.#asks = ref.provider;
 			const model = await this.model();
 			if (this.#server?.of !== ref.provider)
 				this.#server = { of: ref.provider, server: await untilStop(core.servers.server(ref.provider), this.signal) };
@@ -502,10 +595,10 @@ export class Turn {
 				core.tell({ type: "live", session: talk.id, live: piece.live });
 			};
 			try {
-				const answer = await untilStop(core.models.send(this.#server.server, request, this.signal, hear), this.signal);
-				core.store.count(talk.id, answer.usage);
-				core.update(talk.id, { usage: answer.usage });
-				if (retry !== null) this.#retried(retry, "The model's server is back.");
+				const answer = await untilStop(core.counted(talk.id, core.models.send(this.#server.server, request, this.signal, hear)), this.signal);
+				for (const blamed of [...search.out, search.trial]) if (blamed) this.#leave(blamed);
+				this.chat.onTrial.clear();
+				this.#retried("The model's server is back.");
 				return answer;
 			} catch (thrown) {
 				this.check();
@@ -517,21 +610,22 @@ export class Turn {
 					drop();
 					continue;
 				}
-				if (error.kind === "refused" && ABOUT_MEDIA.test(error.message) && this.#leaveOut(error.message)) {
+				if (error.kind === "refused" && this.#blame(error, search)) {
 					drop();
 					continue;
 				}
 				const wait = waitFor(error, tries);
 				if (wait === null) {
-					if (retry !== null) this.#retried(retry, `It was tried ${tries + 1} times.`);
+					this.#retried(`It was tried ${tries + 1} times.`);
 					throw error;
 				}
 				drop();
-				const text = `${error.message}\nTrying again in ${Math.ceil(wait / 1000)} s.`;
-				if (retry === null) {
-					retry = this.number();
-					talk.change({ type: "add", item: { type: "note", id: retry, at: Date.now(), level: "info", text } });
-				} else talk.change({ type: "set", id: retry, fields: { text } });
+				if (!error.loads) tries++;
+				const next = error.loads ? "The server still loads its model. Arbor waits for it, and Stop ends the waiting." : `Trying again in ${Math.ceil(wait / 1000)} s.`;
+				const text = `${error.message}\n${next}`;
+				if (this.#retry) talk.change({ type: "set", id: this.#retry.id, fields: { text } });
+				else talk.change({ type: "add", item: { type: "note", id: this.number(), at: Date.now(), level: "info", text } });
+				this.#retry = { id: this.#retry?.id ?? this.chat.next - 1, said: error.message };
 				await pause(wait, this.signal);
 			} finally {
 				over = true;
@@ -541,27 +635,54 @@ export class Turn {
 	}
 
 	/**
-	 * A picture that is refused would make every later request fail as well. First those go that no answer has covered yet, then
-	 * all. The page keeps them. False when there is none.
+	 * A picture that is refused would make every later request fail as well, so the model doesn't get it any more. When it may be one of
+	 * several, each is left out in turn. The request that passes tells: when none does, the files weren't to blame, and all are back in the
+	 * next one. False when it isn't about a file.
 	 */
-	#leaveOut(why: string): boolean {
+	#blame({ files: named, message }: ModelError, search: Search): boolean {
 		const { chat } = this;
-		const media = (from: number) => {
-			const all = chat.entries.slice(from).flatMap((entry) => (entry.t === "message" || entry.t === "result" ? entry.media : []));
-			return [...new Set(all)].filter((file) => !chat.leftOut.has(file));
-		};
-		// The results of an answer stand behind it.
-		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
-		const files = newest.length ? newest : media(0);
+		const files = named.filter((file) => !chat.isOut(file));
 		if (!files.length) return false;
-		chat.add({ t: "left", id: chat.next, files });
-		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
-		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
+		search.trial = null;
+		if (files.length === 1) {
+			search.left = null;
+			search.out.push({ files, why: message });
+		} else {
+			search.left ??= files.slice(0, MOST_TRIED);
+			const next = search.left.shift();
+			const all = next ? [] : this.#suspects(search);
+			if (next) search.trial = { files: [next], why: message };
+			else if (all.length) search.out.push({ files: all, why: `${message}\nIt didn't say which one it means.` });
+			else return false;
+		}
+		chat.onTrial = new Set([...search.out, search.trial].flatMap((blamed) => blamed?.files ?? []));
 		return true;
 	}
 
-	#retried(id: number, text: string) {
-		this.add({ t: "note", id, at: Date.now(), level: "info", text });
+	/** Nobody knows which: first those go that no answer has covered yet, then all. */
+	#suspects({ out }: Search): string[] {
+		const { chat } = this;
+		const gone = out.flatMap(({ files }) => files);
+		const media = (from: number) => {
+			const all = chat.entries.slice(from).flatMap((entry) => (entry.t === "message" || entry.t === "result" ? entry.media : []));
+			return [...new Set(all)].filter((file) => !chat.leftOut.has(file) && !gone.includes(file));
+		};
+		// The results of an answer stand behind it.
+		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
+		return newest.length ? newest : media(0);
+	}
+
+	/** For good. The page keeps them. */
+	#leave({ files, why }: Blamed) {
+		const { chat } = this;
+		chat.add({ t: "left", id: chat.next, files });
+		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
+		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
+	}
+
+	#retried(text: string) {
+		if (this.#retry) this.add({ t: "note", id: this.#retry.id, at: Date.now(), level: "info", text });
+		this.#retry = null;
 	}
 
 	/** Remembers how many of the server's tokens one of ours is. */
@@ -609,28 +730,8 @@ class Writer {
 	}
 
 	#call(name: string): number {
-		const id = this.turn.number();
-		const tool = this.turn.calls.toolOf(name);
-		const item: ToolItem = {
-			type: "tool",
-			id,
-			at: Date.now(),
-			tool: tool?.name ?? name,
-			kind: tool?.kind ?? "read",
-			state: "writing",
-			title: tool?.name ?? name,
-			detail: "",
-			detailKind: "text",
-			written: 0,
-			ask: null,
-			output: "",
-			files: [],
-			session: null,
-			took: null,
-			cut: false,
-		};
-		this.turn.talk.change({ type: "add", item });
-		return id;
+		const tool = this.turn.calls.toolOf(name) ?? { name, kind: "read" as const };
+		return this.turn.row({ tool: tool.name, kind: tool.kind, state: "writing", title: tool.name }).id;
 	}
 
 	take(piece: Piece) {
@@ -716,19 +817,8 @@ class Writer {
 		const ids = { ...this.#ids, calls: [] };
 		if (ids.thinking === null && ids.text === null) return;
 		const usage: Usage = {
-			model: this.turn.ref(),
-			at: Date.now(),
-			prompt: 0,
-			cached: 0,
-			written: 0,
-			readSpeed: 0,
-			writeSpeed: 0,
-			measured: true,
-			firstPiece: 0,
-			time: 0,
-			drafted: 0,
-			draftsKept: 0,
-			cost: null,
+			model: this.turn.ref(), at: Date.now(), prompt: 0, cached: 0, written: 0, readSpeed: 0, writeSpeed: 0, measured: true,
+			firstPiece: 0, time: 0, drafted: 0, draftsKept: 0, cost: null,
 		};
 		this.#log({
 			t: "answer",

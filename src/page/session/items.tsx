@@ -1,11 +1,13 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import { type Answer, type Ask as Asked, honest, type MessageItem, type Origin, type ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
+import { titlesOf, useOffered } from "../models";
+import { ProviderDialog } from "../pages/providers";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
-import type { MarkState } from "../parts/mark";
-import { type MenuItems, useMenu } from "../parts/menu";
+import { Mark, type MarkState } from "../parts/mark";
+import type { MenuItems } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
@@ -37,20 +39,17 @@ export function SessionLink({ id }: { id: string }) {
 }
 
 const from = (origin: Origin): Child =>
-	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command" : origin.by === "elsewhere" ? `From ${origin.name}` : null;
+	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
+	: origin.by === "schedule" ? <>From the schedule <Link onPress={() => go({ page: "schedules" })}><bdi>{origin.name}</bdi></Link></> : origin.by === "elsewhere" ? `From ${origin.name}` : null;
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
-	const { open, menu } = useMenu(() => hand.menu(item), "Your message");
 	return (
-		<>
-			<Mine onMenu={own ? open : undefined}>
-				{!own && <div className="from">{from(item.from)}</div>}
-				{own ? item.text : <Text text={item.text} leads={hand.leads} />}
-				<Attached files={item.files} />
-			</Mine>
-			{menu}
-		</>
+		<Mine items={own ? () => hand.menu(item) : undefined}>
+			{!own && <div className="from">{from(item.from)}</div>}
+			{own ? item.text : <Text text={item.text} leads={hand.leads} />}
+			<Attached files={item.files} />
+		</Mine>
 	);
 }
 
@@ -211,6 +210,37 @@ export const Counts = ({ added, removed }: { added: number; removed: number }) =
 	</>
 );
 
+/** The one failure that the button under it is about. */
+const FAILURE = "failure";
+/** Goes on with a turn that failed, for as long as nothing else has begun. When a provider was the reason its settings are beside it. */
+function Again({ session, note }: { session: string; note: NoteItem }) {
+	const info = useSession(session);
+	const failed = info?.state === "failed" && !info.recorded;
+	const [pressed, setPressed] = useState(false);
+	useEffect(() => setPressed(false), [failed]);
+	const providers = (useOffered() ?? []).map((each) => each.provider);
+	const blamed = providers.find(({ id }) => id === note.provider);
+	const title = titlesOf(providers).get(blamed?.id ?? "") ?? "";
+	const [open, setOpen] = useState<{ provider: Provider; title: string } | null>(null);
+	const again = async (button: Element) => {
+		if (pressed) return;
+		const list = button.closest<HTMLElement>("[tabindex]");
+		setPressed(true);
+		if (!(await run(arbor.backend.again(session)))) setPressed(false);
+		// The button goes, and the keyboard was on it.
+		else if ([button, document.body].includes(document.activeElement as Element)) list?.focus({ preventScroll: true });
+	};
+	return failed && (
+		<div className="buttons">
+			<Button icon={pressed ? <Mark state="working" /> : <RotateCcw size={16} />} describedBy={FAILURE} onPress={(event) => void again(event.currentTarget as Element)}>
+				{pressed ? "Tries again" : "Try again"}
+			</Button>
+			{blamed && !pressed && <Button kind="plain" onPress={() => setOpen({ provider: blamed, title })}>Settings of {title}</Button>}
+			{open && <ProviderDialog {...open} onClose={() => setOpen(null)} />}
+		</div>
+	);
+}
+
 export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }): Child {
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
@@ -248,7 +278,9 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 		case "note":
 			return (
 				<Step {...ends} state={item.level === "error" ? "failed" : undefined}>
-					<div className="note quiet" dir="auto">{withCode(item.text)}</div>
+					<div className="note quiet" dir="auto" id={row.fails ? FAILURE : undefined}>{withCode(item.text)}</div>
+					{row.fails && <Again session={followed.session} note={item} />}
+					{item.undo && <Button icon={<RotateCcw size={16} />} onPress={() => void run(arbor.backend.undoRestore(followed.session))}>Undo</Button>}
 				</Step>
 			);
 		case "tool":

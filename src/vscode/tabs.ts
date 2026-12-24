@@ -3,8 +3,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import { type Message, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+import { isStrange } from "../net";
+import { writeWhole } from "./moving";
 
 export const TAB = "arbor.page";
 /** Before and after of a change: a text that is not a file. */
@@ -14,7 +18,7 @@ const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", sessions: "Sessions", browser: "Browser",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
@@ -188,13 +192,20 @@ export class Tabs implements vscode.Disposable {
 	private shell(tab: Tab): Shell {
 		const pick = async (options: vscode.OpenDialogOptions) =>
 			((await vscode.window.showOpenDialog(options)) ?? []).map(({ fsPath }) => fsPath);
+		const strange = async (path: string, session = sessionOf(tab.place)) => isStrange(path, await this.program, session, openFolders());
+		/** What the user pressed may lead to another computer, once they have seen to which. */
+		const mayOpen = async (path: string, session?: string) => {
+			if (!(await strange(path, session))) return true;
+			const detail = "Windows may sign in there with your name. Open it only if you know that computer.";
+			return (await vscode.window.showWarningMessage(`${path} is on another computer.`, { modal: true, detail }, "Open")) === "Open";
+		};
 		return {
 			begin: async () => ({
 				where: "vscode",
 				version: String(this.context.extension.packageJSON.version),
 				place: tab.place,
 				kept: tab.state,
-				folders: (vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri.fsPath),
+				folders: openFolders(),
 			}),
 			shows: async (place) => this.shows(tab, place),
 			keep: async (state) => {
@@ -208,6 +219,7 @@ export class Tabs implements vscode.Disposable {
 			},
 			openPlace: async (place) => this.open(place),
 			openFile: async (path, line) => {
+				if (!(await mayOpen(path))) return;
 				const what = await stat(path).catch(() => null);
 				if (!what) throw new Error(`There is no ${path}.`);
 				if (what.isDirectory()) return void (await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path)));
@@ -215,7 +227,11 @@ export class Tabs implements vscode.Disposable {
 				const options = { viewColumn: beside(), selection: at && new vscode.Range(at, at) };
 				await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path), options);
 			},
-			openChange: async (session, path) => {
+			openChange: async (session, name) => {
+				// The page has it as it is shown: from the session's folder on.
+				const { folder = "" } = (await (await this.program).backend.sessions()).find(({ id }) => id === session) ?? {};
+				const path = resolve(folder, name);
+				if (!(await mayOpen(path, session))) return;
 				const side = (side: "before" | "after") =>
 					vscode.Uri.file(path).with({ scheme: BEFORE, query: JSON.stringify({ session, path, side }) });
 				// The file itself on the right, so that it can be edited there.
@@ -229,7 +245,24 @@ export class Tabs implements vscode.Disposable {
 			pickFiles: () => pick({ canSelectMany: true, openLabel: "Add" }),
 			fileUrl: async (path) => {
 				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
+				// The page asks by itself for every picture that a chat names.
+				if (await strange(path)) throw new Error("This file is on another computer: it is only opened by a click.");
 				return String(tab.panel.webview.asWebviewUri(vscode.Uri.file(path)));
+			},
+			saveChat: async (session) => {
+				const { name, text } = await (await this.program).backend.chatFile(session);
+				const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
+				const defaultUri = vscode.Uri.file(join(folder, name));
+				const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { Markdown: ["md"] } });
+				if (!to) return null;
+				await writeWhole(to.fsPath, text).catch((error) => {
+					throw new Error(`The chat could not be saved: ${error.message}`, { cause: error });
+				});
+				// The page doesn't wait until it is read.
+				void vscode.window.showInformationMessage(`The chat is saved in ${to.fsPath}.`, "Open").then((picked) =>
+					picked && vscode.commands.executeCommand("vscode.open", to, { viewColumn: beside() }),
+				);
+				return null;
 			},
 		};
 	}
@@ -245,6 +278,8 @@ export async function openLink(url: string): Promise<void> {
 	// As text: VS Code writes the signs of a `Uri` anew, which breaks the addresses of sign-ins.
 	await vscode.commands.executeCommand("vscode.open", url);
 }
+
+const openFolders = () => (vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri.fsPath);
 
 function sessionOf(place: Place): string | null {
 	return place.page === "chat" || place.page === "stats" ? place.session : null;

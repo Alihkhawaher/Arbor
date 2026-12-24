@@ -2,7 +2,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
-import { clip, endTree, type Fields, hideIn, hider, pieceHider, plainEnvironment, say } from "../util";
+import { clip, endTree, type Fields, hideIn, hider, isFields, pieceHider, plainEnvironment, say, textOf } from "../util";
 
 const START = 5000; // To start and load, on top of the action's own time.
 const OUTPUT = 100_000;
@@ -66,10 +66,15 @@ export function runJob({ files, node }: Home, { request, folder, time, signal, l
 		wait(time + START);
 		child.stderr?.setEncoding("utf8").on("data", (text) => (errors = (errors + text).slice(-OUTPUT)));
 		child.stdout?.setEncoding("utf8").on("data", (text) => show(pieces(text)));
-		child.on("message", async (message: Fields) => {
-			if (message.type === "ready") return void child.send(request);
-			if (message.type === "log") return show(`${clip(clean(String(message.text)), LONGEST)}\n`);
-			if (message.type !== "secret") return end(message as unknown as Outcome);
+		/** The connector's own code can send anything as well. */
+		const take = async (message: Fields) => {
+			const { type, text, value } = message;
+			if (type === "ready") return void child.send(request);
+			if (type === "log") return show(`${clip(clean(textOf(text)), LONGEST)}\n`);
+			if (type === "result") return end({ type, value });
+			if ((type === "refused" || type === "error") && textOf(text)) return end({ type, text: textOf(text) });
+			if (type !== "secret")
+				return end({ type: "error", text: "Its code sent a message that is no answer. An action returns its result." });
 			clearTimeout(timer);
 			const reply = await (
 				secret?.(
@@ -83,6 +88,9 @@ export function runJob({ files, node }: Home, { request, folder, time, signal, l
 			if (!child.connected) return;
 			wait(time);
 			child.send({ id: message.id, ...reply });
+		};
+		child.on("message", (message) => {
+			take(isFields(message) ? message : {}).catch((error) => end({ type: "error", text: say(error) }));
 		});
 		child.on("error", (error) => end({ type: "error", text: `It can't be started: ${error.message}` }));
 		// By "close" every message of the process has been read.

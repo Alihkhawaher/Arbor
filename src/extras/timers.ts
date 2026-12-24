@@ -1,18 +1,20 @@
 /**
  * "Go on later": the model asks to be woken at a time, again and again, or when a command, a file or an address says something else.
  * Each timer is a small file, so it outlives the program. In the file's name stands the program that serves it, which gives a sign of
- * life at each look; the timers of one that is gone are taken over by another. Moving a file is the claim: only one can do it.
+ * life at each look; the timers of one that is gone are taken over by another, which moves the file. On Windows two can do that at the
+ * same moment, so each looks once more, before it wakes a session, whether the file is its own.
  */
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Origin, Tool, ToolContext, ToolSource } from "../api";
 import { NetError, request } from "../net";
 import { date, number, text } from "./args";
+import { writeWhole } from "./disk";
 import { clip } from "./memory/text";
-import { forSite, outside, placeOf } from "./place";
+import { forFar, forSite, isFar, outside, placeOf, realOf } from "./place";
 import { endAll } from "./process";
 
 const SECOND = 1_000;
@@ -54,17 +56,20 @@ export class Timers {
 	private readonly busy = new Map<string, AbortController>();
 	private started = 0;
 	private ended = false;
+	/** The sessions that had a turn in this program. */
+	private readonly open = new Set<string>();
 
-	/** `once`: the program ends after one turn, so no timer goes off in it. `now` and `mark` are for tests: another clock, another program. */
-	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
+	/**
+	 * `once`: the program ends after one turn, so no timer goes off in it. `chat`: only those of the sessions that are open in it, as
+	 * nobody would see the others. `now` and `mark` are for tests: another clock, another program.
+	 */
+	constructor(private readonly folder: string, private readonly once = false, private readonly chat = false, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
 
 	private file = (id: string) => join(this.folder, `${id}.${this.mark}.json`);
 
 	private save(timer: Timer): void {
 		mkdirSync(this.folder, { recursive: true });
-		const path = this.file(timer.id);
-		writeFileSync(`${path}.new`, JSON.stringify(timer));
-		renameSync(`${path}.new`, path);
+		writeWhole(this.file(timer.id), JSON.stringify(timer));
 	}
 
 	/** Ours, and those of programs that are gone. */
@@ -79,10 +84,12 @@ export class Timers {
 		for (const name of names) {
 			const [, id, mark] = /^(\w+)\.(\w+)\.json$/.exec(name) ?? [];
 			if (!id) continue;
+			const path = join(this.folder, name);
 			try {
+				if (this.chat && !this.known.has(id) && !this.open.has(JSON.parse(readFileSync(path, "utf8")).session)) continue;
 				if (mark !== this.mark) {
-					if (isAlive(mark) && this.now() - statSync(join(this.folder, name)).mtimeMs < SILENT) continue;
-					renameSync(join(this.folder, name), this.file(id));
+					if (isAlive(mark) && this.now() - statSync(path).mtimeMs < SILENT) continue;
+					renameSync(path, this.file(id));
 				}
 				utimesSync(this.file(id), now, now);
 				if (!this.known.has(id)) this.show(JSON.parse(readFileSync(this.file(id), "utf8")));
@@ -133,8 +140,14 @@ export class Timers {
 		}
 	}
 
-	private put(timer: Timer): void {
-		this.save(timer);
+	/** `known`: its next time counts here also when the disk doesn't take it, or the one before would go off again and again. */
+	private put(timer: Timer, known = true): void {
+		try {
+			this.save(timer);
+		} catch (error) {
+			if (!known) throw error;
+			console.error(`A timer couldn't be saved: ${error instanceof Error ? error.message : error}`);
+		}
 		this.show(timer);
 		this.wait();
 	}
@@ -206,7 +219,7 @@ export class Timers {
 			// The user sees them at once; what was missed goes off a little later.
 			if (!this.once) setImmediate(() => !this.ended && (this.load(), this.wait()));
 		},
-		tools: () => [this.tool],
+		tools: ({ id }) => (this.open.add(id), [this.tool]),
 		sessionGone: (session) => {
 			for (const { id } of this.of(session)) this.remove(id);
 			this.clear(session);
@@ -279,8 +292,10 @@ export class Timers {
 				const place = await placeOf(watch.what);
 				if (place.kind === "near") needs.push(forSite(place, `Asks ${place.name}, in your own network, again and again`));
 			}
+			const real = watch?.kind === "file" ? realOf(watch.what) : "";
+			if (isFar(real)) needs.push(forFar(real, "Looks again and again at"));
 			// Whether a text is in it tells what is in it.
-			if (watch?.kind === "file" && watch.has && outside(watch.what, context.session.folder) && !context.host.attached(context.session.id).includes(watch.what)) {
+			else if (watch?.kind === "file" && watch.has && outside(real, realOf(context.session.folder)) && !context.host.attached(context.session.id).includes(watch.what)) {
 				needs.push({ why: `Looks for a text in ${watch.what}, outside of the session's folder` });
 			}
 			return {
@@ -304,7 +319,7 @@ export class Timers {
 				if (timer.watch.has && seen.has) return { ok: true, text: `"${timer.watch.has}" is there already, so no timer was set.` };
 				timer.watch.seen = seen.hash;
 			}
-			this.put(timer);
+			this.put(timer, false);
 			return { ok: true, text: `Set. You are woken ${this.when(timer)}. End your turn when nothing else is left to do. ${this.list(id)}` };
 		},
 	};
@@ -324,12 +339,12 @@ function isAlive(pid: string): boolean {
 }
 
 /** "18:05" is the next one there is. */
-function clock(given: string, now: number): number {
+export function clock(given: string, now: number): number {
 	const [, day, hour, minute] = /^(?:(\d{4}-\d\d-\d\d)[ T])?(\d{1,2}):(\d\d)$/.exec(given) ?? [];
 	const time = new Date(day ? `${day}T00:00` : now);
 	time.setHours(Number(hour), Number(minute), 0, 0);
 	if (!day && time.getTime() <= now) time.setDate(time.getDate() + 1);
-	if (!hour || Number(hour) > 23 || Number(minute) > 59 || Number.isNaN(time.getTime())) throw new Error(`"at" is a time such as 18:05 or 2026-12-31 18:05, not "${given}".`);
+	if (!hour || Number(hour) > 23 || Number(minute) > 59 || Number.isNaN(time.getTime())) throw new Error(`A time is such as 18:05 or 2026-12-31 18:05, not "${given}".`);
 	if (time.getTime() <= now) throw new Error(`${given} is over: it is ${date(now)} now.`);
 	return time.getTime();
 }

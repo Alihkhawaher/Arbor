@@ -3,17 +3,20 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
-	type Backend, fits, type Item, type Message, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
+	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
 } from "../api";
+import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
-import { type Entry, findMessage, Log, type MessageEntry, readItem } from "./log";
+import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
 import { dayOf, titleOf } from "./prompt";
 import type { Kept } from "./store";
 import { templates, useTemplate } from "./templates";
 
 const SWITCHED = "The user has read your plan and agrees to it: carry it out now.";
+
+const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
@@ -30,21 +33,19 @@ export function makeBackend(core: Core): Backend {
 		} finally {
 			talk.held = false;
 			store.programs.release(folder);
-			if (talk.queue.length) core.begin(talk);
+			if (talk.isDue) core.begin(talk);
 		}
 	}
 
 	/** Names the files that a restore left as they are. */
-	function tell(id: string, stayed: Stayed[]): string[] {
-		for (const why of ["changed", "unclear"] as const) {
+	const left = (stayed: Stayed[]): string[] =>
+		(["changed", "unclear"] as const).flatMap((why) => {
 			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
-			if (!names.length) continue;
+			if (!names.length) return [];
 			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
 			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
-			core.note(id, `Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`);
-		}
-		return stayed.map(({ path }) => path);
-	}
+			return [`Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`];
+		});
 
 	async function remove(id: string) {
 		for (const { id: child, parent } of store.sessions()) if (parent === id) await remove(child);
@@ -106,14 +107,7 @@ export function makeBackend(core: Core): Backend {
 			if (!message.text.trim() && !message.files.length) throw new Error("The message is empty.");
 			core.send(id, message, { by: "user" });
 		},
-		async unqueue(id, queued): Promise<Message | null> {
-			const { queue } = core.talk(id);
-			const at = queue.findIndex((one) => one.id === queued);
-			if (at < 0) return null;
-			const [{ message }] = queue.splice(at, 1);
-			core.touch(id);
-			return message;
-		},
+		unqueue: async (id, queued) => core.unqueue(id, queued),
 		async carryOut(id, message) {
 			const talk = core.talk(id);
 			const plans = store.session(id).mode === "plan" && !talk.turn && !talk.held && new Log(store.log(id)).restsOnPlan();
@@ -133,6 +127,7 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
+		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
 		},
@@ -145,24 +140,37 @@ export function makeBackend(core: Core): Backend {
 			const talk = core.talk(id);
 			if (store.session(id).recorded) throw new Error("This session is a recording, only to look at.");
 			if (talk.turn) talk.turn.compact = true;
-			else core.begin(talk, true);
+			else core.begin(talk, "compact");
 		},
 
 		async restore(id, item, { files, chat }) {
 			if (!files && !chat) return [];
 			const stayed = await whileAtRest(id, async () => {
-				if (!findMessage(store.log(id), item)) throw new Error("There is no such message in this chat.");
+				const message = findMessage(store.log(id), item);
+				if (!message) throw new Error("There is no such message in this chat.");
 				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
 				const talk = core.talk(id);
-				core.write(talk, (log) => log.add({ t: "back", to: chat ? item : null, files }));
-				if (chat) talk.change({ type: "cut", from: item });
-				return tell(id, stayed);
+				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
+				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
+				core.write(talk, (log) => {
+					const { last } = log;
+					const note = { id: log.next++, at: Date.now(), text };
+					const failed = chat && store.failed.has(id);
+					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), note });
+					core.canUndo(talk, last, false);
+					if (chat) {
+						talk.change({ type: "cut", from: item });
+						store.failed.delete(id);
+					}
+					talk.show({ type: "note", level: "info", ...note, undo: true });
+				});
+				return stayed.map(({ path }) => path);
 			});
-			if (chat) core.update(id, { usage: null });
+			core.update(id, chat ? { usage: null } : {}); // Other programs hear of it by that, too.
 			return stayed;
 		},
-		undoRestore: (id) =>
-			whileAtRest(id, async () => {
+		async undoRestore(id) {
+			const stayed = await whileAtRest(id, async () => {
 				const talk = core.talk(id);
 				const last = core.write(talk, (log) => log.last);
 				if (last?.t !== "back")
@@ -171,11 +179,21 @@ export function makeBackend(core: Core): Backend {
 					);
 				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
 				core.write(talk, (log) => log.add({ t: "forth" }));
-				if (last.to !== null) talk.anew();
-				return tell(id, stayed);
-			}),
+				const { note } = last;
+				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
+				if (last.to !== null) {
+					talk.anew();
+					if (last.failed) store.failed.add(id);
+				}
+				for (const text of left(stayed)) core.note(id, text);
+				return stayed.map(({ path }) => path);
+			});
+			core.update(id, {});
+			return stayed;
+		},
 
-		projects: async () => store.projects.get(),
+		chatFile: async (id) => chatFile(core, id),
+		projects: async () => store.projects.whole(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
 			const project = { id: id || newId(), name: name.trim() || basename(folder), folder };
@@ -194,7 +212,7 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		knownProviders: async () => [...core.models.known],
-		providers: async () => store.providers.get(),
+		providers: async () => store.providers.whole().map(({ saved, ...provider }) => provider),
 		saveProvider: (provider, secrets) => servers.save(provider, secrets),
 		removeProvider: (id) => servers.remove(id),
 		models: (provider, fresh) => servers.models(provider, fresh),
@@ -208,19 +226,21 @@ export function makeBackend(core: Core): Backend {
 		},
 		totals: async (since) => store.totals(since),
 
-		settings: async () => ({
-			table: core.settings,
-			values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])),
-		}),
+		async settings() {
+			store.settings.whole(); // Fails with what is wrong in it.
+			return { table: core.settings, values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])) };
+		},
 		async set(key, value) {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
 			if (value !== null && !fits(setting, value)) throw new Error(`"${setting.label}" can't have this value.`);
-			store.set(key, value);
+			// What is the same as the default isn't kept, so that a later version's text comes by itself.
+			const same = setting.kind.type === "text" && bare(value) === bare(setting.default);
+			store.set(key, same ? null : value);
 			core.changed("settings");
 			core.lookAgain();
 		},
-		allowed: async () => store.allowed.get(),
+		allowed: async () => store.allowed.whole(),
 		async forbid(key, folder) {
 			store.forbid(key, folder);
 			core.changed("settings");

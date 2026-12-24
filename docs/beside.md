@@ -11,7 +11,24 @@ the user is at it, the model waits.
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
   one in the user's name asks once for each place, sending something asks in Bypass too, and buying asks each time. What a button
-  does is judged by what it is and what stands on it.
+  does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it
+  asks as the form did and is refused in Plan. Back and forward send nothing: they show what the browser kept.
+- **Whose a page is:** a page without an address of its own (`about:blank`, a frame or window that a page wrote itself) is of the site
+  that made it, as the browser itself says. Where it doesn't say (`data:`, a frame in a sandbox), it counts as a strange site, also in the
+  user's own page, and no yes to it lasts. If the page goes elsewhere between the question and the click, nothing is done.
+- **Where a press lands:** a click reaches only what was judged, in its own frame. What lies over it counts as covering it, however faint
+  it is, and the browser itself is asked through all frames. While the model presses, every frame stops what wasn't meant for it, before
+  the page hears of it: also a frame that comes between the look and the press or before the second press of a double click, and one whose
+  page is busy and sees the press only later. A button or link of its own inside of what was meant isn't pressed in its place. Keys go only
+  to the field that was meant, or on to another one of the same frame when the page itself leads there after a letter, as with a code.
+  When something else takes the focus away, typing stops after the letter that caused it. The model hears why. Before Enter it
+  is judged once more what that does where the letters have led: if it does more than was asked for, it isn't pressed. One gap is left: a frame
+  that takes the focus and writes itself anew at the same moment may hear one letter, or a long text that was meant for an editor.
+  The user's own clicks and keys go on as they are.
+- **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
+  a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
+- **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go
+  when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
@@ -29,8 +46,11 @@ switched off.
   difference. An entry is found when it has all the words. By project, by session, by days and by kind.
 - **For the model:** `memory_search` and `memory_read`. It is told to look there before it asks the user to say something again.
   What it finds goes to its provider, like the rest of a chat.
-- Turns are written at their end, behind everybody's back. What was missed, by a crash or while it was off, is added later. A broken
+- Turns are written at their end, behind everybody's back. What was missed by a crash is added later. A broken
   file stays, and a new one takes over all that can still be read.
+- **While it is switched off nothing is written,** no ids and times either, and what was said then never gets in. For that the file gets the
+  time at which it was switched on again; a chat from before that isn't read any more. One exception: when the user has a session
+  forgotten, its id and the time stay, so that it doesn't come back from its chat.
 - **What the memory of an Arbor before version 5 has of deleted sessions** doesn't come over by itself (the owner, 2026-12-23). The memory's
   page says how much there is, with a button that brings it over at any time. The old file is only read.
 
@@ -40,6 +60,34 @@ switched off.
 soon as a command, a file or an address says something else than now. So a model ends its turn instead of waiting in it.
 
 - A timer outlives the program. When Arbor was closed, what was missed goes off once at the next start.
+- The plain terminal (`arbor`) lets only the timers of sessions go off that had a turn in it, as nobody would see the others there. Those
+  wait for VS Code or `arbor web`.
 - A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
   day unless the model says otherwise.
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
+
+## Schedules
+
+A schedule begins a **new session** at its times, with a message that the user wrote. It has a project or a folder, and a model, thinking and
+mode if the user chose them. The session is named after the schedule and the day, it is always in Auto, and what it asks waits for the user.
+As the words are the user's own, what they allowed for good counts in it.
+
+- **When:** by this computer's clock, once at a time, or by the five fields of cron: minute, hour, day of the month, month, day of the
+  week. There are `*`, numbers, lists, ranges, steps, and the names of days and months in English. When a day of the month and a day of
+  the week are both given, one of them is enough, as in cron; when one of the two begins with `*`, both must fit. What never comes, such
+  as 30 February, is refused. Everywhere it stands in words: "Monday to Friday at 08:00".
+- **The clocks change:** what falls into the hour that is left out comes an hour later. In the hour that comes twice it goes off only the
+  first time, so one that runs every ten minutes rests for an hour in that night.
+- **Only while an Arbor runs that stays:** VS Code or `arbor web`, not `arbor -p` and not the plain terminal. What was missed goes off once, 5 seconds after the next start
+  or when the computer wakes, and its message says for when it was. One that is new, was off, or got other times has missed nothing.
+- **One time, one session,** however many programs run: for each time a file is made, which only one program can do, and then the session begins.
+  If Arbor ends just between the two, this time is left out: better none than two. The page says so.
+- **Passed over** is a time at which the session of the last time still works or waits for the user, or a sub session of it does. A command or
+  a timer that it left running doesn't count.
+- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page, and it stays on for its next time. One for a single time is off
+  after that time, whatever came of it.
+- **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
+- **By hand** it begins at once, also when it is off, and its times stay as they are.
+- **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
+  Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
+  One that the user switched off stays off until a question says that it is switched on.

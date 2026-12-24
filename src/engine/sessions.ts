@@ -236,7 +236,7 @@ export class SessionTools implements ToolSource {
 					this.#limit("new sessions", session.id, MOST_STARTS);
 					const model = await this.#model(text(args, "model"));
 					const title = text(args, "title");
-					const made = core.start(
+					const made = await core.start(
 						{
 							parent: session.id,
 							folder: resolve(session.folder, text(args, "folder")),
@@ -247,7 +247,7 @@ export class SessionTools implements ToolSource {
 						{ by: "session", session: session.id },
 					);
 					return fine(
-						`Started ${made.id} on ${made.model?.model ?? "no model"}. Its report comes to you as a message.`,
+						`Started ${made.id} on ${made.model?.model}. Its report comes to you as a message.`,
 						made.id,
 					);
 				},

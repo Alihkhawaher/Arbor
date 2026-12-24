@@ -188,30 +188,3 @@ export class Finder<T> {
 		return found.sort((a, b) => b.score - a.score);
 	}
 }
-
-const SIGNS: Record<string, string> = {
-	"&": "&amp;",
-	"<": "&lt;",
-	">": "&gt;",
-	'"': "&quot;",
-};
-const escape = (text: string) => text.replace(/[&<>"]/g, (sign) => SIGNS[sign]);
-
-/** The items found, each text with what was found in it marked, as HTML. */
-export function marked<T>(found: Found<T>[], className: string): T[] {
-	return found.map(({ item, matches }) => {
-		const copy: any = { ...item };
-		for (const { key, value, indices } of matches) {
-			if (key) {
-				let html = "";
-				let at = 0;
-				for (const [from, to] of indices) {
-					html += `${escape(value.slice(at, from))}<span class="${className}">${escape(value.slice(from, to + 1))}</span>`;
-					at = to + 1;
-				}
-				copy[key] = html + escape(value.slice(at));
-			}
-		}
-		return copy;
-	});
-}

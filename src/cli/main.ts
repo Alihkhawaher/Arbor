@@ -9,6 +9,7 @@ import { addProvider } from "./commands";
 import { pastSession, wanted } from "./follow";
 import { providers, sessions } from "./lists";
 import type { Arbor } from "./open";
+import { save } from "./save";
 import { EXIT, script } from "./script";
 import { type Input, type Output, Terminal } from "./terminal";
 import { oneLine, useColours } from "./text";
@@ -26,7 +27,7 @@ export interface Around {
 	browser?: ((url: string) => Promise<void>) | null;
 }
 
-export async function main(args: string[], open: (once: boolean) => Promise<Arbor>, around: Around): Promise<number> {
+export async function main(args: string[], open: (once: boolean, chat: boolean) => Promise<Arbor>, around: Around): Promise<number> {
 	const { output, errors, env, input } = around;
 	useColours(!!output.isTTY && !env.NO_COLOR && env.TERM !== "dumb");
 	const say = (text: string) => void output.write(`${text}\n`);
@@ -42,10 +43,11 @@ export async function main(args: string[], open: (once: boolean) => Promise<Arbo
 		const talks = options.command === "chat" || (options.command === "providers" && options.words[0] === "add");
 		if (talks && (!input.isTTY || !output.isTTY || env.TERM === "dumb")) throw new WrongUse(`This needs a terminal. For scripts: arbor -p "..."`);
 		const piped = options.command === "script" ? await readPiped(around, options) : "";
-		arbor = await open(options.command !== "chat" && options.command !== "web");
+		arbor = await open(options.command !== "chat" && options.command !== "web", options.command === "chat");
 		const { program } = arbor;
 		for (const problem of arbor.problems ?? []) errors.write(`${problem}\n`);
 		if (options.command === "sessions") return say(await sessions(program, options.json)), EXIT.good;
+		if (options.command === "save") return say(await save(program, options.words[0], options.words[1], options.folder)), EXIT.good;
 		if (options.command === "providers" && !talks) return say(await providers(program, options.json)), EXIT.good;
 		if (options.command === "script") {
 			return await script(program, options, { piped, out: (text) => output.write(text), beside: (text) => errors.write(text), signal: around.signal });
@@ -128,7 +130,11 @@ async function terminal({ program }: Arbor, options: Options, around: Around): P
 			if (Object.keys(change).length) await program.backend.change(past.id, change);
 			await chat.go(past.id);
 		}
-		if (!(await program.backend.providers()).length) chat.say("No provider of models is set up yet: /provider does it, /web has the page for it.");
+		// A broken file is named, and the session begins all the same.
+		await chat.run(() => program.backend.settings());
+		await chat.run(async () => {
+			if (!(await program.backend.providers()).length) chat.say("No provider of models is set up yet: /provider does it, /web has the page for it.");
+		});
 		const text = options.words.join(" ");
 		if (text || options.files.length) void chat.send(text, options.files);
 		await Promise.race([chat.over, aborted(around.signal).then(() => chat.end())]);

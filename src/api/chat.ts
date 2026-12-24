@@ -20,8 +20,12 @@ export type TextItem = ItemBase & { type: "text"; text: string };
 export type ThinkingItem = ItemBase & { type: "thinking"; text: string; took: number | null };
 /** The older part of the chat was replaced by a summary for the model: tokens before and after. The items stay. */
 export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string };
-/** What the user should know: another try, a model changed, the turn stopped or failed. */
-export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string };
+/**
+ * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
+ * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
+ * deleted by now.
+ */
+export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string };
 /** One call of a tool, from its first letter to its result. */
 export type ToolItem = ItemBase & {
 	type: "tool"; tool: string; kind: ToolKind; state: ToolState;
@@ -44,8 +48,8 @@ export type DetailKind = "text" | "command" | "diff";
 
 /** What a call waits for. It is answered with `Backend.answer`. */
 export type Ask =
-	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. */
-	| { type: "approval"; why: string[]; again: string | null }
+	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
+	| { type: "approval"; why: string[]; again: string | null; inPerson?: true }
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
 	| { type: "secret"; name: string; why: string };
@@ -71,7 +75,7 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "brought" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "brought" }
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

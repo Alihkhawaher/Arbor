@@ -24,6 +24,16 @@ const hello: Played = ({ text }) => text("Hello there.");
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 describe("a session in the terminal", () => {
+	test("begins although the settings and the providers can't be read, and names both files", async () => {
+		const program = madeUpProgram([hello]);
+		const fails = (file: string) => async () => Promise.reject(new Error(`Arbor can't read ${file}: a comma is missing.`));
+		Object.assign(program.backend, { settings: fails("settings.json"), providers: fails("providers.json") });
+		const screen = await start(program, ["Hi"]);
+		await screen.shows("Hello there.");
+		await screen.shows("can't read settings.json");
+		await screen.shows("can't read providers.json");
+	});
+
 	test("begins with the first message, streams, and leaves each line once", async () => {
 		const long = `${"many words that take more than a row ".repeat(8)}\n\nالسلام عليكم\n\n- a\n- b`;
 		const program = madeUpProgram([async ({ think, tool, text }) => {
@@ -140,6 +150,35 @@ describe("a session in the terminal", () => {
 		expect(screen.written).not.toContain("hunter7");
 	});
 
+	test("a step that asks twice is answered twice, and an answer that comes too late ends nothing", async () => {
+		const answers: string[] = [];
+		let taken = () => {};
+		const program = madeUpProgram([async ({ tool, text }) => {
+			const step = tool({ title: "a step" });
+			for (const question of ["The first?", "The second?"]) {
+				const answered = new Promise<void>((done) => (taken = done));
+				step.set({ state: "waits", ask: { type: "question", question, options: [] } });
+				await answered;
+				step.set({ state: "running", ask: null });
+			}
+			step.set({ state: "done" });
+			await text("Good.");
+		}], { backend: { answer: async (_: string, __: number, answer: { text: string }) => {
+			answers.push(answer.text);
+			taken();
+			if (answers.length === 2) throw new Error("Nothing waits for this answer any more.");
+		} } });
+		const screen = await start(program, ["begin"]);
+		for (const [question, answer] of [["The first?", "one"], ["The second?", "two"]]) {
+			await screen.shows(question);
+			await later(720);
+			screen.press(answer, "\r");
+		}
+		await screen.shows("Nothing waits for this answer");
+		await screen.shows("Good.");
+		expect(answers).toEqual(["one", "two"]);
+	});
+
 	test("Escape stops; Ctrl+C twice leaves", async () => {
 		const program = madeUpProgram([async ({ stopped, note }) => {
 			await new Promise((done) => stopped.addEventListener("abort", done));
@@ -177,6 +216,25 @@ describe("a session in the terminal", () => {
 			["create", { folder: WORK, asking: "auto", model: { provider: "made-up", model: "small" } }],
 			["send", program.list[0].id, { text: "/deploy now", files: [] }],
 		]);
+	});
+
+	test("/settings names a long text by its first line, and shows all of it only to change it", async () => {
+		const values: Record<string, unknown> = {};
+		const prompt = { key: "rules.prompt", page: "Rules", label: "System prompt", help: "For new sessions.", kind: { type: "text", lines: true }, default: "You work for the user.\n\n# Work\n\nLook first.\n" };
+		const screen = await start(madeUpProgram([], { backend: { settings: async () => ({ table: [prompt], values }), set: async (key: string, value: unknown) => void (values[key] = value) } }));
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  Arbor's own text · For new sessions.");
+		expect(screen.text).not.toContain("You work");
+		screen.press("\r");
+		await screen.shows("Look first.");
+		expect(screen.text).toContain("You work for the user.");
+		screen.press("\x1b[200~ And ask.\x1b[201~", "\r");
+		await screen.shows("System prompt: You work for the user. …");
+		expect(values["rules.prompt"]).toMatch(/Look first\.\n And ask\.$/);
+		expect(screen.text).not.toContain("Look first.");
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  You work for the user. … · For new sessions.");
+		screen.press("\x1b");
 	});
 
 	test("a message that fails to go comes back into the box", async () => {

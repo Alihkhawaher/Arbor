@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import dns from "node:dns/promises";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
@@ -10,6 +11,8 @@ import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
 import { pageText } from "./page";
 import { webTool } from "./web";
+
+const wait = (time: number) => new Promise((done) => setTimeout(done, time));
 
 test("the text of a page", () => {
 	const page = `<!DOCTYPE html><html><head><title>Fish &amp; chips</title><style>p > a { }</style></head><body class="[&>p]:x"><!-- <p>no</p> -->
@@ -83,6 +86,30 @@ test("web_fetch", async () => {
 		url).rejects.toThrow();
 });
 
+test("a page is asked for at the addresses that were looked at, whatever the name says later", async () => {
+	const top = await listening;
+	const { port } = new URL(top);
+	const context = madeUpContext();
+	const says: string[] = ["127.0.0.1", "93.184.215.14"]; // What the name leads to, one time after the other.
+	const { lookup } = dns;
+	dns.lookup = (async () => [{ address: says.shift(), family: 4 }]) as unknown as typeof lookup;
+	try {
+		// It was near when the user was asked, and that is where it goes.
+		const url = `http://made-up.example:${port}`;
+		expect((await webTool.check({ url: `${url}/json` }, context)).needs?.[0].why).toContain("this computer or its network");
+		expect((await webTool.run({ url: `${url}/json` }, context)).text).toBe(`[${url}/json]\n{"a": "<b>"}`);
+		expect((await webTool.run({ url: `${url}/moved` }, context)).text).toContain('{"a": "<b>"}');
+		expect(says).toEqual(["93.184.215.14"]);
+		// Another name is looked at by itself.
+		says[0] = "127.0.0.1";
+		pages["/other"] = (_, answer) => answer.writeHead(302, { location: `http://made-up-too.example:${port}/json` }).end();
+		const why = await webTool.run({ url: `${url}/other` }, context).then(() => "", (error: Error) => error.message);
+		expect(why).toContain("It wasn't opened");
+	} finally {
+		dns.lookup = lookup;
+	}
+});
+
 test("ask_user_question", async () => {
 	const context = madeUpContext();
 	const asked: [string, string[]][] = [];
@@ -120,6 +147,25 @@ test("the skills that come along", () => {
 	}
 });
 
+test("a skill that comes along is offered where it is of use, and one of the user's always", () => {
+	const top = join(import.meta.dirname, "files", "skills");
+	const system = process.platform;
+	const names = (platform: string, servers: string[], own: string[]) => {
+		Object.defineProperty(process, "platform", { value: platform });
+		return new Skills(own, undefined, () => servers).all(tempFolder()).map(({ name }) => name);
+	};
+	const all = ["arbor-media", "devbox-vms", "windows-sandbox"];
+	const none = tempFolder();
+	try {
+		expect(names("win32", ["exa"], [none, top])).toEqual(["arbor-media", "windows-sandbox"]);
+		expect(names("win32", ["devbox-vms"], [none, top])).toEqual(all);
+		for (const other of ["linux", "darwin"]) expect(names(other, [], [none, top])).toEqual(["arbor-media"]);
+		expect(names("linux", [], [top])).toEqual(all);
+	} finally {
+		Object.defineProperty(process, "platform", { value: system });
+	}
+});
+
 test("skills, and all tools together", async () => {
 	expect(heading("---\nname: a\ndescription: >\n  one\n  two: 2\nother: 'x'\n---\nname: b")).toEqual({ name: "a",
 		description: "one two: 2", other: "x" });
@@ -133,7 +179,8 @@ test("skills, and all tools together", async () => {
 	write(join(data, "skills"), "letters", "of the user");
 	write(join(folder, ".arbor", "skills"), "arbor-media", "of the project");
 	mkdirSync(join(data, "skills", "empty"));
-	const { source, workspace, checkpoints } = openTools({ data, files: join(import.meta.dirname, "files") });
+	const { source, workspace, checkpoints } = openTools({ data, files: join(import.meta.dirname, "files"), servers: () => ["devbox-vms"] });
+	const ofWindows = process.platform === "win32" ? ["windows-sandbox"] : [];
 	const session = madeUpSession({ folder });
 	const host = madeUpHost({ data, list: [session] });
 	for (const { key, default: value } of source.settings ?? []) host.settings[key] = value;
@@ -149,17 +196,26 @@ test("skills, and all tools together", async () => {
 	const prompt = await source.prompt?.(session);
 	expect(prompt).toContain("- deploy (the user's, not the project's): of the user\n- letters: of the user\n- arbor-media: of the project\n");
 	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["deploy", "letters", "arbor-media", "devbox-vms",
-		"windows-sandbox"]);
+		...ofWindows]);
 	const skill = tools.find(({ name }) => name === "skill");
 	const context = madeUpContext({ folder }, host);
 	expect((await skill?.run({ name: "/Letters" }, context))?.text).toMatch(/skills\/letters\]\n# How$/);
 	expect(skill?.run({ skill: "none" }, context) as Promise<unknown>).rejects.toThrow("There are: deploy, letters");
 	host.settings["skills.off"] = ["Deploy", "arbor-media"];
-	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["letters", "devbox-vms", "windows-sandbox"]);
+	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["letters", "devbox-vms", ...ofWindows]);
 	expect(await source.prompt?.(session)).not.toContain("deploy");
 	expect(new Skills([]).prompt(tempFolder())).toBe("");
 	expect(await checkpoints.make(session, 1, context.signal)).toContain("no git repository");
-	source.sessionGone?.("one");
+	// Logs and pictures go with their session, and with no other.
+	const kept = ["one", "other"].flatMap((id) => ["commands", "web"].map((name) => join(data, name, id)));
+	for (const place of kept) {
+		mkdirSync(place, { recursive: true });
+		writeFileSync(join(place, "a.log"), "");
+	}
+	for (const id of ["one", "", ".", ".."]) source.sessionGone?.(id);
+	while (kept.slice(0, 2).some((place) => existsSync(place))) await wait(20);
+	await wait(100);
+	expect(kept.map((place) => existsSync(join(place, "a.log")))).toEqual([false, false, true, true]);
 	await source.stop?.();
 });
 

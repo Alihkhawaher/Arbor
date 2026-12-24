@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fits, type ToolItem } from "../api";
 import { madeUpContext, madeUpHost, madeUpSession } from "../testing";
 import { openExtras } from "./index";
@@ -15,7 +16,7 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	const session = madeUpSession();
 	const tools = source.tools(session);
 	expect(tools.map(({ name }) => name)).toEqual([
-		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later",
+		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later", "schedule",
 	]);
 	for (const tool of tools) {
 		expect(JSON.stringify(tool.schema).length + tool.about.length).toBeLessThan(2_200);
@@ -32,7 +33,7 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	};
 	source.turnEnded?.(session, [{ id: 1, at: Date.now(), type: "text", text: "Hello from the turn" }, step]);
 	await until(async () => (await memory.search({ words: "green" }, null)).found.length);
-	const later = tools.at(-1);
+	const later = tools.at(-2);
 	await later?.run({ note: "x", minutes: 5 }, madeUpContext({}, host));
 	expect(readdirSync(join(host.data, "extras")).sort()).toEqual(["memory", "timers"]);
 	source.sessionGone?.(session.id);
@@ -41,3 +42,21 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	expect((await memory.counts()).entries).toBe(2);
 	await source.stop?.();
 });
+
+test("only a program that stays lets schedules go off: not `arbor -p`, not the plain terminal", async () => {
+	const began: boolean[] = [];
+	for (const [once, chat] of [[true, false], [false, true], [false, false]]) {
+		const host = madeUpHost({ settings: { "memory.on": false } });
+		const { source, schedules } = openExtras(host.data, undefined, once, chat);
+		// It was due an hour ago.
+		mkdirSync(join(host.data, "extras", "schedules"), { recursive: true });
+		const due = { id: "a", name: "Mail", on: true, when: "* * * * *", folder: host.data, message: { text: "x", files: [] }, since: Date.now() - 3_600_000 };
+		writeFileSync(join(host.data, "extras", "schedules", "a.json"), JSON.stringify(due));
+		source.start?.(host);
+		await sleep(5_500);
+		expect((await schedules.list()).length).toBe(1);
+		began.push(host.started.length > 0);
+		await source.stop?.();
+	}
+	expect(began).toEqual([false, false, true]);
+}, 30_000);

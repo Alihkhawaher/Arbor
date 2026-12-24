@@ -1,10 +1,13 @@
 /** `bun vscode/pack.ts`: puts what `bun run build` made into dist/arbor-<version>.vsix, which is a zip file with a list in it. */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 
 type File = [name: string, content: Buffer];
+
+/** What goes out with every copy of Arbor, from `src` on: its license, what others made, and their license. None may be missing. */
+export const LICENSES = { "LICENSE.txt": "../LICENSE", "NOTICE.txt": "../NOTICE", "icons-license.txt": "view/icons/LICENSE" };
 
 const TYPES: Record<string, string> = {
 	css: "text/css", js: "application/javascript", cjs: "application/javascript", mjs: "application/javascript",
@@ -111,16 +114,13 @@ export function pack(dist: string): { name: string; bytes: Buffer } {
 	const read = (...path: string[]) => readFileSync(join(here, ...path));
 	const { version } = JSON.parse(String(read("../package.json"))) as { version: string };
 	const about = { ...(JSON.parse(String(read("package.json"))) as typeof import("./package.json")), version };
-	const notice = "../../NOTICE"; // What others made; the license names it.
 	const files: File[] = [
 		["extension/package.json", Buffer.from(JSON.stringify(about, null, "\t"))],
 		["extension/readme.md", read("README.md")],
-		["extension/LICENSE.txt", read("../../LICENSE")],
-		...(existsSync(join(here, notice)) ? [["extension/NOTICE.txt", read(notice)] as File] : []),
-		["extension/icons-license.txt", read("../view/icons/LICENSE")],
+		...Object.entries(LICENSES).map(([name, from]): File => [`extension/${name}`, read("..", from)]),
 		...filesOf(join(here, "icons"), "extension/icons"),
 		...filesOf(join(here, "walkthrough"), "extension/walkthrough"),
-		...filesOf(dist, "extension/dist"),
+		...filesOf(dist, "extension/dist").filter(([name]) => !(name.replace("extension/dist/", "") in LICENSES)), // They are there already.
 	];
 	files.unshift(["extension.vsixmanifest", Buffer.from(manifest(about))]);
 	files.unshift(["[Content_Types].xml", Buffer.from(contentTypes(files.map(([name]) => name)))]);

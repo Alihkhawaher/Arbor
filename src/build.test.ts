@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, bundleExtension, copyFiles, refusePaths, styles } from "./build";
@@ -23,6 +23,15 @@ test("the three bundles are built and work where they belong", async () => {
 	expect(page).toContain("acquireVsCodeApi");
 	expect(/\bnode:|\brequire\(/.test(page)).toBe(false);
 	expect(existsSync(join(dist, "page.css"))).toBe(true);
+
+	// What `dist` holds may be handed on as it is.
+	for (const [name, from] of [["LICENSE.txt", "../LICENSE"], ["NOTICE.txt", "../NOTICE"], ["icons-license.txt", "view/icons/LICENSE"]])
+		expect(readFileSync(join(dist, name)).equals(readFileSync(join(import.meta.dirname, from))), name).toBe(true);
+
+	// As before Node 22.13, which has its SQLite only with a switch.
+	const { status, stdout, stderr } = spawnSync("node", ["--no-experimental-sqlite", join(dist, "arbor.mjs"), "--version"], { encoding: "utf8" });
+	expect([status, stdout]).toEqual([1, ""]);
+	expect(stderr).toMatch(/^Arbor needs Node 22\.13 or later.*This is v\d+[.\d]+\.\n$/);
 }, 30_000);
 
 test("the extension asks for http, https, net and tls by their bare names, for VS Code's proxy", async () => {

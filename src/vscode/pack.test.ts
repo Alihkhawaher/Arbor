@@ -36,7 +36,7 @@ function unzip(bytes: Buffer): Map<string, Buffer> {
 test("the package holds what it needs and nothing else", () => {
 	const dist = tempFolder();
 	mkdirSync(join(dist, "files/tasks"), { recursive: true });
-	const made = ["extension.cjs", "page.js", "page.css", "page.js.map", "arbor.mjs", "arbor-1.0.0.vsix", "files/tasks/look.sh"];
+	const made = ["extension.cjs", "page.js", "page.css", "page.js.map", "LICENSE.txt", "arbor.mjs", "arbor-1.0.0.vsix", "files/tasks/look.sh"];
 	for (const file of made) writeFileSync(join(dist, file), `${file}\n`);
 	const { name, bytes } = pack(dist);
 	expect(name).toBe(`arbor-${version}.vsix`);
@@ -62,7 +62,7 @@ test("the package holds what it needs and nothing else", () => {
 	for (const [, path] of manifest.matchAll(/Path="([^"]+)"/g)) expect(names).toContain(path);
 	const top = join(import.meta.dirname, "../..");
 	expect(files.get("extension/LICENSE.txt")).toEqual(readFileSync(join(top, "LICENSE")));
-	expect(names.includes("extension/NOTICE.txt")).toBe(existsSync(join(top, "NOTICE")));
+	expect(files.get("extension/NOTICE.txt")).toEqual(readFileSync(join(top, "NOTICE")));
 });
 
 test("the package is whole: it starts from nothing but its own files, and shows the example", async () => {

@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Thinking } from "../api";
 
 export interface Options {
-	command: "chat" | "script" | "web" | "sessions" | "providers" | "version" | "help";
+	command: "chat" | "script" | "web" | "sessions" | "providers" | "save" | "version" | "help";
 	words: string[];
 	folder: string;
 	continue: boolean; resume: string | null;
@@ -80,24 +80,26 @@ export function read(args: string[], here = process.cwd()): Options {
 	if (used.has("--help")) return { ...options, command: "help" };
 	if (used.has("--version")) return { ...options, command: "version" };
 	if (used.has("--print")) options.command = "script";
-	else if (["web", "sessions", "providers"].includes(options.words[0])) options.command = options.words.shift() as Options["command"];
+	else if (["web", "sessions", "providers", "save"].includes(options.words[0])) options.command = options.words.shift() as Options["command"];
 	for (const name of used) {
 		if (FOR[name] && !FOR[name].includes(options.command)) throw new WrongUse(`${name} doesn't go with this.`);
 	}
 	if (options.continue && options.resume) throw new WrongUse("--continue and --resume don't go together.");
 	if (options.command === "providers" && options.words.length === 1 && options.words[0] === "add") return options;
+	if (options.command === "save" && ![1, 2].includes(options.words.length)) throw new WrongUse("It is: arbor save <session> [file]");
 	if (["web", "sessions", "providers"].includes(options.command) && options.words.length) {
 		throw new WrongUse(`"arbor ${options.command}" doesn't know "${options.words[0]}".`);
 	}
 	return options;
 }
 
-export const HELP = `Arbor, a coding agent.
+export const HELP = `Arbor, a management interface for agents.
 
   arbor [message]        a session in this folder
   arbor -p [message]     one turn for scripts: prints the answer and ends
   arbor web              the same as a page in the browser, of this computer only
   arbor sessions         all sessions, the newest first
+  arbor save <id> [file] a session's chat as a Markdown file; without a name in this folder, under the session's name
   arbor providers        the providers that are set up; "arbor providers add" sets one up
 
 A session, with and without -p
@@ -112,7 +114,8 @@ A session, with and without -p
 
 Only with -p
       --json             a line of JSON for each step
-      --allow <text>     yes to the call with exactly this text, e.g. --allow "npm test"; can be given several times
+      --allow <text>     yes to the call with exactly this text, e.g. --allow "npm test"; can be given several times;
+                         not to one whose guard, a hook you agreed to, was changed since: that needs you to look
   What comes through a pipe is added to the message. What would ask is refused.
   It ends with 0 when all went well, 1 when it failed, 2 on a wrong option, 3 when it is done but something was refused,
   130 when it was stopped.

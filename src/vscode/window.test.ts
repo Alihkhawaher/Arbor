@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempFolder } from "../testing";
 import { code, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
@@ -9,7 +9,7 @@ const { activate, deactivate } = await import("./index");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], shown: [], answers: [], groups: [], editor: undefined, clipboard: "" });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], editor: undefined, clipboard: "", fetches: 90 });
 	code.commands.clear();
 });
 
@@ -62,6 +62,38 @@ test("a program that can't start says so, in the window and in a page", async ()
 	expect(code.said[0]).toContain("the disk is full");
 });
 
+test("a broken file of projects or providers is named above the sessions, which are there all the same, until it is right again", async () => {
+	const { made, program } = madeUpProgram([{ id: "a", title: "One" }]);
+	const { backend } = program;
+	const { projects, providers } = backend;
+	await backend.saveProject({ id: "", name: "Shop", folder: "/work/shop" });
+	const fails = (file: string) => async () => Promise.reject(new Error(`Arbor can't read ${file}: a comma is missing.`));
+	Object.assign(backend, { projects: fails("projects.json"), providers: fails("providers.json") });
+	activate(madeUpContext(), async () => program);
+	const labels = async () => {
+		const tree = code.view!.treeDataProvider;
+		const all = async (row?: unknown): Promise<string[]> =>
+			(await Promise.all((await tree.getChildren(row)).map(async (one: unknown) => [tree.getTreeItem(one).label, ...(await all(one))]))).flat();
+		return all();
+	};
+	expect(await labels()).toContain("One");
+	expect(code.view!.message).toBe("Arbor can't read projects.json: a comma is missing.\nArbor can't read providers.json: a comma is missing.");
+	Object.assign(backend, { projects });
+	made.tell({ type: "changed", what: "projects" });
+	await until(() => code.view!.message === "Arbor can't read providers.json: a comma is missing.");
+	expect(await labels()).toContain("Shop");
+	Object.assign(backend, { providers });
+	made.tell({ type: "changed", what: "providers" });
+	await until(() => code.view!.message === undefined);
+	// Broken again while it runs: what was read counts on.
+	Object.assign(backend, { projects: fails("projects.json") });
+	made.tell({ type: "changed", what: "projects" });
+	await until(() => code.view!.message?.includes("projects.json"));
+	const kept = await labels();
+	expect(kept).toContain("One");
+	expect(kept).toContain("Shop");
+});
+
 test("rows follow the sessions, and the icon in the bar counts what waits", async () => {
 	const { items, made } = await start([{ id: "a", title: "One" }, { id: "b", title: "" }]);
 	expect((await items())["s:a"]).toMatchObject({ label: "One", contextValue: "session.rests" });
@@ -109,6 +141,26 @@ test("a change waits while VS Code is still fetching: what is under a row isn't 
 	}
 	await until(() => code.view!.has.find(({ id }) => id === "s:a")?.info?.title === "Name 39");
 	await until(() => code.view!.selection[0]?.id === "s:a");
+	expect(code.view!.lost).toBe(0);
+});
+
+test("a row says soon how its session ended, also while others change all the time", async () => {
+	code.fetches = 5;
+	const now = { updated: Date.now() };
+	const { made } = await start([{ id: "a", title: "One", ...now }, { id: "b", title: "Two", ...now }]);
+	let changes = 0;
+	const busy = setInterval(() => made.change("b", { title: `Two, ${changes++}` }), 60);
+	try {
+		await pause(500);
+		for (const state of ["working", "failed", "working", "idle"] as const) {
+			made.change("a", { state });
+			const begun = performance.now();
+			await until(() => (code.view!.has as { id: string; info?: { state: string } }[]).find(({ id }) => id === "s:a")?.info?.state === state);
+			expect(performance.now() - begun).toBeLessThan(1000);
+		}
+	} finally {
+		clearInterval(busy);
+	}
 	expect(code.view!.lost).toBe(0);
 });
 
@@ -318,6 +370,79 @@ test("files, changes, links and media", async () => {
 	await expect(panel.ask("shell", "fileUrl", "/a/id_rsa")).rejects.toThrow("Only pictures");
 	code.answers = [undefined];
 	expect(await panel.ask("shell", "pickFolder")).toBeNull();
+});
+
+/** Only Windows has such names. */
+const onWindows = process.platform === "win32" ? test : test.skip;
+onWindows("a file on another computer is opened only after a yes that names it, and never by itself", async () => {
+	const far = (path: string) => `\\\\?\\${path}`;
+	const [mine, other] = [tempFolder(), tempFolder()];
+	for (const folder of [mine, other]) writeFileSync(join(folder, "a.png"), "picture");
+	await start([{ id: "a", folder: far(mine) }]);
+	await code.run("arbor.new");
+	const [panel] = code.panels;
+	await begin(panel);
+	const strange = [far(join(other, "a.png")), "\\\\made-up.invalid\\share\\a.png", "//made-up.invalid/share/a.png", "\\\\?\\UNC\\made-up.invalid\\share\\a.png"];
+	for (const path of [...strange, "file://made-up.invalid/a.png"]) await expect(panel.ask("shell", "fileUrl", path)).rejects.toThrow("another computer");
+	expect(code.said).toEqual([]);
+
+	// No is an end without a word: that the last three aren't there was never found out.
+	const ran = code.ran.length;
+	for (const path of strange) await panel.ask("shell", "openFile", path, null);
+	await panel.ask("shell", "openChange", "a", strange[0]);
+	expect(code.said).toEqual([...strange, strange[0]].map((path) => `${path} is on another computer.`));
+	expect(code.ran.length).toBe(ran);
+	code.answers = ["Open", "Open"];
+	await panel.ask("shell", "openFile", strange[0], null);
+	await panel.ask("shell", "openChange", "a", strange[0]);
+	expect(code.ran.slice(ran).map(([name]) => name)).toEqual(["vscode.open", "vscode.diff"]);
+
+	// The session's own folder is there, and nobody asks.
+	code.said = [];
+	await panel.ask("shell", "shows", { page: "chat", session: "a" });
+	expect(await panel.ask("shell", "fileUrl", far(join(mine, "a.png")))).toContain("https://made.up/");
+	await panel.ask("shell", "openFile", far(join(mine, "a.png")), null);
+	await panel.ask("shell", "openChange", "a", "a.png");
+	expect(code.said).toEqual([]);
+	expect((code.ran.at(-1)![2] as Uri).path).toBe(Uri.file(far(join(mine, "a.png"))).path);
+});
+
+test("a change is shown from its name in the session's folder, with the file itself on the right", async () => {
+	const folder = tempFolder();
+	writeFileSync(join(folder, "a.ts"), "one\n");
+	await start([{ id: "a", folder }]);
+	await code.run("arbor.new");
+	await begin(code.panels[0]);
+	await code.panels[0].ask("shell", "openChange", "a", "a.ts");
+	expect(code.ran.at(-1)![2]).toMatchObject({ scheme: "file", path: Uri.file(join(folder, "a.ts")).path });
+});
+
+test("a chat is saved where the user says, whole or not at all, and can be opened", async () => {
+	await start([{ id: "a" }]);
+	await code.run("arbor.new");
+	const [panel] = code.panels;
+	await begin(panel);
+	const folder = tempFolder();
+	const file = join(folder, "hats.md");
+	writeFileSync(file, "What was there");
+	code.answers = [undefined];
+	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect((code.saves[0] as { defaultUri: Uri }).defaultUri.path).toBe("/work/Hats, 24 December.md");
+	expect([code.said, readFileSync(file, "utf8")]).toEqual([[], "What was there"]);
+
+	code.answers = [file, "Open"];
+	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect(readFileSync(file, "utf8")).toBe(`# Hats\n\n${"Green. قبعة\n".repeat(3)}`);
+	await until(() => code.ran.length);
+	expect(code.said).toEqual([`The chat is saved in ${Uri.file(file).fsPath}.`]);
+	expect(code.ran.at(-1)).toMatchObject(["vscode.open", { path: Uri.file(file).path }, { viewColumn: -2 }]);
+	expect(readdirSync(folder)).toEqual(["hats.md"]);
+
+	code.said = [];
+	code.answers = [join(folder, "gone", "hats.md")];
+	await expect(panel.ask("shell", "saveChat", "a")).rejects.toThrow("The chat could not be saved");
+	await expect(panel.ask("shell", "saveChat", "none")).rejects.toThrow("This session is gone.");
+	expect([code.said, readdirSync(folder), code.saves.length]).toEqual([[], ["hats.md"], 3]);
 });
 
 test("what is selected goes to the chat that was in front, also while its tab is hidden", async () => {

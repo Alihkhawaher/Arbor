@@ -2,11 +2,11 @@
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
+import type { Args, Check, Item, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
-import { forSite, keyOf, outside, type Place, placeOf, remove } from "../place";
+import { forFar, forSending, forSite, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
 import type { About, Element, Page, Request } from "./page";
@@ -14,17 +14,17 @@ import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
 const ACTIONS = ["click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
-/** These only look around. */
+/** These only look around; but a reload can send a form again. Going back and forward shows what the browser has kept of its answer. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
 /** What in a script does as a person's click does. */
 const CLICKS = /\b(submit|requestSubmit|click|dispatchEvent)\b/;
 /** What in a script can go to another address than the page's own; and ways to get at it by another name, or to make such a thing. */
-const REACHES = new RegExp([
+export const REACHES = new RegExp([
 	/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|WebTransport|RTCPeerConnection|EventSource|open|axios|ajax|import|importScripts|Worker|SharedWorker|serviceWorker|Image|Audio|navigation)\b/,
 	/\blocation\b(?!\.(href|pathname|search|hash|host|hostname|origin|port|protocol|reload)\b(?!\s*=(?!=)))/,
 	/[.["'`](src|srcset|srcdoc|href|action|formAction|data|poster|innerHTML|outerHTML|cssText|background|backgroundImage)["'`]?\]?\s*(=(?!=)|\+=)/,
-	/\b(assign|defineProperty|defineProperties|setAttribute|setAttributeNS|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|write|writeln|insertRule|replaceSync|setProperty)\b/,
+	/\b(assign|defineProperty|defineProperties|setAttribute|setAttributeNS|insertAdjacentHTML|setHTMLUnsafe|createContextualFragment|write|writeln|insertRule|replaceSync|setProperty|attributes)\b|\burl\(/,
 	/\b(eval|Function|constructor|Reflect|atob|fromCharCode|fromCodePoint|getOwnPropertyNames|getOwnPropertyDescriptors)\b|\\[ux]/,
 	/\b(window|self|globalThis|top|parent|frames|defaultView|contentWindow|view|navigator|document|this)\b(?!\s*(\?\.|\.)\s*[\w$])/,
 ].map(({ source }) => source).join("|"));
@@ -35,36 +35,48 @@ const WORST: About["does"][] = ["", "sends", "buys"];
 const GIVES = "It gives the page's text, in it what can be used as [7] button \"Save\", and what went wrong since the last look: errors in the console, requests that failed or were answered 400 or more.";
 const SEEN = "The user sees the page live and can use it too.";
 
-const sending = (name: string, what: string): Need => ({
-	why: `Sends something to ${name}: ${what}`, always: true, once: true,
-	again: { keys: [`browser.send:${name}`], label: `for what is sent to ${name} in this session`, until: "session" },
-});
+/** Words from elsewhere in a turn end it, as in the engine. */
+const bypasses = ({ session, foreign }: ToolContext) => session.asking === "bypass" && !foreign;
+/** A yes given in such a turn counts in such turns alone. */
+const givenTo = ({ session, foreign }: ToolContext) => (foreign ? `${session.id} foreign` : session.id);
 /** Bypass passes over it: there only what plainly sends something is asked for. */
 const running = (name: string): Need => ({
 	why: `May send or change something on ${name}: the script below`, once: true,
 	again: { keys: [`browser.script:${name}`], label: `for scripts on ${name} in this session`, until: "session" },
 });
 
+const MINE: Place["kind"][] = ["own", "file", "far"];
+
 /** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. `asks`: what its question gives the model to see. */
 interface Judged { page: string; places: string; does: About["does"]; asks: Place[] }
 
 export class BrowserTools {
 	private readonly judged = new Map<string, Judged>();
-	/** What the user gave a session to see: files outside of its folder, and places in their own network. */
+	/** What the user gave a session to see (`givenTo`): files outside of its folder, and places in their own network. */
 	private readonly given = new Map<string, Set<string>>();
 	private readonly remembered = new WeakMap<Page, number>();
 
 	constructor(private readonly tabs: Tabs, private readonly pictures: string, private readonly keep: (session: SessionInfo, lines: Line[]) => void) {}
 
 	forget(session: string): void {
-		this.given.delete(session);
+		for (const key of [session, `${session} foreign`]) this.given.delete(key);
 		remove(join(this.pictures, session));
 	}
 
-	/** Pictures that couldn't be deleted with their session. One that another program began just now isn't known here yet, so only old ones go. */
+	/** The engine's yeses for turns with words from elsewhere end when the user speaks, and so do these. */
+	turnEnded(session: string, items: Item[]): void {
+		const [first] = items;
+		if (first?.type === "message" && first.from.by === "user") this.given.delete(`${session} foreign`);
+	}
+
+	/** Pictures and downloads that couldn't be deleted with their session. One that another program began just now isn't known here yet, so only old ones go. */
 	tidy(sessions: SessionInfo[]): void {
-		const folders = (existsSync(this.pictures) ? readdirSync(this.pictures) : []).filter((name) => !sessions.some(({ id }) => id === name)).map((name) => join(this.pictures, name));
-		for (const folder of folders) if (Date.now() - (statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 86_400_000) remove(folder);
+		for (const all of [this.pictures, this.tabs.loaded]) {
+			for (const name of existsSync(all) ? readdirSync(all) : []) {
+				const found = statSync(join(all, name), { throwIfNoEntry: false });
+				if (found?.isDirectory() && Date.now() - found.mtimeMs > 86_400_000 && !sessions.some(({ id }) => id === name)) remove(join(all, name));
+			}
+		}
 	}
 
 	private page(context: ToolContext): Page {
@@ -82,14 +94,21 @@ export class BrowserTools {
 		if (this.judged.size > 200) this.judged.delete([...this.judged.keys()][0]);
 	}
 
-	/** Those of these places that the user hasn't given to this session. Only a call that asked for it, and was then allowed to run, gives it. */
-	private async closed({ session, host }: ToolContext, urls: string[]): Promise<Place[]> {
-		if (session.asking === "bypass") return [];
-		const places = await Promise.all([...new Set(urls)].map(placeOf));
+	/**
+	 * Those of these places that the user hasn't given to this session. Only a call that asked for it, and was then allowed to run, gives
+	 * it. What is on another computer is asked for in Bypass too, and each time that it is opened.
+	 */
+	private async closed(context: ToolContext, urls: string[], opens = false): Promise<Place[]> {
+		const { session, host, foreign } = context;
+		const bypass = bypasses(context);
+		if (!foreign) this.given.delete(`${session.id} foreign`);
+		const given = this.given.get(givenTo(context));
+		const places = await Promise.all([...new Set(urls)].filter((url) => !bypass || /^file:/i.test(url)).map(placeOf));
 		return places.filter((place, n) => {
-			const { kind, name } = place;
-			if (kind === "own" || kind === "web" || places.findIndex((other) => other.name === name) !== n || this.given.get(session.id)?.has(name)) return false;
-			return kind === "near" ? !host.allowed(session.id, keyOf(place)) : outside(name, session.folder) && !host.attached(session.id).includes(name);
+			const { kind, name, real = "" } = place;
+			if (kind === "own" || kind === "web" || places.findIndex((other) => other.name === name) !== n || host.attached(session.id).includes(name)) return false;
+			if (given?.has(name) && !(opens && kind === "far")) return false;
+			return kind === "far" || (!bypass && (kind === "near" ? !host.allowed(session.id, keyOf(place)) : outside(real, session.folder && realOf(session.folder))));
 		});
 	}
 
@@ -97,7 +116,8 @@ export class BrowserTools {
 	private async refusal(context: ToolContext, urls: string[]): Promise<string> {
 		const [place] = await this.closed(context, urls);
 		if (!place) return "";
-		const what = place.kind === "near" ? `The page led to ${place.name}, in this computer's own network.` : `The page shows ${place.name}, which is outside of the session's folder.`;
+		const where = place.kind === "far" ? "on another computer" : "outside of the session's folder";
+		const what = place.kind === "near" ? `The page led to ${place.name}, in this computer's own network.` : `The page shows ${place.name}, which is ${where}.`;
 		return `${what} The user is asked before you see it: browser_read does that.`;
 	}
 
@@ -116,15 +136,16 @@ export class BrowserTools {
 		const some = files.length > 5 ? `${files.slice(0, 5).join(", ")} and ${files.length - 5} more` : files.join(", ");
 		return [
 			...asks.filter(({ kind }) => kind === "near").map((place) => forSite(place, `${verb} ${place.name}, in your own network`)),
+			...asks.filter(({ kind }) => kind === "far").map(({ name }) => forFar(name, verb)),
 			...(files.length ? [{ why: `${verb} ${some}, outside of the session's folder` }] : []),
 		];
 	}
 
 	/** The call runs, so the user gave what it asked for. */
-	private give(key: string, session: string): void {
-		const given = this.given.get(session) ?? new Set();
+	private give(key: string, context: ToolContext): void {
+		const given = this.given.get(givenTo(context)) ?? new Set();
 		for (const { name } of this.judged.get(key)?.asks ?? []) given.add(name);
-		this.given.set(session, given);
+		this.given.set(givenTo(context), given);
 	}
 
 	/** The places that a deed touches: the page's, and at the end that of the frame it is done in. */
@@ -137,19 +158,21 @@ export class BrowserTools {
 		this.judge(key, { page: page.id, places: this.names(places), does, asks: [] });
 		const needs = places.filter(({ kind, name }, n) => (kind === "near" || kind === "web") && places.findIndex((other) => other.name === name) === n)
 			.map((place) => forSite(place, `Uses ${place.name} in your name`));
-		const { kind, name } = places[1];
-		if (kind === "own" || kind === "file") return needs;
+		const [, { kind, name }] = places;
+		if (MINE.includes(kind)) return needs;
 		if (does === "buys") needs.push({ why: `May buy or pay something on ${name}: ${what}`, always: true });
-		if (does === "sends") needs.push(what ? sending(name, what) : running(name));
+		if (does === "sends") needs.push(what ? forSending(places[1], what) : running(name));
 		return needs;
 	}
 
 	/** The question to the user took time: is it still the same page and the same deed? */
-	private async same(key: string, page: Page, does: About["does"], frame = page.whose()): Promise<void> {
+	private async same(key: string, page: Page, does: About["does"], frame = page.target): Promise<void> {
 		const before = this.judged.get(key);
-		const places = await this.touches(page, frame);
-		const mine = ["own", "file"].includes(places[1].kind);
-		if (before?.page === page.id && before.places === this.names(places) && (mine || WORST.indexOf(does) <= WORST.indexOf(before.does))) return;
+		const sure = page.mean(frame);
+		const places = await this.touches(page, page.whose(frame));
+		sure(); // To look up a name took time as well.
+		page.deed = does;
+		if (before?.page === page.id && before.places === this.names(places) && (MINE.includes(places[1].kind) || WORST.indexOf(does) <= WORST.indexOf(before.does))) return;
 		throw new Error(`The page has changed since this was planned, so nothing was done. It is at ${page.url} now; look at it with browser_read.`);
 	}
 
@@ -163,7 +186,7 @@ export class BrowserTools {
 		const own = await placeOf(page.whose());
 		const places = (await Promise.all([...new Set(named)].map(placeOf))).filter(({ kind, name }, n, all) =>
 			(kind === "near" || kind === "web") && name !== own.name && all.findIndex((other) => other.name === name) === n);
-		const needs = places.map(({ name }) => sending(name, "the script below"));
+		const needs = places.map((place) => forSending(place, "the script below"));
 		if (hidden && !needs.length) {
 			needs.push({
 				why: "May send something elsewhere: where to can't be seen for sure in the script below", once: true,
@@ -184,7 +207,7 @@ export class BrowserTools {
 			return { ...result, text: this.tabs.hidden.clean(result.text) };
 		} finally {
 			signal.removeEventListener("abort", stop);
-			page.accept = false;
+			page.done();
 			this.remember(context.session, page);
 		}
 	}
@@ -234,11 +257,11 @@ export class BrowserTools {
 			},
 			check: async (args, context) => {
 				const url = address(text(args, "url"), context.session.folder);
-				return { title: `Open ${clip(url, 150)}`, inPlan: true, needs: this.asking(this.note("open", args, context), "", await this.closed(context, [url]), "Opens") };
+				return { title: `Open ${clip(url, 150)}`, inPlan: true, needs: this.asking(this.note("open", args, context), "", await this.closed(context, [url], true), "Opens") };
 			},
 			run: async (args, context) => {
 				const url = address(text(args, "url"), context.session.folder);
-				this.give(this.note("open", args, context), context.session.id);
+				this.give(this.note("open", args, context), context);
 				let page = this.tabs.current(context.session.id);
 				await page?.free(context.signal);
 				page ??= await this.tabs.create(context.session.id);
@@ -267,15 +290,17 @@ export class BrowserTools {
 			},
 			check: async (args, context) => {
 				const action = this.action(args);
-				const looks = LOOKS.includes(action);
+				const again = this.resent(context, action);
+				const looks = LOOKS.includes(action) && !again;
 				const page = looks ? this.page(context) : await this.usable(context);
-				const about = looks ? null : await this.aim(page, action, args).then(({ about }) => about);
+				const about = looks ? null : (again ?? (await this.aim(page, action, args)).about);
 				const written = text(args, "text");
 				const name = about && text(args, "target") ? about.name : text(args, "target");
 				const title = `${WORDS[action]}${name ? ` "${clip(name, 80)}"` : ""}${action === "press" || (looks && written) ? ` ${clip(written, 40)}` : ""} on ${short(page.url)}`;
-				const check: Check = { title, inPlan: looks || "In Plan mode pages can only be opened, read and scrolled.", needs: [] };
+				const check: Check = { title, inPlan: looks || (again ? "In Plan mode nothing is sent: a reload would send the form again that led to this page." : "In Plan mode pages can only be opened, read and scrolled."), needs: [] };
+				this.judged.delete(this.note("act", args, context));
 				if (written && !looks && !about?.secret && action !== "press") check.detail = written;
-				if (!looks) check.needs = await this.needs(this.note("act", args, context), page, about?.does ?? "", `"${about?.name}"`, about?.url);
+				if (!looks) check.needs = await this.needs(this.note("act", args, context), page, about?.does ?? "", `"${about?.name}"`, page.whose(about?.frame));
 				return check;
 			},
 			run: async (args, context) => {
@@ -284,17 +309,26 @@ export class BrowserTools {
 				return this.work(context, page, async () => {
 					await page.free(context.signal);
 					let element: Element | null = null;
-					if (!LOOKS.includes(action)) {
+					const again = this.resent(context, action);
+					if (again || !LOOKS.includes(action)) {
 						await this.usable(context);
-						const aim = await this.aim(page, action, args);
-						await this.same(this.note("act", args, context), page, aim.about?.does ?? "", aim.about?.url);
+						const aim = again ? { element: null, about: again } : await this.aim(page, action, args);
+						await this.same(this.note("act", args, context), page, aim.about?.does ?? "", aim.about?.frame);
 						element = aim.element;
 					} else if (action === "wait" ? text(args, "text") : text(args, "target")) {
 						await this.usable(context);
 						if (action !== "wait") element = await page.find(text(args, "target"));
 					}
 					page.accept = args.accept === true;
-					await this.act(page, action, element, args, context.signal);
+					// The click before a key, or the letters before Enter, can lead the focus elsewhere: the key is judged once more where it lands.
+					const press = async (key: string) => {
+						const { about } = await this.aim(page, "press", { text: key });
+						await this.same(this.note("act", args, context), page, about?.does ?? "", about?.frame).catch(() => {
+							throw new Error(`${key} wasn't pressed: the page led on to "${about?.name ?? "something else"}" meanwhile, where it does more than was asked for. The rest is done. Press it with the action "press", without a target: that asks the user.`);
+						});
+						await page.press(key);
+					};
+					await this.act(page, action, element, args, context.signal, press);
 					await page.settle(context.signal);
 					return this.reading(context, page);
 				});
@@ -320,7 +354,7 @@ export class BrowserTools {
 			},
 			run: async (args, context) => {
 				const page = this.page(context);
-				this.give(this.note("read", args, context), context.session.id);
+				this.give(this.note("read", args, context), context);
 				return this.work(context, page, async () => {
 					const seen = () => this.refusal(context, this.seen(page, args));
 					const before = await seen();
@@ -342,8 +376,8 @@ export class BrowserTools {
 				const script = this.script(args);
 				const page = await this.usable(context);
 				const reads = onlyReads(script);
-				const does = reads ? "" : buys(script) ? "buys" : "sends";
-				const plain = does === "buys" || (context.session.asking === "bypass" && (CLICKS.test(script) || REACHES.test(script)));
+				const does = this.scripted(script, page);
+				const plain = this.goes(script, page) || does === "buys" || (bypasses(context) && (CLICKS.test(script) || REACHES.test(script)));
 				return {
 					title: `Run a script on ${short(page.url)}`, detail: script, detailKind: "command", inPlan: "In Plan mode no script runs in a page.",
 					needs: [...(reads ? [] : await this.elsewhere(script, page)), ...await this.needs(this.note("run", args, context), page, does, plain ? "the script below" : "")],
@@ -355,7 +389,7 @@ export class BrowserTools {
 				return this.work(context, page, async () => {
 					await page.free(context.signal);
 					await this.usable(context);
-					await this.same(this.note("run", args, context), page, "");
+					await this.same(this.note("run", args, context), page, this.scripted(script, page));
 					const value = await page.run(script);
 					await page.settle(context.signal);
 					const refusal = await this.refusal(context, page.shows(false));
@@ -403,6 +437,16 @@ export class BrowserTools {
 		return action;
 	}
 
+	/** What a reload would do once more, when a form led to the page. */
+	private resent(context: ToolContext, action: string): About | null {
+		const page = this.page(context);
+		return action === "reload" && page.resends ? { name: "the form that led to this page, once more", does: page.resends, secret: false, frame: page.target } : null;
+	}
+
+	/** What a script does; one that may load the page again does what led there once more. */
+	private goes = (script: string, page: Page) => (/\b(reload|location|history|navigation)\b/.test(script) ? page.resends : "");
+	private scripted = (script: string, page: Page): About["does"] => (onlyReads(script) ? "" : this.goes(script, page) === "buys" || buys(script) ? "buys" : "sends");
+
 	private script(args: Args): string {
 		const script = text(args, "script");
 		if (!script) throw new Error('"script" is empty.');
@@ -423,7 +467,7 @@ export class BrowserTools {
 		return { element, about: about && { ...about, does: WORST[Math.max(...deeds)] } };
 	}
 
-	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal): Promise<void> {
+	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal, press: (key: string) => Promise<void>): Promise<void> {
 		const written = typeof args.text === "string" ? args.text : text(args, "text");
 		if (["press", "select"].includes(action) && !written) throw new Error(`"text" is missing: the ${action === "press" ? "key to press" : "option to select"}.`);
 		if (action === "press" && element) await page.click(element);
@@ -433,10 +477,9 @@ export class BrowserTools {
 			right_click: () => page.click(element as Element, "right"),
 			hover: () => element && page.hover(element),
 			type: async () => {
-				await page.type(written, element);
-				if (args.submit === true) await page.press("Enter");
+				if ((await page.type(written, element)) && args.submit === true) await press("Enter");
 			},
-			press: () => page.press(written),
+			press: () => (element ? press(written) : page.press(written)),
 			select: () => page.choose(element as Element, written),
 			check: async () => (await page.checked(element as Element)) || page.click(element as Element),
 			uncheck: async () => (await page.checked(element as Element)) && page.click(element as Element),

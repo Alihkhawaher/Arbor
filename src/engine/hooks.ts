@@ -2,14 +2,15 @@
  * The user's own commands that Arbor runs by itself: before and after a call, with a message, and at the end of the work. Their
  * files have the form that Claude Code gave them. They can make Arbor stricter, never looser: a hook stops a call or lets the user
  * be asked, and all other questions come all the same. Nothing of a file runs before the user said yes to exactly this text, and to
- * the project's files that its commands name, as they are. They are no lock: when a hook fails, the work goes on without it. But one
- * that looks at calls and had a yes isn't switched off by a change: until there is a yes to it again, the user is asked about each call.
+ * the project's files that its commands name, as they are, in this shell. They are no lock: when a hook fails, the work goes on without
+ * it. But a guard, which looks at calls before they run, is never off without a word: when it fails, or was changed since its yes, the
+ * user is asked about each call that it is for.
  */
 
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { type Args, type Need, OUTPUT_KEPT, type Tool, type ToolItem, type ToolResult } from "../api";
+import { type Args, type Need, OUTPUT_KEPT, type ShellKind, type Tool, type ToolResult } from "../api";
 import { isIn, tooLate } from "./calls";
 import { reason } from "./disk";
 import { foldersOf, titleOf } from "./prompt";
@@ -19,10 +20,16 @@ import { type Turn, untilStop } from "./turn";
 const EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"] as const;
 type HookEvent = (typeof EVENTS)[number];
 
-interface Hook { event: HookEvent; matcher: string; fits(names: string[]): boolean; command: string; seconds: number; key: string }
+/** `shell`: null for the one of the settings. */
+interface Hook {
+	event: HookEvent; matcher: string; fits(names: string[]): boolean; command: string; shell: ShellKind | null; seconds: number; key: string;
+}
 /** What the user says yes to: a file with exactly this in it. */
 interface Mark { path: string; hash: string }
-interface End { hook: Hook; code: number | null; out: string; error: string }
+/** `no`: why not. `more`: for the model. `halts`: the turn ends. `needs`: what the user must look at, also as a guard didn't. */
+interface End { no: string | null; more: string; halts: boolean; needs: Need[] }
+const SILENT: End = { no: null, more: "", halts: false, needs: [] };
+const more = (ends: End[]) => short(ends.map((end) => end.more).filter(Boolean).join("\n"), TOLD);
 interface HookFile { path: string; own: boolean; hash: string; hooks: Hook[]; odd: string[] }
 
 /** `name`: as the model wrote it. */
@@ -38,9 +45,11 @@ const TOLD = 10_000;
 const MOST_ENDS = 3;
 const RUN = "Run them";
 const NOT_NOW = "Not now";
-const COVERS = "A yes is to all of them and to the files they name, as these are now, but not to what those load.";
+const COVERS = "A yes is to all of them and to the files they name, as these are now, in the shell that is set now, but not to what those load.";
 /** Without these a hook would do something else than its writer meant. */
-const DECIDES = ["args", "if", "shell"];
+const DECIDES = ["args", "if"];
+const SHELLS: Record<ShellKind, string> = { powershell: "PowerShell", bash: "Bash" };
+const KINDS = Object.keys(SHELLS) as ShellKind[];
 
 const isFields = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,6 +63,42 @@ function matching(matcher: string): (names: string[]) => boolean {
 	}
 	const pattern = new RegExp(matcher, "i");
 	return (names) => names.some((name) => pattern.test(name));
+}
+
+/**
+ * What a hook answers in JSON, in all forms of Claude Code's that say no. `odd`: what may be an answer that Arbor doesn't know, `left`: what
+ * it leaves out, and that is none.
+ */
+function readAnswer(event: HookEvent, out: string): { end: End; tells: string; odd: string[]; left: string[] } {
+	const end: End = { ...SILENT, needs: [] };
+	let all: unknown;
+	try {
+		all = JSON.parse(out);
+	} catch {
+		return { end, tells: "", odd: ["it begins like JSON and is none"], left: [] };
+	}
+	const { continue: goes, stopReason, suppressOutput: _, systemMessage, decision, reason: why, hookSpecificOutput: own, ...others } = all as Record<string, unknown>;
+	const { hookEventName: __, permissionDecision, permissionDecisionReason, additionalContext, ...rest } = isFields(own) ? own : {};
+	const odd = [...Object.keys(others), ...Object.keys(rest)].map((name) => `the field "${name}"`);
+	const know = (name: string, value: unknown, known: unknown[]) => {
+		if (value !== undefined && value !== null && !known.includes(value)) odd.push(`"${name}": ${short(JSON.stringify(value), 100)}`);
+	};
+	know("continue", goes, [true, false]);
+	know("decision", decision, ["approve", "block"]);
+	know("permissionDecision", permissionDecision, event === "PreToolUse" ? ["allow", "ask", "deny"] : []);
+	if (!isFields(own)) know("hookSpecificOutput", own, []);
+	const words = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+	// "Go no further" is a no to all but the end itself.
+	end.halts = goes === false;
+	if (end.halts) end.no = words(stopReason) || words(why);
+	else if (decision === "block") end.no = words(why);
+	else if (permissionDecision === "deny") end.no = words(permissionDecisionReason);
+	else if (permissionDecision === "ask")
+		end.needs.push({ why: `A hook wants you to look at it: ${short(words(permissionDecisionReason) || "it gave no reason.", TOLD)}`, always: true });
+	const context = words(additionalContext);
+	const takes = event === "UserPromptSubmit" || event === "PostToolUse";
+	if (takes) end.more = context;
+	return { end, tells: words(systemMessage), odd, left: context && !takes ? ['the field "additionalContext"'] : [] };
 }
 
 /** What such a file holds; `odd`: what of it Arbor passes over. */
@@ -100,11 +145,16 @@ export function parseHooks(text: string): { hooks: Hook[]; odd: string[] } {
 						odd.add(`the hook \`${visible(command)}\`, as Arbor doesn't know its field "${decides}"`);
 						continue;
 					}
-					others(hook, ["type", "command", "timeout"]);
+					const shell = KINDS.find((kind) => kind === hook.shell) ?? null;
+					if ("shell" in hook && !shell) {
+						odd.add(`the hook \`${visible(command)}\`, as Arbor doesn't know its shell ${JSON.stringify(hook.shell)}`);
+						continue;
+					}
+					others(hook, ["type", "command", "timeout", "shell"]);
 					const isTime = typeof timeout === "number" && timeout > 0;
 					if (timeout !== undefined && !isTime) odd.add(`the timeout ${JSON.stringify(timeout)}`);
 					const seconds = isTime ? Math.min(timeout, LONGEST) : SECONDS;
-					hooks.push({ event: known, matcher, fits, command, seconds, key: `${event} ${command}` });
+					hooks.push({ event: known, matcher, fits, command, shell, seconds, key: `${event} ${command}` });
 				}
 			}
 		}
@@ -121,7 +171,8 @@ const visible = (text: string) =>
 		);
 
 const listed = ({ hooks }: HookFile) =>
-	hooks.map(({ event, matcher, command }) => `${event}${matcher ? ` (${visible(matcher)})` : ""}: ${visible(command)}`).join("\n");
+	hooks.map(({ event, matcher, shell, command }) =>
+		`${event}${matcher ? ` (${visible(matcher)})` : ""}${shell ? ` in ${SHELLS[shell]}` : ""}: ${visible(command)}`).join("\n");
 
 const hashOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -160,6 +211,9 @@ export function filesOf(command: string, folder: string, agreed: Record<string, 
 	return [...found.values()];
 }
 
+/** Beside a hooks file in the list of what had a yes: the shell in which its hooks may run, with the file's hash at that yes. */
+const inShell = (path: string, kind: ShellKind, named: boolean) => `${path} (${named ? "" : "the settings' "}${kind})`;
+
 const short = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[cut here]` : text);
 
 /**
@@ -183,7 +237,11 @@ export class Hooks {
 	#hooks: (Hook & { file: HookFile })[] = [];
 	/** Of the files that the user hasn't answered about yet. */
 	#open: Hook[] = [];
-	#loaded = false;
+	/** Whether it is known which there are. */
+	loaded = false;
+	/** The one of the settings; null when there is none, and `#noShell` says why. */
+	#shell: ShellKind | null = null;
+	#noShell = "";
 	/** The question about a file that waits: calls side by side need only one. */
 	readonly #asking = new Map<HookFile, Promise<boolean>>();
 
@@ -197,12 +255,15 @@ export class Hooks {
 	// ---- The files
 
 	async load() {
-		if (this.#loaded) return;
-		this.#loaded = true;
+		if (this.loaded) return;
+		this.loaded = true;
 		const open: HookFile[] = [];
-		for (const file of this.#files()) {
+		const files = this.#files();
+		if (files.length) await this.#findShell();
+		for (const file of files) {
 			// Back as it was at the yes: that still counts.
 			if (file.hooks.length && this.#yes[samePath(file.path)] === `${GONE} ${file.hash}`) this.#keep(file.path, file.hash);
+			this.#fillIn(file);
 			if (file.hooks.length && !this.#isAgreed(this.#marks(file))) open.push(file);
 			else this.#take(file);
 		}
@@ -212,6 +273,23 @@ export class Hooks {
 			else this.#hooks.push(...file.hooks.filter((hook) => this.#isGuard(hook, file)).map((hook) => ({ ...hook, file })));
 		}
 		this.#open = [];
+	}
+
+	async #findShell() {
+		try {
+			const { commands } = this.turn.core;
+			if (!commands) throw new Error("this Arbor can't run hooks");
+			this.#shell = await commands.shell();
+		} catch (error) {
+			[this.#shell, this.#noShell] = [null, reason(error)];
+		}
+	}
+
+	/** A yes to an earlier Arbor says nothing of the shell: it is taken for the one of now. It wasn't to hooks that name theirs, which didn't run. */
+	#fillIn({ path, hash, hooks }: HookFile) {
+		const yes = this.#yes;
+		if (!this.#shell || !hooks.length || yes[samePath(path)] !== hash || hooks.some(({ shell }) => shell)) return;
+		if (!KINDS.some((kind) => samePath(inShell(path, kind, false)) in yes)) this.#keep(inShell(path, this.#shell, false), hash);
 	}
 
 	#files(): HookFile[] {
@@ -277,8 +355,13 @@ export class Hooks {
 		this.turn.note(text);
 	}
 
+	#named(hooks: Hook[]): Mark[] {
+		return hooks.flatMap(({ command }) => filesOf(command, this.turn.info().folder, this.#yes));
+	}
+
 	#marks({ path, hash, hooks }: HookFile, of = hooks): Mark[] {
-		return [{ path, hash }, ...of.flatMap(({ command }) => filesOf(command, this.turn.info().folder, this.#yes))];
+		const shells = of.flatMap(({ shell }) => (shell ?? this.#shell ? [inShell(path, shell ?? this.#shell!, shell !== null)] : []));
+		return [{ path, hash }, ...this.#named(of), ...[...new Set(shells)].map((shell) => ({ path: shell, hash }))];
 	}
 
 	#isAgreed(marks: Mark[]): boolean {
@@ -310,7 +393,7 @@ export class Hooks {
 		for (let id: string | null = talk.id; id && core.store.has(id); id = core.store.session(id).parent)
 			if (core.talk(id).toldOfHooks.has(refused)) return false;
 		const agreed = this.#yes;
-		const named = marks.slice(1).map((mark) => {
+		const named = this.#named(file.hooks).map((mark) => {
 			const before = agreed[samePath(mark.path)];
 			const how = mark.hash === GONE ? " (gone)" : before && before !== mark.hash ? " (changed)" : "";
 			return `${visible(relative(turn.info().folder, mark.path))}${how}`;
@@ -320,12 +403,13 @@ export class Hooks {
 		// The session has no name before its first message is in. One that a hook may stop gives none.
 		const first = talk.queue[0]?.message;
 		if (first && !turn.info().title && !this.has("UserPromptSubmit")) core.update(talk.id, { title: titleOf(first.text, first.files) });
-		const item: ToolItem = {
-			type: "tool", id: turn.number(), at: Date.now(), tool: "hooks", kind: "question", state: "running", title: `Hooks in ${path}`,
-			detail: list, detailKind: "text", written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
-		};
-		talk.change({ type: "add", item });
-		const whose = own ? "Your own hooks, or files they run, are new or were changed"
+		const item = turn.question("hooks", `Hooks in ${path}`, list);
+		// The file is as it was: is it the shell?
+		const before = this.#shell && agreed[samePath(path)] === file.hash && this.#isAgreed(this.#named(file.hooks))
+			&& KINDS.find((kind) => kind !== this.#shell && agreed[samePath(inShell(path, kind, false))] === file.hash);
+		const whose = this.#shell && before
+			? `${own ? "Your own" : "This project's"} hooks would run in ${SHELLS[this.#shell]} now, the shell for commands, and your yes was for ${SHELLS[before]}`
+			: own ? "Your own hooks, or files they run, are new or were changed"
 			: "This project's hooks, or files they run, are new to you or were changed";
 		const hasGuard = file.hooks.some((hook) => this.#isGuard(hook, file));
 		const without = hasGuard ? " Without a yes Arbor asks you about each call that they look at." : "";
@@ -348,23 +432,20 @@ export class Hooks {
 			core.store.hooks.change((all) => ({ ...all, ...Object.fromEntries(marks.map((mark) => [samePath(mark.path), mark.hash])) }));
 			for (const other of core.askingHooks) other.abort();
 		}
-		const state = yes ? "done" : signal.aborted ? "stopped" : "refused";
-		const { type, ask, output, written, cut, ...shown } = item;
-		// No call of the model's: it doesn't read this.
-		turn.add({ ...shown, t: "result", call: "", state, text: yes ? "They run." : "They don't run.", media: [] });
-		turn.check();
+		turn.answered(item, yes, yes ? "They run." : "They don't run.");
 		if (!yes) this.#once(refused, `Hooks in ${path} don't run in this session as they are now: nobody said yes to them.`);
 		return yes;
 	}
 
 	// ---- Running them
 
-	/** Runs all that fit side by side. Gives those that ended with 0 or 2, and with null those that wait for a yes. */
+	/** Runs all that fit side by side, and gives what they said. */
 	async #run(event: HookEvent, fields: object, names: string[] = []): Promise<End[]> {
 		const { turn } = this;
 		const { core, talk, signal } = turn;
 		const hooks = this.#hooks.filter((hook) => hook.event === event && (!names.length || hook.fits(names)));
 		if (!hooks.length) return [];
+		await this.#findShell();
 		const session = turn.info();
 		const bypass = talk.asking === "bypass" && !talk.foreign;
 		const input = JSON.stringify({
@@ -376,37 +457,61 @@ export class Hooks {
 		});
 		const ends = await Promise.all(hooks.map(async (hook) => {
 			const { command, seconds } = hook;
-			const failed = (how: string) =>
-				this.#once(hook.key, `A hook of ${event} did not do its work, and Arbor goes on without it: \`${visible(command)}\` ${how}`);
+			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, inPerson: true, ...need }] }];
+			const failed = (how: string, error = ""): End[] => {
+				if (event === "PreToolUse") {
+					const why = `A guard could not do its work: it ${how}\n${visible(command)}${error && `\n${visible(error)}`}`;
+					// The user may have seen enough of this one fault; another one asks again.
+					return unseen({ why, again: { keys: [`guard:${hook.key} ${how}`], label: "for this guard, while it fails like this", until: "session" } });
+				}
+				this.#once(hook.key, `A hook of ${event} did not do its work, and Arbor goes on without it: \`${visible(command)}\` ${how} ${error}`);
+				return [];
+			};
 			try {
-				const { commands } = core;
-				if (!commands) throw new Error("this Arbor can't run hooks");
-				const isAgreed = () => this.#isAgreed(this.#marks(hook.file, [hook]));
-				const how = { session, input, seconds, most: READ, signal };
-				const run = async () => (isAgreed() ? Promise.race([commands.run(command, how), tooLate(signal)]) : "changed");
+				const run = async () => {
+					if (!this.#isAgreed(this.#marks(hook.file, [hook]))) return "changed";
+					const shell = hook.shell ?? this.#shell;
+					if (!shell || !core.commands) throw new Error(this.#noShell);
+					return Promise.race([core.commands.run(command, { shell, session, input, seconds, most: READ, signal }), tooLate(signal)]);
+				};
 				let end: Awaited<ReturnType<typeof run>>;
 				do {
 					if (!(await this.#allowed(hook.file, [hook])))
-						return this.#isGuard(hook, hook.file) ? [{ hook, code: null, out: "", error: "" }] : [];
+						return this.#isGuard(hook, hook.file)
+							? unseen({ why: `A guard you agreed to doesn't run: since your yes it, a file it names or the shell for commands was changed.\n${visible(command)}` }) : [];
 					end = await core.gate.pass("hook", run, signal);
 				} while (end === "changed");
 				if (!end || signal.aborted) return [];
 				const { code, late, out, error } = end;
-				if (code === 0 || code === 2) return [{ hook, code, out: out.trim(), error: error.trim() }];
-				failed(late ? `took longer than ${seconds} s.` : `ended with ${code}. ${short(error.trim(), 500)}`);
+				if (code === 0) return this.#read(event, hook, out.trim(), failed);
+				if (code === 2) return [{ ...SILENT, no: error.trim() || `\`${command}\` gave no reason.` }];
+				return failed(late ? `took longer than ${seconds} s.` : `ended with ${code}.`, short(error.trim(), 500));
 			} catch (error) {
-				if (!signal.aborted) failed(`could not be started: ${reason(error)}`);
+				return signal.aborted ? [] : failed(`could not be started: ${reason(error)}`);
 			}
-			return [];
 		}));
 		turn.check();
 		return ends.flat();
 	}
 
+	/** What a hook printed that ended with 0. `failed`: a guard whose answer Arbor doesn't know has not done its work. */
+	#read(event: HookEvent, hook: Hook, out: string, failed: (how: string) => End[]): End[] {
+		if (!out.startsWith("{")) return [{ ...SILENT, more: event === "UserPromptSubmit" ? out : "" }];
+		const { end, tells, odd, left } = readAnswer(event, out);
+		if (end.no === "") end.no = `\`${hook.command}\` gave no reason.`;
+		if (tells) this.#once(`${hook.key} ${tells}`, `A hook says: ${short(tells, TOLD)}`);
+		if (event === "PreToolUse" && odd.length && end.no === null) return [end, ...failed(`answered what Arbor doesn't know: ${odd.join(", ")}.`)];
+		const passed = [...odd, ...left].join(", ");
+		if (passed) this.#once(`${hook.key} ${passed}`, `Arbor passes over some of what a hook of ${event} answered, \`${visible(hook.command)}\`: ${passed}.`);
+		return [end];
+	}
+
 	#why(ends: End[]): string | null {
-		const blocked = ends.filter(({ code }) => code === 2);
-		if (!blocked.length) return null;
-		return short(blocked.map(({ hook, error }) => error || `\`${hook.command}\` gave no reason.`).join("\n"), TOLD);
+		return short(ends.map(({ no }) => no).filter((no) => no !== null).join("\n"), TOLD) || null;
+	}
+
+	#halt(ends: End[]) {
+		if (ends.some(({ halts }) => halts)) this.turn.halted = `A hook ended the turn: ${this.#why(ends)}`;
 	}
 
 	/**
@@ -427,39 +532,22 @@ export class Hooks {
 	/** Before a call: why it may not run, or what the user must be asked besides. */
 	async before(call: HookedCall): Promise<{ no: string | null; needs: Need[] }> {
 		const ends = await this.#run("PreToolUse", this.#fields(call), namesOf(call));
-		const needs: Need[] = [];
-		const refusals = [this.#why(ends)];
-		for (const { hook, code, out } of ends) {
-			if (code === null) {
-				const why = `A guard you agreed to doesn't run: it, or a file it names, was changed or is gone since your yes.\n${visible(hook.command)}`;
-				needs.push({ why, always: true });
-			}
-			if (code !== 0 || !out.startsWith("{")) continue;
-			let said: unknown;
-			try {
-				said = JSON.parse(out);
-			} catch {
-				this.#once(hook.key, `A hook of PreToolUse printed what is no JSON, so it decided nothing: \`${visible(hook.command)}\``);
-				continue;
-			}
-			const own = isFields(said) && isFields(said.hookSpecificOutput) ? said.hookSpecificOutput : {};
-			const why = short(String(own.permissionDecisionReason ?? "").trim() || `\`${hook.command}\` gave no reason.`, TOLD);
-			if (own.permissionDecision === "deny") refusals.push(why);
-			if (own.permissionDecision === "ask") needs.push({ why: `A hook wants you to look at it: ${why}`, always: true });
-		}
-		return { no: refusals.filter(Boolean).join("\n") || null, needs };
+		this.#halt(ends);
+		return { no: this.#why(ends), needs: ends.flatMap(({ needs }) => needs) };
 	}
 
 	/** After a call that worked: what the model should know besides its result. */
 	async after(call: HookedCall, { text, files }: ToolResult): Promise<string | null> {
 		const fields = { ...this.#fields(call), tool_response: { text, files: files ?? [] } };
-		return this.#why(await this.#run("PostToolUse", fields, namesOf(call)));
+		const ends = await this.#run("PostToolUse", fields, namesOf(call));
+		this.#halt(ends);
+		return [this.#why(ends), more(ends)].filter(Boolean).join("\n") || null;
 	}
 
 	/** With a message: why the model doesn't get it, or what it gets besides. */
 	async submit(prompt: string): Promise<{ no: string | null; more: string }> {
 		const ends = await this.#run("UserPromptSubmit", { prompt });
-		return { no: this.#why(ends), more: short(ends.map(({ out }) => out).filter(Boolean).join("\n"), TOLD) };
+		return { no: this.#why(ends), more: more(ends) };
 	}
 
 	/** Whether this is a file of hooks with a yes, one that they name, or a folder with one: `paths` as `samePath` gives them. */
@@ -470,7 +558,8 @@ export class Hooks {
 	/** When the model has ended: why it must go on. */
 	async end(): Promise<string | null> {
 		const { talk } = this.turn;
-		const why = this.#why(await this.#run("Stop", { stop_hook_active: talk.keptOn > 0 }));
+		const all = await this.#run("Stop", { stop_hook_active: talk.keptOn > 0 });
+		const why = all.some(({ halts }) => halts) ? null : this.#why(all);
 		if (why === null) {
 			talk.keptOn = 0;
 			return null;

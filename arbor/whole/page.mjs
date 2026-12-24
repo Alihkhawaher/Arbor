@@ -64,6 +64,10 @@ export class Devtools {
 	}
 
 	#receive({ id, result, error, method, params, sessionId }) {
+		// What a page that is gone was still asked is never answered.
+		if (method === "Target.detachedFromTarget") {
+			for (const [one, { of, fail }] of this.#waiting) if (of === params.sessionId) this.#waiting.delete(one), fail(new Error("The page is gone."))
+		}
 		if (!id) return void this.#hearers.get(sessionId ?? "")?.(method, params)
 		const asked = this.#waiting.get(id)
 		this.#waiting.delete(id)
@@ -74,7 +78,7 @@ export class Devtools {
 	send(method, params = {}, sessionId = undefined) {
 		return new Promise((done, fail) => {
 			if (this.socket.readyState !== WebSocket.OPEN) return fail(new Error("The browser is gone."))
-			this.#waiting.set(++this.#last, { done, fail })
+			this.#waiting.set(++this.#last, { done, fail, of: sessionId })
 			this.socket.send(JSON.stringify({ id: this.#last, method, params, sessionId }))
 		})
 	}
@@ -165,7 +169,9 @@ export class Page {
 	}
 
 	loaded() {
-		return until("something drawn in the page", () => this.run("document.readyState === 'complete' && document.body.innerText.trim().length > 0").catch(() => false))
+		return until("something drawn in the page", () => this.run("document.readyState === 'complete' && document.body.innerText.trim().length > 0").catch((error) => {
+			if (/page is gone|Session with given id/.test(error.message)) throw error
+		}))
 	}
 
 	async run(expression) {
@@ -265,7 +271,7 @@ export class Page {
 	/** The chat's list: the rows that are drawn, and how far its end is from being seen. */
 	list() {
 		return this.run(`(() => {
-			const log = document.querySelector("[role=log]")
+			const log = document.querySelector("[role=list][aria-label=Session]")
 			const box = log.scrollHeight > log.clientHeight + 1 ? log : [...log.querySelectorAll("*"), log.parentElement].find((one) => one.scrollHeight > one.clientHeight + 1 && getComputedStyle(one).overflowY !== "visible") ?? log;
 			return { rows: log.querySelectorAll("[role=listitem]").length, away: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight), high: box.scrollHeight };
 		})()`)

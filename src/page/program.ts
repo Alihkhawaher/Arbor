@@ -24,7 +24,7 @@ export let arbor: Program;
 export let begun: Begun;
 export const place = new Store<Place>({ page: "chat", session: null });
 export const sessions = new Store<SessionInfo[]>([]);
-/** Said over the page until it is taken away: what failed, or what can still be undone. `stays`: what fails after it is only its result. */
+/** Said over the page until it is taken away: what failed, or what one should know. `stays`: what fails after it is only its result. */
 export const notice = new Store<{ text: string; bad: boolean; stays?: boolean; act?: { label: string; run: () => void } } | null>(null);
 
 export const say = (error: unknown) => notice.value?.stays || notice.set({ text: error instanceof Error ? error.message : String(error), bad: true });

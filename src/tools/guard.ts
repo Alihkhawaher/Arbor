@@ -1,15 +1,17 @@
 /** Looks at a command before it runs: what it reads, changes, loses and sends out. It prevents mistakes, not attackers. */
 
 import type { Check, Need } from "../api";
-import { namesOf, onlyReads } from "./again";
+import { asksOf, followPipes, namesOf, onlyReads } from "./again";
+import { ask } from "./git";
 import { oneLine } from "./args";
-import { isFar, slashes } from "./files";
+import { farPaths, isCompared } from "./far";
+import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
 import { leavesOf } from "./leaves";
-import { lossesOf, type Copies } from "./losses";
+import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
-import { filesOf, isFolder, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
-import { DELETERS, EMPTIERS, GOES, LOSING, programName } from "./words";
+import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
+import { DELETERS, EMPTIERS, GOES, lists, LOSING, ofGit, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	needs: Need[];
@@ -32,9 +34,10 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		unknown = error.message;
 	}
 	if (known) {
-		const reads = known.paths.map((path) => asksToRead(where, path)).filter((need) => need !== null);
+		const reads = asksOf(known.paths, shell, where);
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
+		followPipes(steps, where);
 		return { ...free, changes: undefined, needs: once([asCommand(namesOf(steps, where)), ...reads]) };
 	}
 	const { steps, sure, words } = stepsOf(line, shell, folder);
@@ -43,15 +46,27 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		const why = `The command has ${words.toLocaleString("en-US")} words, more than Arbor looks through`;
 		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
 	}
+	await openAliases(steps);
+	followPipes(steps, where);
 	const paths = pathsIn(steps);
 	const needs: Need[] = [];
 	const small = slashes(line).toLowerCase();
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
 	if (own || small.includes(slashes(where.host.data).toLowerCase())) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
+	const home = realPath(folder);
+	// A link may lead there, too.
+	const linked = paths.filter((path) => !isDevice(path) && (!isFar(path) || isInside(home, path)) && isStrange(path, home));
+	const far = [...farPaths(steps), ...linked].map((path) => oneLine(path, 80));
+	const rest = far.length > 3 ? ` and ${far.length - 3} more` : "";
+	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true });
 	const started = steps.flatMap(withStarted);
 	const losses = await lossesOf(started, line, where, copies);
 	needs.push(...losses.needs, ...(await leavesOf(started, where)));
+	for (const step of steps) if (/^u?mount$/.test(step.name) && step.args.some((arg) => !arg.startsWith("-"))) {
+		needs.push({ why: `Puts another folder in the place of one, for later commands, too: ${shownStep(step)}`, always: true });
+	}
+	for (const step of steps) if (step.blind) needs.push({ why: `Gives a shell code that can't be read here: ${shownStep(step).trim() || step.command.calls.join(", ")}`, always: true });
 	if (!sure) {
 		const word = line.split(/[\s;|&(){}"'`<>,[\]]+/)
 			.find((word) => LOSING.has(programName(word)) || LOSING.has(word.toLowerCase()));
@@ -60,6 +75,32 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	needs.unshift(asCommand(sure ? namesOf(steps, where) : null));
 	for (const step of steps) if (!onlyReads(step, where)) needs.push(...reads(step, where));
 	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo };
+}
+
+/** Puts what an alias of git's stands for in its place: git tells it without running it. */
+async function openAliases(steps: Step[]): Promise<void> {
+	for (let at = 0, opened = 0; at < steps.length; at++) {
+		const step = steps[at];
+		const [sub, rest] = step.name === "git" ? ofGit(step.args) : ["", []];
+		const [folder] = foldersOfGit(step);
+		if (!/^[a-z][\w-]*$/i.test(sub) || lists.GITS.has(sub) || !folder || opened > 9) continue;
+		const given = step.args.flatMap((arg, n) => (step.args[n - 1] === "-c" && /^alias\.[\w-]+=/i.test(arg) ? ["-c", arg] : []));
+		const alias = (await ask(folder, ...given, "config", "--get", `alias.${sub}`))?.trim();
+		if (!alias) continue;
+		opened++;
+		const isOwn = !alias.startsWith("!"); // Else it is a line for a shell.
+		const { steps: more } = stepsOf(isOwn ? `git ${alias}` : alias.slice(1), "bash", folder);
+		const last = more.at(-1);
+		if (!last) continue;
+		last.pieces.push(...step.pieces.slice(step.pieces.length - rest.length));
+		if (isOwn) last.pieces.unshift(...step.pieces.slice(0, step.pieces.length - rest.length - 1));
+		last.args = last.pieces.map(({ text }) => text);
+		for (const one of more) [one.at, one.drift, one.changed, one.home] = [step.at, step.drift, step.changed, step.home];
+		steps.splice(at, 1, ...more);
+		const drift = more.map(driftOf).findLast(Boolean);
+		for (const later of steps.slice(at + more.length)) later.drift ||= drift ?? "";
+		at--; // An alias may stand for another one.
+	}
 }
 
 function asCommand(names: string[] | null): Need {
@@ -78,9 +119,22 @@ function once(needs: Need[]): Need[] {
 /** Files outside the project that it names, so that the user sees them. */
 function reads(step: Step, where: Where): Need[] {
 	if (GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name)) return [];
-	const named = step.pieces.filter(({ text }) => /^(?:~|\.\.|[a-z]:)?[\\/]/i.test(text) && !/^\/[\w?]*(?::|$)/.test(text));
-	return named.flatMap((name) => filesOf(name, step) ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
+	// `/c del a.txt`, `/e/y`: options.
+	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
+	// A pattern may go through a link, and a `..` up from where one leads.
+	const named = step.pieces.filter(({ text, stars }, at) => !isCompared(step, at) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	return named.flatMap((name) => {
+		const files = filesOf(name, step);
+		// What is too much to list here, or only the shell knows, may go through a link all the same.
+		if (!files && !name.open && name.text.length < 1_000) return asksOf(step.at.flatMap((folder) =>
+			[...pathsFor(folder, name.text, step.home) ?? [], ...climbs(name.text, step.shell).map((text) => pathOf(folder, text))]), step.shell, where);
+		return (files ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
+	});
 }
+
+/** Bash looks at what is before a `..`, too. */
+const climbs = (text: string, shell: Shell) =>
+	(shell === "bash" ? [...text.matchAll(/(?<=[^\\/.])[\\/]+\.\.(?=[\\/]|$)/g)].map(({ index }) => text.slice(0, index)) : []);
 
 /** Every word that may be a file, by its whole path. */
 function pathsIn(steps: Step[]): string[] {
@@ -92,6 +146,7 @@ function pathsIn(steps: Step[]): string[] {
 			const isOther = piece.quoted && /[*?]/.test(text) && (step.shell === "bash" || /\.\*|[\^$|+(]/.test(text));
 			if (!text || text.length > 1_000 || text.includes("\n") || isOther) continue;
 			const values = text.startsWith("-") || /^\w+=/.test(text) ? [text.slice(text.search(/[=:]/) + 1)] : [text.replace(/^@/, "")];
+			values.push(...climbs(text, step.shell));
 			for (const value of values) for (const path of filesOf({ ...piece, text: value }, step) ?? []) paths.add(path);
 		}
 	}
