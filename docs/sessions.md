@@ -44,7 +44,8 @@ A session without a project works in the folder that is open in VS Code, or wher
 ## Sub sessions
 
 A model can start a session (`start_session`) for a piece of work, on another model if it wants, and goes on or ends its turn. When
-the new one is done, its last answer comes back as a message, whether it finished, failed or was stopped.
+the new one is done, its last answer comes back as a message, whether it finished, failed or was stopped. When one that failed is tried
+again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
 - It may do no more than its parent: Bypass only if that has it, Plan if that plans. Work in another folder asks first.
@@ -60,7 +61,8 @@ answer comes as a message as well; nobody waits in a loop.
 **Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
 that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
-yes given in it ends with the user's next message. That holds also for a message from another window that says it is the user's: any
+yes given in it ends with the user's next message. If such a turn failed, its words are still unanswered: the turn that goes on with
+them asks as well, also when the user writes something. All this holds also for a message from another window that says it is the user's: any
 program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to
 a sub session in Bypass: it can't have things done there that it would have to ask for itself.
 

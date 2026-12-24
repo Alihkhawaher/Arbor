@@ -18,12 +18,15 @@ import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
 import { pause, toModelError, waitFor } from "./servers";
 import type { Queued, Talk } from "./talk";
 
+/** Why a turn begins: for what waits, to make the chat shorter, or to go on with one that failed. */
+export type How = "answer" | "compact" | "again";
 export type Outcome = "done" | "stopped" | { failed: string };
 /** The user's stop, on its way up. */
 export class Stopped extends Error {}
 
 const GO_ON =
 	"[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
+const BROKE_OFF = "[Your last answer was cut off. Go on right after its last word.]";
 const SAY_SOMETHING = "[That answer was empty. Go on with the work, or say how it ended.]";
 /** So many messages of other sessions in a row, without a word of the user, are more than work needs. */
 const MOST_HEARD = 200;
@@ -77,7 +80,13 @@ export class Turn {
 	#retry: { id: number; said: string } | null = null;
 	#notes: { level: NoteItem["level"]; text: string }[] | null = null;
 
-	constructor(readonly core: Core, readonly talk: Talk, public compact: boolean) {
+	/** The chat is to be made shorter at the next step. */
+	compact: boolean;
+	/** It only makes the chat shorter: a turn that failed before it can go on as before. */
+	isAside: boolean;
+
+	constructor(readonly core: Core, readonly talk: Talk, readonly how: How, readonly afterFailure: boolean) {
+		this.compact = this.isAside = how === "compact";
 		this.calls = new Calls(this);
 		this.hooks = new Hooks(this);
 		this.#compactor = new Compactor(this);
@@ -195,26 +204,38 @@ export class Turn {
 		// Of a crash: without them no server takes the conversation.
 		this.calls.close(INTERRUPTED);
 		const { talk } = this;
-		const begin = this.compact ? "compact" : "answer";
+		const { how, chat } = this;
+		// Words from elsewhere that no answer has dealt with yet are in this turn, too.
+		const isForeign = this.afterFailure && chat.foreign && chat.isOpen;
 		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
-		if (begin === "answer" && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
+		if (how === "answer" && !isForeign && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
 			talk.foreign = false;
 			talk.foreignYes.clear();
-		} else talk.foreign ||= this.chat.foreign;
-		if (begin === "compact") this.core.letStay(talk);
+		} else talk.foreign ||= chat.foreign;
+		if (how === "compact") this.core.letStay(talk);
+		else if (how === "again") {
+			await this.hooks.load();
+			if (!(await this.#take())) {
+				if (!chat.isOpen) return;
+				// What it changes from here on can be taken back, too. The message keeps the copy it has.
+				await this.#copy(this.number());
+			}
+		}
 		// Nothing to answer: it was taken back, for example.
 		else if (!(await this.#take(true))) return;
 		// The session was made before there was a model.
 		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
 		if (first) this.core.update(talk.id, { model: first });
 		await this.#prepare();
-		if (begin === "compact") {
+		if (how === "again") this.#goOn();
+		if (how === "compact") {
 			this.compact = false;
 			await this.#compactor.run("asked");
 			// Only what came meanwhile has the session go on, and takes along what lay there.
 			this.core.collect(talk);
 			if (!talk.isDue) return;
 			talk.stays.clear();
+			this.isAside = false;
 			if (!(await this.#take())) return;
 		}
 		let cut = 0;
@@ -251,9 +272,17 @@ export class Turn {
 		}
 	}
 
+	/** The model hears what is another day or mode by now, and that its answer isn't at its end. Not that a request failed. */
+	#goOn() {
+		const { chat } = this;
+		const now = { mode: this.info().mode, day: dayOf(Date.now()) };
+		const isBroken = chat.messages().at(-1)?.role === "model";
+		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: "" });
+		if (text) this.nudge(text, now);
+	}
+
 	/** A word of the engine's own to the model. The page doesn't show it. */
-	nudge(text: string) {
-		const { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) };
+	nudge(text: string, { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) }) {
 		this.chat.add({
 			t: "message",
 			id: this.number(),

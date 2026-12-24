@@ -10,13 +10,13 @@ import {
 import type { EngineParts } from "./index";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
-import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
+import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
 import { BETWEEN, type Queued, Talk } from "./talk";
-import { type Outcome, Turn } from "./turn";
+import { type How, type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
 const FOLLOW = 2_000;
@@ -196,7 +196,7 @@ export class Core {
 		const elsewhere = this.store.elsewhere.get(id);
 		if (elsewhere) return elsewhere;
 		if (talk?.jobs.size || waiting.has(id)) return "waitsForOthers";
-		return talk?.failed ? "failed" : "idle";
+		return this.store.failed.has(id) ? "failed" : "idle";
 	}
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
@@ -329,31 +329,50 @@ export class Core {
 		else this.begin(talk);
 	}
 
-	/** A turn for what waits; `compact`: to make the chat shorter. */
-	begin(talk: Talk, compact = false) {
-		if (talk.turn || talk.held || this.closing) return;
+	/** Goes on with a turn that failed, without a new message. */
+	again(id: string) {
+		this.follow();
+		const talk = this.talk(id);
+		if (this.info(id).state !== "failed") throw new Error("There is no failed turn here any more: the session has gone on already.");
+		if (!talk.next && !talk.left.length && !new Log(this.store.log(id)).isOpen)
+			throw new Error("There is nothing to go on with: the model got no message that it hasn't answered. Write to it.");
+		if (!this.begin(talk, "again")) throw new Error("This session is busy right now, here or in another window of Arbor.");
+	}
+
+	/** A turn for what waits; `compact`: to make the chat shorter; `again`: for what a failed one left. False: none began. */
+	begin(talk: Talk, how: How = "answer"): boolean {
+		if (talk.turn || talk.held || this.closing) return false;
 		const folder = this.store.folder(talk.id);
 		if (!this.store.programs.claim(folder)) {
 			// It works in another window, which takes them at its next step.
 			for (const queued of talk.queue.splice(0)) this.#leave(folder, queued);
 			if (!this.store.programs.claim(folder)) {
 				this.#look(talk);
-				return this.touch(talk.id);
+				this.touch(talk.id);
+				return false;
 			}
 		}
 		// What the program wrote that had it before.
 		this.follow();
-		this.store.elsewhere.delete(talk.id);
-		talk.failed = false;
+		const { elsewhere, failed } = this.store;
+		// Another window was quicker.
+		if (how === "again" && !failed.has(talk.id)) {
+			this.store.programs.release(folder);
+			return false;
+		}
+		elsewhere.delete(talk.id);
+		if (how === "again") talk.owes ||= talk.owed;
+		if (how !== "compact") talk.owed = false;
 		talk.trouble = null;
 		talk.stays.clear();
-		const turn = new Turn(this, talk, compact);
+		const turn = new Turn(this, talk, how, failed.delete(talk.id));
 		talk.turn = turn;
 		this.touch(talk.id);
 		turn.done = turn
 			.run()
 			.then(() => this.#ended(talk, turn))
 			.catch((error) => console.error(`A turn didn't end well: ${reason(error)}`));
+		return true;
 	}
 
 	#leave(folder: string, queued: Queued) {
@@ -423,7 +442,7 @@ export class Core {
 		const folder = this.store.folder(talk.id);
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
-		talk.failed = typeof turn.outcome === "object";
+		if (turn.isAside ? turn.afterFailure : typeof turn.outcome === "object") this.store.failed.add(talk.id);
 		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
 		if (typeof turn.outcome === "object" && !turn.settled) {
 			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
@@ -440,7 +459,7 @@ export class Core {
 		this.touch(talk.id);
 		// What the crash of an earlier turn left open comes before the message, but not for them.
 		const first = turn.items.findIndex(({ type }) => type === "message");
-		if (first > 0) turn.items.unshift(...turn.items.splice(first, 1));
+		if (first > 0 && turn.how !== "again") turn.items.unshift(...turn.items.splice(first, 1));
 		for (const source of turn.items.length ? this.sources : []) {
 			try {
 				source.turnEnded?.(this.info(talk.id), turn.items);
@@ -458,6 +477,7 @@ export class Core {
 		const { id, title, parent } = this.store.session(talk.id);
 		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
 		talk.owes = false;
+		talk.owed = typeof outcome === "object";
 		if (!parent || !this.store.has(parent)) return;
 		const last = lastWords(this.store.log(id), 1)[0] ?? "";
 		const words =
