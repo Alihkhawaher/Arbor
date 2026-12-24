@@ -41,6 +41,11 @@ the user is at it, the model waits.
   typed into a page is shown nowhere.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
+- **In Secure a page is private** ("Incognito" stands above it). Each session has a context of its own there: none of the cookies, sign-ins and storage of the
+  other pages, nothing of it on the disk, no downloads, nothing in the session memory. It is gone when the page closes, and the page closes when the user
+  switches the session to Secure or back, or its browser off. Screenshots that the model takes stay with the chat. It leads to the internet only: all that a page asks for,
+  also through redirects, frames, workers and sockets, goes through a small proxy of Arbor's (`src/extras/browser/way.ts`), which looks up each name itself and connects to nothing on
+  this computer or in its network. Files aren't opened either. Behind a company's proxy such a page may find no way out.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
   last. It can't outlive Arbor, not even after a crash: it is driven through a pipe and ends when that closes. No other program can
   reach it.

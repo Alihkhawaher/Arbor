@@ -62,6 +62,9 @@ export class Page {
 	title = "";
 	loading = false;
 	gone = false;
+	/** Whose cookies and storage it uses, as the browser calls it; and whether that is a private one, which leads out by `Way` alone. */
+	context = "";
+	incognito = false;
 	/** Its last use by anyone, to close the oldest when there are too many. */
 	used = Date.now();
 	requests: Request[] = [];
@@ -117,7 +120,7 @@ export class Page {
 
 	get info(): BrowserPage {
 		const { at, entries } = this.past;
-		return { id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1 };
+		return { id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }) };
 	}
 
 	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {

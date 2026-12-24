@@ -715,6 +715,10 @@ export class Core {
 		this.tell({ type: "sessionGone", session: id });
 	}
 
+	switched(id: string) {
+		for (const source of this.sources) this.#safely(() => source.switched?.(this.info(id)));
+	}
+
 	/** One part that fails keeps none of the others from it. */
 	#safely(work: () => void) {
 		try {

@@ -56,7 +56,7 @@ const ASKING = [
 
 const SWITCHES = [
 	{ key: "web" as const, label: "Web search", tip: "The words it searches for leave this PC" },
-	{ key: "browser" as const, label: "Browser", tip: "Reads pages of the internet" },
+	{ key: "browser" as const, label: "Browser", tip: "Opens web pages in incognito" },
 ];
 
 interface BoxProps {

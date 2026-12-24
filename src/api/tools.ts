@@ -134,6 +134,7 @@ export interface ToolSource {
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
+	switched?(session: SessionInfo): void; // The user changed its choice of what asks, or a switch of Secure. Returns at once.
 	changed?(what: "providers" | "settings"): void; // The user changed these. Returns at once.
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }

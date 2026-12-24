@@ -6,7 +6,7 @@ import type { Args, Check, Item, Need, SessionInfo, Tool, ToolContext, ToolResul
 import { number, text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
-import { forFar, forSending, forSite, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
+import { forFar, forSending, forSite, isBeyond, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
 import { type About, type Element, LEFT_OUT, type Page, type Request } from "./page";
@@ -79,8 +79,14 @@ export class BrowserTools {
 		}
 	}
 
+	/** Its page, if that is private just when the session is in Secure: after a switch the one before is closing. */
+	private mine({ session }: ToolContext): Page | undefined {
+		const page = this.tabs.current(session.id);
+		return page?.incognito === (session.asking === "secure") ? page : undefined;
+	}
+
 	private page(context: ToolContext): Page {
-		const page = this.tabs.current(context.session.id);
+		const page = this.mine(context);
 		if (!page) throw new Error("No page is open. Open one with browser_open.");
 		page.used = Date.now();
 		return page;
@@ -100,6 +106,7 @@ export class BrowserTools {
 	 */
 	private async closed(context: ToolContext, urls: string[], opens = false): Promise<Place[]> {
 		const { session, host, foreign } = context;
+		if (session.asking === "secure") return (await Promise.all([...new Set(urls)].map(placeOf))).filter(isBeyond);
 		const bypass = bypasses(context);
 		if (!foreign) this.given.delete(`${session.id} foreign`);
 		const given = this.given.get(givenTo(context));
@@ -117,8 +124,8 @@ export class BrowserTools {
 		const [place] = await this.closed(context, urls);
 		if (!place) return "";
 		const where = place.kind === "far" ? "on another computer" : "outside of the session's folder";
-		const what = place.kind === "near" ? `The page led to ${place.name}, in this computer's own network.` : `The page shows ${place.name}, which is ${where}.`;
-		return `${what} The user is asked before you see it: browser_read does that.`;
+		const what = place.kind === "near" || place.kind === "own" ? `The page led to ${place.name}, in this computer's own network.` : `The page shows ${place.name}, which is ${where}.`;
+		return `${what} ${context.session.asking === "secure" ? "The session is in Secure, so you don't see it." : "The user is asked before you see it: browser_read does that."}`;
 	}
 
 	/** The page to do something on: one that the model may see, as what it hits or misses there tells what is on it. */
@@ -134,11 +141,12 @@ export class BrowserTools {
 		this.judge(key, { page, places: "", does: "", asks });
 		const files = asks.filter(({ kind }) => kind === "file").map(({ name }) => name);
 		const some = files.length > 5 ? `${files.slice(0, 5).join(", ")} and ${files.length - 5} more` : files.join(", ");
-		return [
-			...asks.filter(({ kind }) => kind === "near").map((place) => forSite(place, `${verb} ${place.name}, in your own network`)),
+		const needs: Need[] = [
+			...asks.filter(({ kind }) => kind === "near" || kind === "own").map((place) => forSite(place, `${verb} ${place.name}, in your own network`)),
 			...asks.filter(({ kind }) => kind === "far").map(({ name }) => forFar(name, verb)),
 			...(files.length ? [{ why: `${verb} ${some}, outside of the session's folder` }] : []),
 		];
+		return needs.map((need) => ({ ...need, beyond: true }));
 	}
 
 	/** The call runs, so the user gave what it asked for. */
@@ -214,6 +222,7 @@ export class BrowserTools {
 
 	private remember(session: SessionInfo, page: Page): void {
 		const from = this.remembered.get(page) ?? 0;
+		if (page.incognito) return;
 		// Pictures, styles and the like tell nothing later.
 		const fresh = page.requests.filter(({ id, type, failed, status = 0 }) => id > from && (failed || status >= 400 || /^(Document|XHR|Fetch|EventSource|WebSocket)$/.test(type)));
 		this.remembered.set(page, page.requests.at(-1)?.id ?? from);
@@ -224,7 +233,7 @@ export class BrowserTools {
 
 	/** What the session's page shows now, for the model. It may be another page than before: a new window. */
 	private async reading(context: ToolContext, before: Page, status?: number, more: string[] = []): Promise<ToolResult> {
-		const page = this.tabs.current(context.session.id);
+		const page = this.mine(context);
 		const said = () => [...(page === before ? [] : before.problems()), ...more, ...(page?.problems() ?? [])];
 		if (!page) return { ok: true, text: ["No page is open any more.", ...said()].join("\n") };
 		if (page !== before) await page.settle(context.signal);
@@ -262,9 +271,9 @@ export class BrowserTools {
 			run: async (args, context) => {
 				const url = address(text(args, "url"), context.session.folder);
 				this.give(this.note("open", args, context), context);
-				let page = this.tabs.current(context.session.id);
+				let page = this.mine(context);
 				await page?.free(context.signal);
-				page ??= await this.tabs.create(context.session.id);
+				page ??= await this.tabs.create(context.session.id, context.session.asking === "secure");
 				page.used = Date.now();
 				return this.work(context, page, async () => {
 					page.requests = [];

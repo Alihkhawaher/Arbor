@@ -166,6 +166,7 @@ function guarded(name: string, source: ToolSource, problems: string[]): ToolSour
 			}
 		},
 		sessionGone: (session) => quietly(() => source.sessionGone?.(session)),
+		switched: (session) => quietly(() => source.switched?.(session)),
 		changed: (what) => quietly(() => source.changed?.(what)),
 		stop: async () => source.stop?.(),
 	};

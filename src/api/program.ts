@@ -219,6 +219,7 @@ export interface Memory {
 export interface BrowserPage {
 	id: string; session: string | null; url: string; title: string;
 	loading: boolean; back: boolean; forward: boolean;
+	incognito?: true; // Of a session in Secure: it has no sign-ins of the other pages, leads to the internet only, and nothing of it is kept.
 	ads?: { count: number; names: string[]; shown: boolean }; // What was left out of it, and whether the user lets ads in here. Missing: neither.
 }
 

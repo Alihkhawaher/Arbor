@@ -36,13 +36,12 @@ runs a command asks. What leads out is **refused**, with the reason for the mode
 - **A timer's command**, as it would run while nobody looks, and another Arbor (`arbor -p`).
 - **Other sessions**: seen are the one that started this one, and those that work in its folder. A message goes only to one in Secure, or to the one
   that started this one. Sub sessions are in Secure, too, and work in the same folder or one in it.
-- **The browser** isn't there yet.
 
 **Two switches** stand beside it. Both are on at first, are kept with the session, and only the user changes them.
 
 - ***Web search***: the search of the Exa server that Arbor comes with, known by its address and the tool's name. The words it searches for leave this PC.
   No other tool of that server and no other server is let through.
-- ***Browser***: pages of the internet, with `web_fetch`.
+- ***Browser***: pages of the internet, with `web_fetch` and in the browser, there in a private context, marked "Incognito": `beside.md`.
 
 With both off nothing goes to the web. In the terminal: `/secure`, `/secure search off`, `/secure browser off`, `/auto`; `arbor --secure` begins one.
 

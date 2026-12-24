@@ -991,7 +991,7 @@ describe("the page", () => {
 		await run(`${other}.click()`);
 		await browser.rest();
 		expect(lastCall(made, "backend.change")).toEqual(["done", { browser: false }]);
-		for (const width of [1000, 420]) {
+		for (const width of [1000, 420, 900]) {
 			await browser.size(width, 800);
 			expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector('.composer'))")).toBe(true);
 		}
@@ -2780,6 +2780,17 @@ describe("the page", () => {
 		made.tell({ type: "changed", what: "browser" });
 		await browser.rest();
 		expect(await line()).toBeNull();
+	});
+
+	inPage("a private page of the browser says so", async () => {
+		await openAt({ page: "browser", id: "p1" });
+		const by = () => run<string>("document.querySelector('.browser-by').textContent");
+		expect(await by()).not.toContain("Incognito");
+		const [page] = await made.browser.pages();
+		made.browser.pages = async () => [{ ...page, incognito: true }];
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		expect(await by()).toMatch(/^Incognito\. Used by/);
 	});
 
 	inPage("another page of the browser is opened by its address", async () => {

@@ -34,11 +34,11 @@ export function BrowserScreen({ id }: { id: string | null }) {
 				{page?.loading ? <IconButton icon={<X size={16} />} label="Stop" onPress={() => act("stop")} /> : <IconButton icon={<RefreshCw size={16} />} label="Load again" disabled={!page} onPress={() => act("reload")} />}
 				<Field value={typed ?? page?.url ?? ""} onChange={setTyped} onEnter={enter} label="Address" placeholder="Type an address" mono hold={address} autoFocus={!page} />
 				{page && <IconButton icon={<ExternalLink size={16} />} label="Open in your own browser" onPress={() => void run(arbor.shell.openLink(page.url))} />}
-				{pages.length > 1 && <Choice label="Page" none="Pages" value={page?.id} onChange={show} options={pages.map((each) => ({ value: each.id, label: each.title || each.url }))} />}
+				{pages.length > 1 && <Choice label="Page" none="Pages" value={page?.id} onChange={show} options={pages.map((each) => ({ value: each.id, label: `${each.incognito ? "Incognito: " : ""}${each.title || each.url}` }))} />}
 				{page && <IconButton icon={<Plus size={16} />} label="Another page" onPress={() => show("")} />}
 				{page && <IconButton icon={<X size={16} />} label="Close this page" onPress={() => void run(arbor.browser.close(page.id).then(() => show(null)))} />}
 			</div>
-			{page?.session && <div className="browser-by quiet">Used by <SessionLink id={page.session} />. What you do here, it sees.</div>}
+			{page?.session && <div className="browser-by quiet">{page.incognito && <strong>Incognito. </strong>}Used by <SessionLink id={page.session} />. What you do here, it sees.</div>}
 			{page ? (
 				<Stage key={page.id} page={page} onAddress={() => (address.current?.focus(), address.current?.select())} />
 			) : (

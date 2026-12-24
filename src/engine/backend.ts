@@ -95,6 +95,7 @@ export function makeBackend(core: Core): Backend {
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
 			if (change.model) servers.chose(change.model);
+			if (asking || change.web !== undefined || change.browser !== undefined) core.switched(id);
 			core.lookAgain();
 		},
 		async remove(id) {

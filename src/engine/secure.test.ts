@@ -20,7 +20,7 @@ async function call(fields: Partial<Omit<Tool, "check">>, needs: Need[] = [], se
 }
 
 test("Secure refuses the vault, connectors, MCP servers, the memory and what leads out, and asks nobody", async () => {
-	for (const kind of ["mcp", "connector", "memory", "browser"] as ToolKind[]) expect([kind, await call({ kind })]).toMatchObject([kind, { state: "refused", ran: 0 }]);
+	for (const kind of ["mcp", "connector", "memory"] as ToolKind[]) expect([kind, await call({ kind })]).toMatchObject([kind, { state: "refused", ran: 0 }]);
 	const vault = await call({ kind: "question", beyond: "the vault" });
 	expect(vault).toMatchObject({ state: "refused", ran: 0 });
 	expect(vault.says).toContain("set this session to Secure");
@@ -34,13 +34,14 @@ test("Secure refuses the vault, connectors, MCP servers, the memory and what lea
 
 test("web search and pages are on in Secure until the user switches each off", async () => {
 	const page = (session: NewSession = {}) => call({ kind: "web" }, [], session);
+	const browser = (session: NewSession = {}) => call({ kind: "browser" }, [], session);
 	const search = (session: NewSession = {}) => call({ kind: "mcp" }, [], session, true);
-	for (const [does, off, other, says] of [[page, "browser", "web", "pages of the web"], [search, "web", "browser", "web search"]] as const) {
+	for (const [does, off, other, says] of [[page, "browser", "web", "pages of the web"], [browser, "browser", "web", "the browser"], [search, "web", "browser", "web search"]] as const) {
 		expect(await does()).toMatchObject({ state: "done" });
 		expect(await does({ [other]: false })).toMatchObject({ state: "done" });
 		const refused = await does({ [off]: false });
 		expect(refused).toMatchObject({ state: "refused", ran: 0 });
-		expect(refused.says).toContain(`${says}, which the user switched off`);
+		expect(refused.says).toContain(says);
 		expect(await does({ [off]: false, asking: "auto" })).toMatchObject({ state: "done" });
 	}
 });
