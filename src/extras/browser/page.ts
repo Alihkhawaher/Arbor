@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
 import { fileOf, siteOf, UNKNOWN } from "../place";
 import { type Hidden, isSecret } from "../secrets";
-import { BUSY, type Connection, type Told } from "./connection";
+import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
 
@@ -17,6 +17,8 @@ const KEPT = 1_000;
 const SIDE = 3_000;
 /** So long after its last touch the user counts as using the page: the model waits. */
 const USING = 5_000;
+/** Where an element is pressed, across and down: its middle, or beside that when something lies over it, as a tip does. */
+const POINTS = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
 /** Nobody fetches the pictures any more: no new ones are made. */
 const UNWATCHED = 3_000;
 
@@ -92,6 +94,7 @@ export class Page {
 	private readonly shut = new Map<string, Promise<string>>();
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
 	private turn: Promise<unknown> = Promise.resolve();
+	private readonly leaving = new Set<() => void>();
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
@@ -107,7 +110,11 @@ export class Page {
 		return { id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1 };
 	}
 
-	private call = (method: string, params: object = {}, most?: number, session = this.main) => this.browser.call(session, method, params, most);
+	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
+		if (!/Session with given id not found/.test(error.message)) throw error;
+		this.leave(session);
+		throw new Error(GONE);
+	});
 
 	/** Everything a session needs is sent at once, before the page's first own line runs. */
 	private begin(session: string, parent: string, frame: string): void {
@@ -127,6 +134,15 @@ export class Page {
 		tell("Runtime.runIfWaitingForDebugger");
 	}
 
+	/** A session has ended, and with it all below it: of those the browser tells nothing. */
+	leave(session = this.main): void {
+		if (!this.sessions.delete(session)) return;
+		for (const [id, { parent }] of this.sessions) if (parent === session) this.leave(id);
+		this.drop((frame) => frame.session === session);
+		this.browser.drop(session);
+		for (const go of this.leaving) go();
+	}
+
 	lives(): Promise<boolean> {
 		return this.call("Runtime.evaluate", { expression: "1" }, 5_000).then(() => true, () => false);
 	}
@@ -141,10 +157,7 @@ export class Page {
 
 	private readonly events: Record<string, (told: Told, session: string) => void> = {
 		"Target.attachedToTarget": ({ sessionId, targetInfo }, session) => this.begin(sessionId, session, targetInfo.targetId),
-		"Target.detachedFromTarget": ({ sessionId }) => {
-			this.sessions.delete(sessionId);
-			this.drop((frame) => frame.session === sessionId);
-		},
+		"Target.detachedFromTarget": ({ sessionId }) => this.leave(sessionId),
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
 			if (context.name !== WORLD || !id) return;
@@ -441,27 +454,38 @@ export class Page {
 		return null;
 	}
 
-	/** Its middle, scrolled into sight, in the page's pixels. Null: it takes no place on the page. */
-	private async middle({ frame, object }: Element): Promise<Spot | null> {
+	/** How far a frame that runs apart, or the page, is scrolled, and how large it is. */
+	private async view(session: string): Promise<number[]> {
+		const root = this.frames.get(this.sessions.get(session)?.frame ?? "");
+		if (!root) throw new Error(GONE);
+		return this.inside(root, "() => [scrollX, scrollY, innerWidth, innerHeight]");
+	}
+
+	/** A point of it, scrolled into sight, in the page's pixels. Null: it takes no place on the page. */
+	private async spot({ frame, object }: Element, [across, down] = POINTS[0]): Promise<Spot | null> {
 		const ask = (method: string, params: object, session: string) => this.answers(this.call(method, params, ANSWERS, session));
 		await ask("DOM.scrollIntoViewIfNeeded", { objectId: object }, frame.session).catch(() => {});
 		// A frame that runs apart counts from its own corner.
-		const owners: { session: string; backendNodeId: number }[] = [];
+		const owners: { session: string; inner: string; backendNodeId: number }[] = [];
+		let inner = frame.session;
 		for (let { parent, frame: id } = this.sessions.get(frame.session) ?? { parent: "", frame: "" }; parent; { parent, frame: id } = this.sessions.get(parent) ?? { parent: "", frame: "" }) {
 			const { backendNodeId } = await ask("DOM.getFrameOwner", { frameId: id }, parent);
 			await ask("DOM.scrollIntoViewIfNeeded", { backendNodeId }, parent).catch(() => {});
-			owners.push({ session: parent, backendNodeId });
+			owners.push({ session: parent, inner, backendNodeId });
+			inner = parent;
 		}
 		const { quads } = await ask("DOM.getContentQuads", { objectId: object }, frame.session).catch(() => ({ quads: [] }));
 		const quad: number[] | undefined = quads.find((quad: number[]) => Math.abs(quad[2] - quad[0]) > 1 && Math.abs(quad[5] - quad[1]) > 1);
 		if (!quad) return null;
-		const [x, y] = [(quad[0] + quad[2] + quad[4] + quad[6]) / 4, (quad[1] + quad[3] + quad[5] + quad[7]) / 4];
-		const at: Spot = { x, y, way: [{ session: frame.session, x, y, frame: frame.id }] };
-		for (const { session, backendNodeId: node } of owners) {
+		const within = ([x, y, x1, y1, , , x3, y3]: number[], across: number, down: number) => ({ x: x + (x1 - x) * across + (x3 - x) * down, y: y + (y1 - y) * across + (y3 - y) * down });
+		const point = within(quad, across, down);
+		const at: Spot = { ...point, way: [{ session: frame.session, ...point, frame: frame.id }] };
+		for (const { session, inner, backendNodeId: node } of owners) {
+			// The page around it may show it larger, smaller or turned.
+			const [, , width, height] = await this.view(inner);
 			const { model } = await ask("DOM.getBoxModel", { backendNodeId: node }, session);
-			at.x += model.content[0];
-			at.y += model.content[1];
-			at.way.push({ session, x: at.x, y: at.y, node });
+			const point = within(model.content, at.x / width, at.y / height);
+			Object.assign(at, point).way.push({ session, ...point, node });
 		}
 		return at;
 	}
@@ -469,9 +493,7 @@ export class Page {
 	/** Whether the browser itself finds nothing else at the point, through all frames. */
 	private async isFree({ way }: Spot): Promise<boolean> {
 		for (const { session, x, y, frame, node } of way) {
-			const root = this.frames.get(this.sessions.get(session)?.frame ?? "");
-			if (!root) return false;
-			const [left, top] = await this.inside(root, "() => [scrollX, scrollY]");
+			const [left, top] = await this.view(session);
 			const hit = await this.call("DOM.getNodeForLocation", { x: Math.floor(x + left), y: Math.floor(y + top) }, ANSWERS, session).catch(() => null);
 			if (!hit || (node ? hit.backendNodeId !== node : hit.frameId !== frame)) return false;
 		}
@@ -506,7 +528,7 @@ export class Page {
 			this.sure();
 			for (const session of this.sessions.keys()) this.shutNew(session);
 			await Promise.all(this.shut.values());
-			if (!this.frames.has(id)) throw new Error("The frame it was in is gone, so nothing was done. Look at the page again with browser_read.");
+			if (!this.frames.has(id)) throw new Error(GONE);
 			await each((frame) => this.inside(frame, "(el, keys) => arbor.shut(el, keys)", frame.id === id ? [element, keys] : [null, false]));
 			await work();
 		} finally {
@@ -525,47 +547,72 @@ export class Page {
 		return landed === undefined || landed >= presses;
 	}
 
+	/** A press or a key. The browser never answers for one that went to a frame which is gone by then. */
+	private send(method: string, params: object, most?: number): Promise<unknown> {
+		let left = () => {};
+		const gone = new Promise<void>((done) => this.leaving.add((left = () => void setTimeout(done, 100))));
+		return Promise.race([this.call(method, params, most), gone]).finally(() => this.leaving.delete(left));
+	}
+
 	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<void> {
 		// A button that is down is let go of in any case.
 		if (type !== "mouseReleased") this.sure();
-		await this.answers(this.call("Input.dispatchMouseEvent", { type, x, y, ...more }));
+		await this.answers(this.send("Input.dispatchMouseEvent", { type, x, y, ...more }));
 	}
 
 	async click(element: Element, button: "left" | "right" = "left", times = 1): Promise<void> {
-		const at = await this.middle(element);
+		let at = await this.spot(element);
 		if (!at) return void (await this.inside(element.frame, "(el) => el.click()", [element]));
-		await this.mouse("mouseMoved", at.x, at.y);
 		await this.only(element.frame.id, element, false, async () => {
-			for (let clickCount = 1; clickCount <= times; clickCount++) {
-				const over = (await this.inside(element.frame, "(el) => arbor.over(el)", [element])) || (!(await this.isFree(at)) && "a frame, or something over the frame it is in");
+			const look = async (at: Spot, point: number[]): Promise<string> =>
+				(await this.inside(element.frame, "(el, across, down) => arbor.over(el, across, down)", [element, ...point])) || ((await this.isFree(at)) ? "" : "a frame, or something over the frame it is in");
+			let [over, where] = ["", POINTS[0]];
+			for (const point of POINTS) {
+				at = await this.spot(element, point);
+				if (!at) throw new Error(MISSED);
+				await this.mouse("mouseMoved", at.x, at.y);
+				const lies = await look(at, (where = point));
+				over = lies && (over || lies);
+				if (!lies) break;
+			}
+			for (let clickCount = 1; at && clickCount <= times; clickCount++) {
+				if (clickCount > 1) over = await look(at, where);
 				if (over) throw new Error(`Something lies over it: "${over}". Deal with that first, or press Escape.`);
 				await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
 				await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
-				if (!(await this.landed(element.frame.id, clickCount))) throw new Error("The press didn't reach it, and nothing else got it: it is disabled, it moved, or something came in its way. Look at the page again with browser_read.");
+				if (!(await this.landed(element.frame.id, clickCount))) throw new Error(MISSED);
 			}
 		});
 	}
 
 	async hover(element: Element): Promise<void> {
-		const at = await this.middle(element);
+		const at = await this.spot(element);
 		if (at) await this.mouse("mouseMoved", at.x, at.y);
 	}
 
-	/** Writes into a field in place of what it holds; without one, where the cursor is. */
-	async type(text: string, element: Element | null): Promise<void> {
+	/** Writes into a field in place of what it holds; without one, where the cursor is. False: the page went on by itself with the last letter. */
+	async type(text: string, element: Element | null): Promise<boolean> {
 		if (element) {
 			// A click first, as some fields come to life only by it.
 			await this.click(element).catch(() => {});
 			this.focused = element.frame.id;
-			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return;
-			if (!text) return this.press("Delete");
+			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return true;
 		}
+		const id = this.focused;
+		const frame = this.frames.get(id);
 		// Letter by letter, as pages listen to keys; a long text at once.
-		if (text.length <= 200 && !/[\r\n]/.test(text)) return this.keys([...text].flatMap((letter) => [keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]));
-		await this.only(this.focused, null, true, async () => {
-			this.sure();
-			await this.answers(this.call("Input.insertText", { text }));
-		});
+		if (!text && element) await this.press("Delete");
+		else if (text.length <= 200 && !/[\r\n]/.test(text)) await this.keys([...text].flatMap((letter) => [keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]));
+		else {
+			await this.only(id, null, true, async () => {
+				this.sure();
+				// Into a plain field it goes without the keyboard, where no other frame can hear it.
+				if (frame && (await this.inside(frame, "(text) => arbor.put(text)", [text]))) return;
+				await this.answers(this.send("Input.insertText", { text }));
+				if (!(await this.landed(id, 1))) throw new Error(LEFT);
+			});
+		}
+		return this.frames.get(id) === frame;
 	}
 
 	/** With an element: after a click on it, which may have led the focus to another one of its frame. */
@@ -580,7 +627,7 @@ export class Page {
 			let presses = 0;
 			for (const event of events) {
 				if (event.type !== "keyUp") this.sure();
-				await this.answers(this.call("Input.dispatchKeyEvent", event));
+				await this.answers(this.send("Input.dispatchKeyEvent", event));
 				if (event.type !== "keyUp" && !(await this.landed(frame, ++presses))) throw new Error(LEFT);
 			}
 		});
@@ -590,7 +637,7 @@ export class Page {
 	checked = (element: Element): Promise<boolean> => this.inside(element.frame, "(el) => arbor.checked(el)", [element]);
 
 	async scroll(where: string, element: Element | null): Promise<void> {
-		if (element) return void (await this.middle(element));
+		if (element) return void (await this.spot(element));
 		const to: Record<string, string> = { top: "0, 0", bottom: "0, document.documentElement.scrollHeight" };
 		if (to[where]) return void (await this.inside((await this.all())[0], `() => scrollTo(${to[where]})`));
 		await this.mouse("mouseWheel", this.width / 2, this.height / 2, { deltaX: 0, deltaY: (where === "up" ? -0.8 : 0.8) * this.height });
@@ -709,7 +756,7 @@ export class Page {
 		for (let next = this.hand.shift(); next; next = this.hand.shift()) {
 			const [method, params] = this.event(next);
 			// A page that hangs may not hold up the user for long.
-			await this.inTurn(() => this.call(method, params, 2_000)).catch(() => {});
+			await this.inTurn(() => this.send(method, params, 2_000)).catch(() => {});
 		}
 		this.handing = false;
 	}
@@ -762,6 +809,7 @@ export class Page {
 	}
 }
 
+const MISSED = "The press didn't reach it, and nothing else got it: it is disabled, it moved, or something came in its way. Look at the page again with browser_read.";
 const LEFT = "The focus went elsewhere, so nothing more was typed, and what has it now got nothing. Look at the page again with browser_read.";
 const WHY: Record<string, string> = {
 	"net::ERR_NAME_NOT_RESOLVED": "there is no such address", "net::ERR_CONNECTION_REFUSED": "nothing answers there; is its server running?",

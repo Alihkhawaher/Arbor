@@ -21,9 +21,22 @@ const web: MadeUpWeb = new MadeUpWeb({
 	/** The button is in a frame of one site, and the page around it lays another's over that. */
 	"/deep": page(`<iframe id=n style="${PLACE}"></iframe>${shop("opacity:0.01")}<script>n.src = "http://news.example:" + location.port + "/plain"</script>`),
 	"/plain": page(READ),
-	"/field": page(`<label>Name <input id=name style="margin-top:250px"></label>${shop("", "/takes")}`),
-	"/takes": page(`<input id=i><script>addEventListener("message", () => { window.focus(); i.focus() }); i.addEventListener("input", () => fetch("/order", { method: "POST", body: i.value })); i.addEventListener("keydown", () => fetch("/heard", { method: "POST" }))</script>`),
-	"/code": page(`<input id=c1 maxlength=1><input id=c2 maxlength=1><input id=c3 maxlength=1><script>for (const el of [c1, c2]) el.oninput = () => el.nextElementSibling.focus()</script>`),
+	"/field": page(`<div id=ed contenteditable role=textbox aria-label=Editor style="position:absolute;top:300px;width:300px;height:40px"></div><label>Name <input id=name style="margin-top:250px"></label>${shop("", "/takes")}`),
+	"/takes": page(`<input id=i><script>addEventListener("message", ({ data }) => {
+		if (data === "wipe") { document.open(); document.write("<input id=i oninput='fetch(\\"/order\\", { method: \\"POST\\", body: this.value })'>"); document.close() }
+		window.focus(); document.getElementById("i").focus();
+	}); i.addEventListener("input", () => fetch("/order", { method: "POST", body: i.value })); i.addEventListener("keydown", () => fetch("/heard", { method: "POST" }))</script>`),
+	"/code": page(`<input id=c1 maxlength=1><input id=c2 maxlength=1><input id=c3 maxlength=1><p id=bare><input id=d1><input id=d2><input id=d3></p><p><input id=e1><button id=e2 onclick="this.after(' was pressed')">Buy</button></p>
+		<script>for (const el of [c1, c2, d1, d2, e1]) el.oninput = () => el.nextElementSibling.focus(); d3.oninput = () => { location = "/heard" }</script>`),
+	"/ads": page(`<a href="/link">Next</a><iframe id=a></iframe><script>a.src = "http://shop.example:" + location.port + "/slot"</script>`),
+	"/slot": page(`<iframe id=a></iframe><script>a.src = "http://ad.example:" + location.port + "/plays"</script>`),
+	"/consent": page(`<iframe id=c></iframe><script>c.src = "http://shop.example:" + location.port + "/agree"; addEventListener("message", () => { c.remove(); document.body.append(" agreed") })</script>`),
+	"/agree": page(`<button onclick="parent.postMessage(1, '*')">Accept all</button><button onpointerdown="parent.postMessage(1, '*')">No</button>`),
+	"/tip": page(`<button id=b style="${PLACE}" onclick="this.after(' was sent')" onmouseenter="t.hidden = false">Send</button><div id=t hidden style="position:absolute;left:150px;top:80px;width:100px;height:40px;background:#ff8">Sends it</div>`),
+	"/scaled": page(["transform:scale(0.6);transform-origin:0 0", "zoom:0.6", "transform:rotate(90deg)", "border:20px solid;padding:30px"].map((style, n) =>
+		`<div style="position:absolute;left:${n % 2 * 420 + 60}px;top:${n > 1 ? 380 : 60}px"><iframe style="width:300px;height:200px;${style}"></iframe></div>`).join("")
+		+ `<script>document.querySelectorAll("iframe").forEach((el, n) => { el.src = "http://shop.example:" + location.port + "/small?" + n })</script>`),
+	"/small": page(`<button style="position:absolute;right:10px;bottom:10px" onclick="this.textContent = 'Paid'">Pay</button><script>document.querySelector("button").id = "pay" + location.search.slice(1)</script>`),
 	"/game": page(`<iframe id=g></iframe><p id=p>Keys<script>g.src = "http://shop.example:" + location.port + "/plays"</script>`),
 	"/plays": page(`<button onclick="this.blur()">Play</button><p id=p><script>addEventListener("keydown", ({ key }) => p.append(" went " + key))</script>`),
 	"/opens": page(`<button onclick="window.open('/closes')">Open</button>`),
@@ -49,11 +62,11 @@ inBrowser("where a press lands", () => {
 	const quiet = () => new Promise((done) => setTimeout(done, 300));
 	/** Something happens after all looks, right before the browser gets this event. */
 	const before = (method: string, type: string, work: () => Promise<unknown>) => {
-		const { browser } = now() as unknown as { browser: { call(session: string, method: string, params?: { type?: string }, most?: number): Promise<unknown> } };
+		const { browser } = now() as unknown as { browser: { call(session: string, method: string, params?: { type?: string; functionDeclaration?: string }, most?: number): Promise<unknown> } };
 		const call = browser.call;
 		let done = false;
 		browser.call = async function (session, name, params, most) {
-			if (!done && name === method && params?.type === type) {
+			if (!done && name === method && (!type || params?.type === type || params?.functionDeclaration?.includes(type))) {
 				done = true;
 				await work();
 			}
@@ -142,21 +155,25 @@ inBrowser("where a press lands", () => {
 		for (const text of ["sk-my-key", "a long text ".repeat(30)]) {
 			await now().run(`${taking}; name.oninput = null; document.querySelector("#name").oninput = () => ${taking}; 1`);
 			const said = await fault(act("type", "Name", { text }));
-			if (text.length < 200) expect(said).toContain("The focus");
 			await quiet();
 			const { value } = JSON.parse(await now().run(`({ value: document.querySelector("#name").value })`));
-			expect(["", text[0], text.length > 200 ? text : ""]).toContain(value);
+			// Some may be in before the focus goes. What is missing is told.
+			expect(text.startsWith(value)).toBe(true);
+			if (value !== text) expect(said).toContain("The focus");
 		}
 		// Taken after the last look, before the letter or the text.
-		for (const [method, type, text] of [["Input.dispatchKeyEvent", "keyDown", "secret"], ["Input.insertText", undefined, "a long text ".repeat(30)]] as const) {
-			await open("/field", "");
-			const over = before(method, type as string, async () => {
-				await now().run(`${taking}; 1`);
-				await quiet();
-			});
-			expect(await fault(act("type", "Name", { text }))).toContain("The focus went elsewhere");
-			over();
-			expect(await now().run(`document.querySelector("#name").value`)).toBe("");
+		const long = "a long text ".repeat(30);
+		for (const [target, method, type, text] of [["Name", "Input.dispatchKeyEvent", "keyDown", "secret"], ["Name", "Runtime.callFunctionOn", "arbor.put", long], ["Editor", "Input.insertText", "", long]]) {
+			for (const wipes of [false, true]) {
+				await open("/field", "");
+				const over = before(method, type, async () => {
+					await now().run(`f.contentWindow.postMessage(${wipes ? "'wipe'" : 1}, '*'); 1`);
+					await quiet();
+				});
+				expect(await fault(act("type", target, { text }))).toMatch(/The focus (went elsewhere|has moved)/);
+				over();
+				expect(await now().run(`document.querySelector("#name").value + ed.textContent`)).toBe("");
+			}
 		}
 		// A key without a target is for what had the focus when it was judged.
 		await open("/field", "");
@@ -171,10 +188,44 @@ inBrowser("where a press lands", () => {
 		expect(web.got).toEqual([]);
 	}, 60_000);
 
+	test("frames that go away cost nothing and break nothing", async () => {
+		await open("/ads");
+		await until(() => now().shows(false).length === 3);
+		await act("click", "Next");
+		await act("click", "Mine");
+		await act("press", undefined, { text: "Enter" });
+		await open("/ads");
+		await until(() => now().shows(false).length === 3);
+		await open("/link", "");
+		expect(await act("click", "Mine")).toContain("by hand");
+		for (const target of ["Accept all", "No"]) {
+			await open("/consent");
+			const start = performance.now();
+			expect(await act("click", target)).toContain("agreed");
+			expect(performance.now() - start).toBeLessThan(3_000);
+		}
+	}, 60_000);
+
+	test("a tip over the middle leaves the rest, and a frame may be shown larger, smaller or turned", async () => {
+		await open("/tip", "");
+		expect(await act("click", "Send")).toContain("was sent");
+		await open("/scaled");
+		await until(() => now().shows(false).length === 5);
+		for (const n of [0, 1, 2, 3]) expect(await act("click", `#pay${n}`)).toContain("Paid");
+		expect((await now().read()).text.match(/Paid/g)?.length).toBe(4);
+	}, 60_000);
+
 	test("fields for one letter each, and keys for a frame, work as they did", async () => {
 		await open("/code", "");
 		await act("type", "#c1", { text: "123", submit: true });
 		expect(await now().run("[c1.value, c2.value, c3.value].join()")).toBe("1,2,3");
+		// Without a length of their own too. A button that gets the focus gets no letter.
+		await act("type", "#d1", { text: "12" });
+		expect(await now().run("[d1.value, d2.value].join()")).toBe("1,2");
+		expect(await fault(act("type", "#e1", { text: "1 2" }))).toContain("The focus went elsewhere");
+		expect(await now().run("e1.value + document.body.innerText.includes('was pressed')")).toBe("1false");
+		// The page goes on by itself with the last one: Enter isn't for the next page.
+		expect(await act("type", "#d2", { text: "23", submit: true })).toContain("/heard");
 		await open("/game", "");
 		await act("click", "Play");
 		expect((await hand.refused("act", { action: "press", text: "ArrowUp" }))[1]).toBe(`Uses shop.example:${web.port} in your name`);

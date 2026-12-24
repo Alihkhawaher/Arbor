@@ -469,8 +469,7 @@ export class BrowserTools {
 			right_click: () => page.click(element as Element, "right"),
 			hover: () => element && page.hover(element),
 			type: async () => {
-				await page.type(written, element);
-				if (args.submit === true) await page.press("Enter");
+				if ((await page.type(written, element)) && args.submit === true) await page.press("Enter");
 			},
 			press: () => page.press(written, element),
 			select: () => page.choose(element as Element, written),
