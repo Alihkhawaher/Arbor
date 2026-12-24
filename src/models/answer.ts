@@ -68,6 +68,15 @@ export class Out {
 		this.piece("thinking", text.length, { type: "thinking", text });
 	}
 
+	/** What was given as thinking was the answer: it goes out again as text, and isn't counted twice. */
+	saidAll() {
+		const text = this.thinking.splice(0).join("");
+		if (!text) return;
+		this.text.push(text);
+		this.length += text.length;
+		this.give({ type: "text", text });
+	}
+
 	/** It thinks, though it doesn't show what. */
 	thinks() {
 		this.thought = true;
