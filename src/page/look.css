@@ -692,6 +692,12 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .facts :is(th, td) { padding: 2px 16px 2px 0; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
 .facts th { font-weight: inherit; color: var(--quiet); white-space: nowrap; }
 .opened .strange { padding-inline: 26px 6px; }
+.secret-fields { width: 100%; border-collapse: collapse; }
+.secret-fields :is(th, td) { height: 34px; padding: 3px 16px 3px 0; text-align: start; }
+.secret-fields th { width: 1%; font-weight: inherit; white-space: nowrap; color: var(--quiet); }
+.secret-fields td:last-child { width: 1%; padding: 0; text-align: end; white-space: nowrap; }
+.secret-fields code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.secret-fields ~ p { margin-top: 8px; }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .when > .choice { width: auto; }
 .when > .field { flex: 0 1 auto; }

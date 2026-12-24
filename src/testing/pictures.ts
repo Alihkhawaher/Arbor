@@ -138,6 +138,8 @@ const SCREENS: Record<string, Screen> = {
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },
+	entry: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('[aria-label=Secrets] .row')].find((each) => each.textContent.includes('4242')).querySelector('button').click()"); await browser.until("document.querySelector('dialog code')"); } },
+	newlogin: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('.button')].find((each) => each.textContent === 'New').click()"); await browser.until("document.querySelector('dialog input')"); } },
 	history: { at: { page: "history" } },
 	folder: { at: { page: "files", folder: null } },
 	schedules: { at: { page: "schedules" } },
