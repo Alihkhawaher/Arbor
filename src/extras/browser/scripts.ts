@@ -24,7 +24,19 @@ export const SCRIPT = String.raw`(() => {
 	let marks = new Map();
 	const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
 	const cut = (text, most) => (text.length > most ? text.slice(0, most) + "…" : text);
-	const secret = (el) => el.type === "password" || /cc-|password|one-time-code/.test(el.autocomplete || "")
+	/** What a field of a payment form is for: by the web's own name for it, else by its words. */
+	const CARD = {
+		code: /cvc|cvv|\bcsc\b|cvd|security.?code|رمز الأمان/i, number: /(card|\bcc).?(num|no\b)|kartennummer|رقم البطاقة/i,
+		holder: /card.?holder|name.?on.?(the.)?card|\bcc.?name|الاسم على البطاقة|اسم حامل البطاقة/i,
+		month: /exp\w*.{0,8}(month|\bmm\b(?!.*yy))/i, year: /exp\w*.{0,8}(year|\byy)/i, until: /expir|\bcc.?exp|\bexp\b|valid.?(until|thru)|mm ?\/ ?yy|تاريخ الانتهاء/i,
+	};
+	const NAMED = { number: "number", name: "holder", exp: "until", "exp-month": "month", "exp-year": "year", csc: "code" };
+	function cardField(el) {
+		if (el.tagName !== "SELECT" && !(el.tagName === "INPUT" && isField(el))) return "";
+		const named = /\bcc-(number|name|exp-month|exp-year|exp|csc)\b/.exec(el.autocomplete || ""), called = [el.name, el.id, ...names(el)].join(" ");
+		return named ? NAMED[named[1]] : /gift|loyalty|هدية/i.test(called) ? "" : Object.keys(CARD).find((what) => CARD[what].test(called)) || "";
+	}
+	const secret = (el) => /^(number|code)$/.test(cardField(el)) || el.type === "password" || /cc-|password|one-time-code/.test(el.autocomplete || "")
 		|| /passw|passcode|secret|token|cvc|cvv|card.?num/i.test((el.name || "") + " " + (el.id || ""));
 	/** Fields that the vault filled in: what they hold is shown nowhere. */
 	const filled = new WeakSet();
@@ -169,6 +181,8 @@ export const SCRIPT = String.raw`(() => {
 			does = BUYS.test(name) ? "buys" : submits || SENDS.test(name) ? "sends" : "";
 		}
 		if (does && form && !link && BUYS.test([...form.querySelectorAll("button,input[type=submit]")].map((button) => names(button)[0]).join("\n"))) does = "buys";
+		// Whatever sends a form that a card of the vault stands in pays, however its button is called.
+		if (does && filled.has(paying?.number) && paying.number.isConnected && (paying.number.form ?? null) === (form ?? null)) does = "buys";
 		return { name: cut(name, 80), does, secret: secret(el) };
 	}
 
@@ -290,9 +304,9 @@ export const SCRIPT = String.raw`(() => {
 	function signs(el) {
 		const own = (el) => el.form ?? null, all = [...every(document)].filter((el) => el.matches("input,button") && el.checkVisibility({ visibilityProperty: true }));
 		if (el && !el.matches("input,button")) el = el.control ?? el.querySelector("input");
-		const secrets = all.filter((el) => el.type === "password"), alone = secrets.filter((el) => secrets.filter((other) => own(other) === own(el)).length === 1);
+		const secrets = all.filter((el) => el.type === "password" && !cardField(el)), alone = secrets.filter((el) => secrets.filter((other) => own(other) === own(el)).length === 1);
 		const called = (el) => (el.autocomplete || "") + " " + el.type + " " + (el.name || "") + " " + (el.id || "");
-		const isUser = (el) => el.tagName === "INPUT" && /^(text|email|tel)$/.test(el.type) && !isOff(el) && !SEARCH.test(called(el));
+		const isUser = (el) => el.tagName === "INPUT" && /^(text|email|tel)$/.test(el.type) && !isOff(el) && !SEARCH.test(called(el)) && !cardField(el);
 		const isNamed = (el) => isUser(el) && /user|e-?mail|log-?in|account|identifier/i.test(called(el));
 		const from = el ?? alone.find((el) => /current/.test(el.autocomplete)) ?? alone[0] ?? secrets[0] ?? all.find(isNamed);
 		const mates = from ? all.filter((other) => own(other) === own(from)) : [], passwords = mates.filter((el) => secrets.includes(el));
@@ -335,6 +349,51 @@ export const SCRIPT = String.raw`(() => {
 		}
 		asked = focus();
 	}
+	/** The payment form that is seen on the page, or the one that this is in: which fields it has, and where it is sent. */
+	let paying = null;
+	function pays(el) {
+		if (el && !el.matches("input,select,button")) el = el.control ?? el.querySelector("input,select") ?? el;
+		const own = (el) => el.form ?? el.closest("form"), found = {};
+		const all = [...every(document)].filter((el) => cardField(el) && !isOff(el) && el.checkVisibility({ visibilityProperty: true }));
+		const number = all.find((one) => cardField(one) === "number" && (!el || own(one) === own(el)));
+		for (const one of all) if (number && own(one) === own(number)) found[cardField(one)] ??= one;
+		if (!number || !(found.until || found.month || found.year || found.code)) return null;
+		paying = found;
+		const form = own(number), action = form && Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get.call(form);
+		const { protocol, origin, href } = new URL(action || location.href, document.baseURI);
+		return { fields: Object.keys(found), to: protocol === "javascript:" ? null : origin === "null" ? href : origin };
+	}
+	/** Fills the card in, and sends nothing. */
+	function pay({ number, holder, until, code }) {
+		const digits = (number || "").replace(/\D/g, ""), [, month = "", year = ""] = /^\D*(\d{1,2})\D+(?:20)?(\d\d)\D*$/.exec(until || "") ?? [];
+		const mm = month.padStart(2, "0"), all = { ...paying }, values = { number: digits, holder, code };
+		if (year) {
+			const { until } = all, long = /y{4}|j{4}/i.test(until ? until.placeholder : "");
+			Object.assign(values, { month: mm, year: "20" + year, until: until?.type === "month" ? "20" + year + "-" + mm : until?.maxLength === 4 ? mm + year : mm + "/" + (long ? "20" : "") + year });
+			if (all.year && all.year.tagName !== "SELECT" && all.year.maxLength === 2) values.year = year;
+		}
+		const wanted = Object.keys(all).filter((what) => values[what]);
+		// All is looked at first: half a card helps nobody.
+		const picks = Object.fromEntries(wanted.filter((what) => all[what].tagName === "SELECT").map((what) =>
+			[what, [...all[what].options].find(({ value, text }) => [value, squeeze(text)].some((one) => /^\d+$/.test(one) && Number(one) % 100 === Number(values[what]) % 100))]));
+		for (const what of wanted) {
+			const el = all[what];
+			if (!el.isConnected || isOff(el)) throw new Error("The payment form has changed since this was planned, so nothing was filled in. Look at the page again with browser_read.");
+			if (what in picks ? !picks[what] : el.maxLength > 0 && el.maxLength < values[what].length) throw new Error("The field for the card's " + what + " doesn't take what the vault has, so nothing was filled in. The user can fill in this form by hand on the page Browser.");
+		}
+		for (const what of wanted) {
+			const el = all[what];
+			filled.add(el);
+			el.focus();
+			el.value = what in picks ? picks[what].value : values[what];
+			tellOf(el);
+		}
+		return wanted;
+	}
+	// What the vault filled in can't be copied to where it would be seen.
+	for (const type of ["copy", "cut", "dragstart"]) addEventListener(type, (event) => {
+		if (filled.has(event.composedPath()[0]) || filled.has(focus())) event.preventDefault(), event.stopImmediatePropagation();
+	}, true);
 	/** A password that still stands on the page after it was sent goes away again. One that the page has hidden belongs to a next step. */
 	function unsign() {
 		const el = signing?.password;
@@ -344,10 +403,10 @@ export const SCRIPT = String.raw`(() => {
 	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
 	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
 
-	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put, signs, pressed: () => signing.button, sign, unsign };
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put, signs, pays, pay, pressed: () => signing.button, sign, unsign };
 	addEventListener("input", (event) => {
 		const el = event.composedPath()[0];
-		if (el?.type === "password" && el.value) globalThis.${BINDING}?.("secret " + el.value);
+		if (el?.type === "password" && el.value && !cardField(el)) globalThis.${BINDING}?.("secret " + el.value);
 	}, true);
 	if (top !== self) return;
 	let title;

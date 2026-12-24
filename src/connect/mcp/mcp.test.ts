@@ -582,6 +582,37 @@ test("an entry reads another's secret only after the user saved it", async () =>
 	await at.servers.restart("one").catch(() => {});
 	await ready(at);
 	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+
+	// When it asks each time, the server starts for a call that the user allows, or by their own press, and never by itself.
+	await at.vault.screen().change("mine", { ask: true });
+	const starts = () => readFileSync(join(folder, "starts"), "utf8").length;
+	const before = starts();
+	await at.servers.stop();
+	const { servers, host } = world({}, folder);
+	const look = async (reply: string) => {
+		const context = madeUpContext({}, host);
+		context.replies = [reply];
+		const text = await servers.tools(madeUpSession()).find(({ name }) => name === "one__look")!.run({ at: "secret" }, context)
+			.then((result) => result.text, (error: Error) => error.message);
+		return [text, context.asked.length];
+	};
+	const state = async () => (await servers.list())[0].state;
+	const { now } = Date;
+	Date.now = () => now() + 400 * 86_400_000; // Its list is old, so it would be started for a new one.
+	servers.tools(madeUpSession());
+	const [no, asked] = await look("no").finally(() => (Date.now = now));
+	expect(no).toContain("didn't allow the use");
+	expect(asked).toBe(1);
+	expect([await state(), starts()]).toEqual(["rests", before]);
+	expect(await look("yes")).toEqual(["It is [secret]", 1]);
+	expect(await look("no")).toEqual(["It is [secret]", 0]); // It runs, and has the key.
+	expect([await state(), starts()]).toEqual(["ready", before + 1]);
+	await servers.restart("one");
+	expect([await state(), starts()]).toEqual(["ready", before + 2]);
+	await servers.save("two", { ...row, env: { ...row.env, MORE: "1" } }, "one");
+	await until(async () => (await servers.list())[0].tools.length && await state() === "ready"); // To save it was the yes.
+	expect(starts()).toBe(before + 3);
+	expect(await at.vault.asks("mine")).toBe(true);
 });
 
 test("a key goes to a far server only by https, wherever it stands", async () => {

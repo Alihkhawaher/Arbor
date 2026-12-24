@@ -44,6 +44,8 @@ interface Spot { x: number; y: number; way: { session: string; x: number; y: num
 export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; frame: string }
 /** The sign-in form of a page. `at`: the origin it stands on, `to`: where it is sent, both as the browser says it. `button`: what stands on that. */
 export interface Signing { at: string; to: string; user: boolean; password: boolean; button: string; does: About["does"]; frame: Frame }
+/** A payment form, as `Signing` has it for a sign-in. The vault fills it in and sends nothing. */
+export interface Paying extends Pick<Signing, "at" | "to" | "button" | "does" | "frame"> { fields: string[] }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
 /** What a page needs of the browser around it. */
@@ -112,7 +114,7 @@ export class Page {
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
 	private turn: Promise<unknown> = Promise.resolve();
 	/** The numbers of the pages here that a script of the model's may have changed, and of those that the vault filled something in on; its user names. */
-	private readonly marks = { script: new Set<string>(), vault: new Set<string>() };
+	private readonly marks = { script: new Set<string>(), vault: new Set<string>(), card: new Set<string>() };
 	private readonly users = new Hidden();
 	/** The password that the user's own hand wrote last; the name that was sent before it, on a page of its own; and what the user is asked to keep. */
 	private typed = "";
@@ -360,7 +362,8 @@ export class Page {
 
 	private say(kind: string, text: string, at?: { url?: string; lineNumber?: number }): void {
 		const where = at?.url ? `${at.url}:${(at.lineNumber ?? 0) + 1}` : "";
-		this.said.push({ kind, text: this.around.hidden.clean(text.slice(0, 20_000)).slice(0, 4_000), where, from: this.whose() });
+		const words = this.around.hidden.clean(text.slice(0, 20_000)).slice(0, 4_000);
+		this.said.push({ kind, text: this.isMarked("card") ? words.replace(/\d{3,}/g, "(hidden)") : words, where, from: this.whose() });
 		if (this.said.length > KEPT) this.told.said = Math.max(0, this.told.said - this.said.splice(0, KEPT / 10).length);
 	}
 
@@ -374,7 +377,7 @@ export class Page {
 	}
 
 	private add(request: Omit<Request, "id" | "at">, timestamp: number): void {
-		const made: Request = { ...request, body: this.users.strip(request.body), id: ++this.counted, at: Date.now(), ...(request.type === "WebSocket" && { took: 0 }) };
+		const made: Request = { ...request, body: request.body && this.isMarked("card") ? "(hidden: a card of the vault stands on the page)" : this.users.strip(request.body), id: ++this.counted, at: Date.now(), ...(request.type === "WebSocket" && { took: 0 }) };
 		this.started.set(made, timestamp);
 		this.requests.push(made);
 		if (this.requests.length > KEPT) this.requests.splice(0, KEPT / 10);
@@ -538,16 +541,27 @@ export class Page {
 		return null;
 	}
 
-	mark = (by: "script" | "vault") => void this.marks[by].add(this.loader);
-	isMarked = (by: "script" | "vault") => this.marks[by].has(this.loader);
+	mark = (by: "script" | "vault" | "card") => void this.marks[by].add(this.loader);
+	isMarked = (by: "script" | "vault" | "card") => this.marks[by].has(this.loader);
 	/** The sign-in form that is seen here, or the one with this in it. In a frame only when that is of the page's own site, as another site around it could put anything over it. */
 	async signing(target = ""): Promise<Signing | null> {
+		const form = await this.form("signs", target);
+		if (form?.several) throw new Error("This form has several fields for a password, so it is no sign-in: the vault fills in none of them.");
+		return form;
+	}
+
+	/** The same for a payment form. */
+	paying = async (target = ""): Promise<Paying | null> => {
+		const form = await this.form("pays", target);
+		return form && { ...form, button: "", does: "" };
+	};
+
+	private async form(which: "signs" | "pays", target: string): Promise<Told | null> {
 		const element = target ? await this.find(target) : null;
 		const frames = await this.all(), [{ origin }] = frames;
 		if (element && element.frame.origin !== origin) throw new Error(`"${target}" is in a frame of ${element.frame.origin}, not of the page's own site: the vault fills in nothing there.`);
 		for (const frame of element ? [element.frame] : frames.filter((frame) => frame.origin === origin)) {
-			const found = await this.inside(frame, "(el) => arbor.signs(el)", [element]);
-			if (found?.several) throw new Error("This form has several fields for a password, so it is no sign-in: the vault fills in none of them.");
+			const found = await this.inside(frame, `(el) => arbor.${which}(el)`, [element]);
 			if (found) return { ...found, to: found.to ?? origin, at: origin, frame };
 		}
 		return null;
@@ -592,6 +606,17 @@ export class Page {
 		} finally {
 			if (this.frames.get(frame.id) === frame) await this.inside(frame, "() => arbor.unsign()").catch(() => {});
 		}
+	}
+
+	/** Fills in that payment form. From then on nothing that this page sends or shows in a picture is for the model. Gives the fields it filled in. */
+	async pay({ frame }: Paying, values: Record<string, string>): Promise<string[]> {
+		const digits = (values.number ?? "").replace(/\D/g, "");
+		const groups = (digits.length === 15 ? /^(\d{4})(\d{6})(\d{5})$/.exec(digits)?.slice(1) : digits.match(/\d{1,4}/g)) ?? [];
+		for (const form of [values.number ?? "", digits, groups.join(" "), groups.join("-")]) this.around.hidden.learn(form);
+		this.mark("vault");
+		this.mark("card");
+		this.byHand = false;
+		return this.inside(frame, "(json) => arbor.pay(JSON.parse(json))", [JSON.stringify(values)]);
 	}
 
 	/** How far a frame that runs apart, or the page, is scrolled, and how large it is. */

@@ -4,7 +4,7 @@ import { SECRET_FIELDS, type SecretKind, type VaultEntry } from "../../api";
 import { Copy, CreditCard, Eye, EyeOff, FileText, Globe, type Icon, Key, Pencil, Plus, Search, Trash2 } from "../../view/icons";
 import { Button, IconButton } from "../parts/button";
 import { Dialog } from "../parts/dialog";
-import { Field, Segments } from "../parts/field";
+import { Field, Segments, Switch } from "../parts/field";
 import { Row, List } from "../parts/row";
 import { FormDialog, Sheet, Sure } from "../parts/sheet";
 import { arbor, notice, run, say, useAsked } from "../program";
@@ -51,8 +51,8 @@ const KINDS: Record<SecretKind, { one: string; many: string; icon: Icon; fields:
 const isHidden = (kind: SecretKind, field: string) => (SECRET_FIELDS[kind].hidden as readonly string[]).includes(field);
 
 /** What of it stands open, in a line. */
-const openOf = ({ open: { site, user, holder, until, last4 }, about }: VaultEntry): string =>
-	[site?.replace(/^https:\/\//, ""), user, last4 && `•••• ${last4}`, holder, until && `until ${until}`, about].filter(Boolean).join(", ");
+const openOf = ({ open: { site, user, holder, until, last4 }, about, ask }: VaultEntry): string =>
+	[site?.replace(/^https:\/\//, ""), user, last4 && `•••• ${last4}`, holder, until && `until ${until}`, about, ask && "asks each time"].filter(Boolean).join(", ");
 
 export function VaultScreen() {
 	const [list] = useAsked(() => arbor.vault.list(), [], "vault");
@@ -161,6 +161,7 @@ function Seen({ entry, reveal, onChange, onClose }: { entry: VaultEntry; reveal:
 				})}
 			</tbody></table>
 			{entry.about && <p className="quiet">{entry.about}</p>}
+			{entry.ask && <p className="quiet">Arbor asks you before each use. {entry.says}</p>}
 			{told && <p className="quiet" role="status">{told}</p>}
 		</Dialog>
 	);
@@ -181,9 +182,12 @@ export function SecretForm({ entry, name: known = entry?.name, kind: first = "lo
 	const [name, setName] = useState("");
 	const [fields, setFields] = useState<Fields>(was);
 	const [tried, setTried] = useState(false);
+	const [asks, setAsks] = useState<boolean | null>(entry ? entry.ask : null);
 	const form = useId();
 	const of = (id: string) => fields[id] ?? "";
 	const looks = KINDS[kind].fields;
+	/** A card asks unless the user switches that off. Null: it has no such switch. */
+	const ask = entry && entry.ask === null || kind === "note" ? null : asks ?? kind === "card";
 	/** A hidden field that is left empty stays as it is. */
 	const stays = (id: string) => Boolean(entry) && isHidden(kind, id) && !of(id);
 	const isWhole = (label.trim() || known) && looks.every(({ id, must }) => !must || of(id).trim() || stays(id));
@@ -191,13 +195,13 @@ export function SecretForm({ entry, name: known = entry?.name, kind: first = "lo
 		if (!isWhole) return;
 		if (looks.some(({ id }) => wrongIn(id, of(id).trim()))) return setTried(true);
 		const typed = Object.fromEntries(looks.map(({ id }) => [id, asKept(id, of(id))]).filter(([id, value]) => (entry ? value !== (was[id] ?? "") && !stays(id) : value)));
-		void run((entry ? arbor.vault.change(entry.name, { label: label.trim(), fields: typed }) : arbor.vault.add({ ...((known ?? name.trim()) && { name: known ?? name.trim() }), label: label.trim(), kind, fields: typed })).then(onClose));
+		void run((entry ? arbor.vault.change(entry.name, { label: label.trim(), fields: typed, ...(ask !== null && ask !== entry.ask && { ask }) }) : arbor.vault.add({ ...((known ?? name.trim()) && { name: known ?? name.trim() }), label: label.trim(), kind, fields: typed, ...(asks !== null && { ask: asks }) })).then(onClose));
 	};
 	const called = <div><label htmlFor={`${form}-label`}>{known && !entry ? "What it is for" : "Name"}</label><Field id={`${form}-label`} value={label} onChange={setLabel} onEnter={save} /></div>;
 	return (
 		<FormDialog
 			title={entry ? `Change “${entry.label}”` : known ? `Fill in ${known}` : "New in the vault"} onClose={onClose}
-			changed={label !== (entry?.label ?? "") || name !== "" || looks.some(({ id }) => of(id) !== (was[id] ?? ""))}
+			changed={label !== (entry?.label ?? "") || (asks !== null && asks !== entry?.ask) || name !== "" || looks.some(({ id }) => of(id) !== (was[id] ?? ""))}
 			go={<Button kind="go" disabled={!isWhole} onPress={save}>Save</Button>}
 		>
 			<div className="form">
@@ -214,6 +218,13 @@ export function SecretForm({ entry, name: known = entry?.name, kind: first = "lo
 					</div>
 				))}
 				{known && !entry && called}
+				{ask !== null && (
+					<div>
+						<label htmlFor={`${form}-ask`}>Ask me each time</label>
+						<Switch id={`${form}-ask`} on={ask} onChange={setAsks} />
+						<p className="quiet">Before each use Arbor asks you, in Bypass too. {entry?.says}</p>
+					</div>
+				)}
 				{!known && kind === "key" && (
 					<div>
 						<label htmlFor={`${form}-name`}>Name for connectors and files</label>

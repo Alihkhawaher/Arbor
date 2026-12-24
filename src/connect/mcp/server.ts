@@ -1,9 +1,10 @@
 /** One MCP server: started when it is needed, started again when it is gone, with what it said on the way. */
 
-import type { McpServer } from "../../api";
+import type { McpServer, ToolContext } from "../../api";
 import { clip, type Fields, hideInSchema, hider, pieceHider, say } from "../util";
 import { Client, type McpTool, ServerError, type Wire } from "./client";
 import { type Entry, entryOf, faultOf, filled } from "./entry";
+import { NotNow } from "../vault/store";
 import { SignIn } from "./signin";
 import { openProgram } from "./stdio";
 import { Forgotten, openOldSite, openSite, OtherForm, SignInNeeded, type Site } from "./web";
@@ -11,8 +12,11 @@ import { Forgotten, openOldSite, openSite, OtherForm, SignInNeeded, type Site } 
 const LOG = 100_000;
 const REST = 5000; // After a failed start the next one waits: a model may call ten tools at once.
 
+/** Who starts it, for a key that asks each time: a call, which can ask; the user's own press, which is a yes; or nobody (null). */
+export type Starter = ToolContext | "user" | null;
+
 export interface Around {
-	secret(name: string, session: string | null): Promise<string | null>;
+	secret(name: string, by: Starter): Promise<string | null>;
 	keepSignIn(value: string | null): Promise<void>;
 	readSignIn(): Promise<string | null>;
 	openLink(url: string): Promise<void>;
@@ -27,6 +31,7 @@ export class Server {
 	private client: Client | null = null;
 	private before: Client[] = []; // Calls may still run on these.
 	private opening: Promise<Client> | null = null;
+	private opener: Starter = null;
 	private failed = 0;
 	private why = ""; // It failed.
 	private challenge = "";
@@ -54,19 +59,23 @@ export class Server {
 	}
 
 	/** An open way to the server: the one there is, or a new one. `quiet`: when it fails, only the log says so. */
-	ready(session: string | null = null, quiet = false): Promise<Client> {
+	ready(by: Starter = null, quiet = false): Promise<Client> {
 		if (this.client && !this.client.closed) return Promise.resolve(this.client);
 		if (this.gone.signal.aborted) return Promise.reject(new Error("The server was changed or removed meanwhile."));
 		if (Date.now() - this.failed < REST) return Promise.reject(new Error(this.why));
-		this.opening ??= this.open(session, quiet).finally(() => (this.opening = null));
-		return this.opening;
+		// What nobody asked for stops at a key that asks each time. Somebody is there now.
+		if (this.opening && by && !this.opener)
+			return this.opening.catch((error) => (error instanceof NotNow ? this.ready(by, quiet) : Promise.reject(error)));
+		if (this.opening) return this.opening;
+		this.opener = by;
+		return (this.opening = this.open(by, quiet).finally(() => (this.opening = null)));
 	}
 
-	private async open(session: string | null, quiet: boolean): Promise<Client> {
+	private async open(by: Starter, quiet: boolean): Promise<Client> {
 		this.be("starting");
 		this.note(`\n[${new Date().toISOString()}] Starting.\n`);
 		try {
-			const { row, secrets } = await filled(this.row, (name) => this.around.secret(name, session));
+			const { row, secrets } = await filled(this.row, (name) => this.around.secret(name, by));
 			this.secrets = secrets;
 			const fault = faultOf(row, secrets.length > 0);
 			if (fault) throw new Error(fault);
@@ -85,6 +94,10 @@ export class Server {
 			if (error instanceof SignInNeeded) {
 				this.challenge = error.challenge;
 				this.be("signIn", why);
+				throw error;
+			}
+			if (error instanceof NotNow) {
+				this.be("rests");
 				throw error;
 			}
 			this.failed = Date.now();
@@ -159,12 +172,12 @@ export class Server {
 	}
 
 	/** Runs a tool. A server that has forgotten the connection didn't run it, so it is asked once more; so with an old token. */
-	async call(tool: McpTool, args: Fields, signal: AbortSignal, more: (text: string) => void, session: string): Promise<Fields> {
+	async call(tool: McpTool, args: Fields, signal: AbortSignal, more: (text: string) => void, context: ToolContext): Promise<Fields> {
 		const { time } = entryOf(this.row);
 		for (let again = false; ; again = true) {
 			let client: Client | null = null;
 			try {
-				client = await this.ready(session);
+				client = await this.ready(context);
 				return await client.call(tool, args, time, signal, (text) => more(this.hide(text)));
 			} catch (error) {
 				const isOver = error instanceof Forgotten || error instanceof SignInNeeded;
@@ -194,7 +207,7 @@ export class Server {
 	}
 
 	async doSignIn(signal: AbortSignal): Promise<void> {
-		const { row, secrets } = await filled(this.row, (name) => this.around.secret(name, null));
+		const { row, secrets } = await filled(this.row, (name) => this.around.secret(name, "user"));
 		this.secrets.push(...secrets);
 		const { site, client } = entryOf(row);
 		if (!site) throw new Error("This server is a program on this computer: there is nothing to sign in to.");
@@ -207,7 +220,7 @@ export class Server {
 		this.failed = 0;
 		await this.close();
 		this.client = null;
-		await this.ready();
+		await this.ready("user");
 	}
 
 	async stop(): Promise<void> {

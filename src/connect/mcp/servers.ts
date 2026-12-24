@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { clip, type Fields, isFields, JsonFile, say, textOf, toldOf, writeWhole } from "../util";
-import type { Seals, VaultStore } from "../vault/store";
+import { NotNow, type Seals, type VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
 import type { McpTool } from "./client";
 import { entryOf, faultOf, identity, isOn, namesIn, placeOf, stowed } from "./entry";
@@ -314,15 +314,17 @@ export class Servers implements McpServers {
 	/** Nobody waits for it. What goes wrong, such as a full disk, is said to whoever opens the page of the servers. */
 	private readonly wake = () => this.startNew().catch(() => {});
 
-	/** Starts what has no list of tools yet, or an old one. */
-	private async startNew(): Promise<void> {
+	/** Starts what has no list of tools yet, or an old one. `saved`: the one that the user has just saved, which is their yes to its keys. */
+	private async startNew(saved?: string): Promise<void> {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
-			if (!isOn(row) || faultOf(row) || this.waits(name, row) || this.running.get(name)?.state === "signIn") continue;
+			if (!isOn(row) || faultOf(row) || this.waits(name, row)) continue;
+			const state = this.running.get(name)?.state;
+			if (state === "signIn" || (state === "rests" && name !== saved)) continue;
 			const { at } = this.keptOf(name, row);
 			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
 			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
-			if (Date.now() - at > FRESH) void this.server(name, row).ready(null, quiet).catch(() => {});
+			if (Date.now() - at > FRESH) void this.server(name, row).ready(name === saved ? "user" : null, quiet).catch(() => {});
 		}
 	}
 
@@ -336,7 +338,7 @@ export class Servers implements McpServers {
 		const place = vaultPlace(name);
 		const who = `the MCP server ${name}`;
 		const server = new Server(name, row, {
-			secret: async (secret, session) => {
+			secret: async (secret, by) => {
 				const check = () => {
 					if (!this.keptOf(name, row).may.includes(secret))
 						throw new Error(
@@ -347,7 +349,11 @@ export class Servers implements McpServers {
 						);
 				};
 				check();
-				const value = await this.vault.get(secret, who, session);
+				const context = by === "user" ? null : by;
+				const asks = by !== "user" && await this.vault.asks(secret);
+				if (asks && !context) throw new NotNow(`"${secret}" in the vault asks each time.`);
+				const value = asks ? (await this.vault.take(context!, { name: secret, fields: ["value"], who, at: null })).value
+					: await this.vault.get(secret, who, context?.session.id, by === "user");
 				check(); // The entry may have got another address meanwhile, and this may be the key for that one.
 				return value;
 			},
@@ -435,7 +441,7 @@ export class Servers implements McpServers {
 			return { ok: false, text: `The MCP server ${name} is ${row ? "turned off" : "not there any more"}.` };
 		const server = this.server(name, row);
 		return this.result(
-			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context.session.id), server,
+			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context), server,
 			join(this.folder, "mcp-files", context.session.id),
 		);
 	}
@@ -522,8 +528,8 @@ export class Servers implements McpServers {
 			for (const secret of await this.vault.names()) {
 				if (secret.startsWith(from))
 					await this.vault.change(
-						to + secret.slice(from.length), await this.vault.get(secret, "the MCP settings"), "the MCP settings",
-						`For the MCP server ${clean}`,
+						to + secret.slice(from.length), await this.vault.get(secret, "the MCP settings", null, true), "the MCP settings",
+						`For the MCP server ${clean}`, null, true, await this.vault.asks(secret),
 					);
 			}
 			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
@@ -552,7 +558,7 @@ export class Servers implements McpServers {
 		const keys = JSON.stringify(row) === typed ? [] : [toldOf("server", `A key of ${clean}`, "changed")];
 		if (!moved) this.host?.userDid(`${did} the MCP server ${clean}${was && was !== clean ? `, ${was} before` : ""}`, [toldOf("server", clean, before ? "changed" : "new"), ...keys]);
 		this.changed();
-		void this.wake();
+		void this.startNew(moved ? undefined : clean).catch(() => {});
 	}
 
 	async remove(name: string): Promise<void> {
