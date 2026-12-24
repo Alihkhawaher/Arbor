@@ -76,7 +76,7 @@ export class Timetable {
 		const { id, when } = kept;
 		const done = this.done({ ...kept, since });
 		const on = kept.on && !(typeof when === "number" && when <= done);
-		return { ...kept, on, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, last: this.last(id) };
+		return { ...kept, on, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, waits: "", last: this.last(id) };
 	}
 
 	private last(id: string): Last | null {

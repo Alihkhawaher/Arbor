@@ -25,7 +25,7 @@ export interface MadeUpHost extends Host {
 	/** What was asked of it, in order. */
 	sent: { session: string; message: Message; from: Origin }[];
 	started: { session: NewSession; message: Message; from: Origin }[];
-	jobs: { session: string; job: Job; stop(): void }[];
+	jobs: { session: string; job: Job; stop(): void; allow?(): Promise<void> }[];
 	notes: string[];
 	told: Event[];
 }
@@ -84,8 +84,8 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			host.list.push(made);
 			return made;
 		},
-		addJob(session, job, stop) {
-			const entry = { session, job, stop };
+		addJob(session, job, stop, allow) {
+			const entry = { session, job, stop, allow };
 			host.jobs.push(entry);
 			return () => void (host.jobs = host.jobs.filter((other) => other !== entry));
 		},

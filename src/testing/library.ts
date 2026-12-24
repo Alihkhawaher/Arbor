@@ -277,6 +277,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		carryOut: async (id) => (made.update(id, { mode: "act", state: "working" }), true),
 		stop: async (id) => made.update(id, { state: "idle" }),
 		again: async (id) => made.update(id, { state: "working" }),
+		allowJob: async (id, job) => made.update(id, { jobs: info(id).jobs.map(({ waits, ...each }) => (each.id === job || !waits ? each : { ...each, waits })) }),
 		stopJob: async (id, job) => made.update(id, { jobs: info(id).jobs.filter((each) => each.id !== job) }),
 		async answer(id, item, answer) {
 			const yes = answer.type !== "approval" || answer.yes;
@@ -374,7 +375,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 	};
 	const scheduled = (schedule: Schedule, last: ScheduleInfo["last"] = null): ScheduleInfo => {
 		const { words, next } = timed(schedule.when);
-		return { ...schedule, words, next: schedule.on ? next[0] : null, last };
+		return { ...schedule, words, next: schedule.on ? next[0] : null, waits: "", last };
 	};
 	const said = (text: string) => ({ text, files: [] });
 	const schedules = [

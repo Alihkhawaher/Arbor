@@ -128,6 +128,27 @@ test("a job keeps a session waiting, wakes it, and is stopped with it", async ()
 	expect(stopped).toBe(2);
 });
 
+test("the user's yes to a job that waits counts only for what they saw", async () => {
+	const it = await kit([{ text: "Hello" }]);
+	const id = await it.start("Hi");
+	await it.rests(id);
+	const allowed: string[] = [];
+	const add = (whole: string) => {
+		const job: Job = { id: "one", kind: "timer", title: "At night", since: Date.now(), until: null, log: null, waits: { why: "Arbor didn't write its file.", whole } };
+		it.host.addJob(id, job, () => {}, async () => void allowed.push(whole));
+	};
+	add("npm test");
+	expect((await it.info(id)).jobs[0].waits?.whole).toBe("npm test");
+	add("npm publish");
+	await expect(it.backend.allowJob(id, "one", "npm test")).rejects.toThrow("It isn't as you saw it any more");
+	await expect(it.backend.allowJob(id, "two", "npm publish")).rejects.toThrow("It isn't as you saw it any more");
+	expect(allowed).toEqual([]);
+	await it.backend.allowJob(id, "one", "npm publish");
+	expect(allowed).toEqual(["npm publish"]);
+	it.host.addJob(id, { id: "own", kind: "timer", title: "Mine", since: 0, until: null, log: null }, () => {}, async () => void allowed.push("own"));
+	await expect(it.backend.allowJob(id, "own", "")).rejects.toThrow("It isn't as you saw it any more");
+});
+
 test("back to a message and forth again, with the files and without", async () => {
 	const it = await kit([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }]);
 	const id = await it.start("One");

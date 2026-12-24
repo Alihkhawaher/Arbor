@@ -574,9 +574,9 @@ export class Core {
 		for (const talk of this.#talks.values()) talk.again();
 	}
 
-	addJob(session: string, job: Job, stop: () => void): () => void {
+	addJob(session: string, job: Job, stop: () => void, allow?: () => Promise<void>): () => void {
 		const talk = this.talk(session);
-		talk.jobs.set(job.id, { job, stop });
+		talk.jobs.set(job.id, { job, stop, allow });
 		this.touch(session);
 		return () => {
 			if (talk.jobs.get(job.id)?.job !== job) return;
@@ -624,7 +624,7 @@ export class Core {
 			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
 			send: async (session, message, from) => core.send(session, message, from),
 			start: (session, message, from) => core.start(session, message, from),
-			addJob: (session, job, stop) => core.addJob(session, job, stop),
+			addJob: (session, job, stop, allow) => core.addJob(session, job, stop, allow),
 			note: (session, text) => core.note(session, text),
 			allowed: (session, key) => core.isAllowed(session, key),
 			attached: (session) => core.attached(session),

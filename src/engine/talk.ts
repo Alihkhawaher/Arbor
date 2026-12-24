@@ -38,7 +38,7 @@ export class Talk {
 	readonly live: Chat;
 	turn: Turn | null = null;
 	readonly queue: Queued[] = [];
-	readonly jobs = new Map<string, { job: Job; stop: () => void }>();
+	readonly jobs = new Map<string, { job: Job; stop: () => void; allow?: () => Promise<void> }>();
 	asking: Asking = "auto";
 	/** Lasting answers until the session ends, and those of a foreign turn, until the user's next message. */
 	readonly yes = new Set<string>();
