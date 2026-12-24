@@ -58,6 +58,8 @@ interface BoxProps {
 	draft: string;
 	folder: string;
 	placeholder: string;
+	/** What sending does here besides, said as soon as something is in the box. */
+	effect?: string;
 	chosen: Chosen;
 	onChange: (change: SessionChange, message: Message) => void;
 	/** Gives whether it went: only then the box is empty. */
@@ -192,6 +194,7 @@ export function MessageBox(p: BoxProps) {
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
 			{suggested}
+			{p.effect && !empty && !message.files.length && <p className="quiet" role="status">{p.effect}</p>}
 			{!isKept(p.draft) && <p className="quiet" role="status">This text is too long to be kept: it is gone when you leave this page.</p>}
 			<div className="tools">
 				<div>
