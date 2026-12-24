@@ -277,6 +277,62 @@ test("a turn whose chat can't be opened says why", async () => {
 	expect(seen.items.map(({ id }) => id)).toEqual(seen.items.map(({ id }) => id).toSorted((a, b) => a - b));
 });
 
+test("errors that the chat's file can't take never get the number of a real item, however often they come", async () => {
+	const it = await kit([{ text: "a" }]);
+	const { id } = await it.backend.create({ folder: it.folder });
+	const path = join(it.data, "sessions", id, "log.jsonl");
+	const send = (text: string) => it.backend.send(id, { text, files: [] });
+	const broken = async (work: () => Promise<void>) => {
+		const kept = readFileSync(path);
+		rmSync(path);
+		mkdirSync(path);
+		await work();
+		rmdirSync(path);
+		writeFileSync(path, kept);
+	};
+	await send("One");
+	await it.rests(id);
+	const { items, ...chat } = await it.backend.open(id);
+	const seen = { ...chat, items: [...items] };
+	it.engine.listen((event) => void (event.type === "chat" && applyChange(seen, event.rev, structuredClone(event.change))));
+	await broken(async () => {
+		for (const text of ["Two", "Three"]) {
+			await send(text);
+			await until(async () => (await it.info(id)).state === "failed" && seen.items.at(-1)?.type === "note");
+			await sleep(20);
+		}
+	});
+	const notes = seen.items.filter(({ type }) => type === "note");
+	expect(notes).toHaveLength(2);
+	expect(notes.some(({ id }) => Number.isInteger(id))).toBe(false);
+	// The next real item has a whole number, and stands behind them as what it is.
+	it.host.note(id, "Saved");
+	expect(seen.items.at(-1)).toMatchObject({ type: "note", text: "Saved" });
+	expect(Number.isInteger(seen.items.at(-1)?.id)).toBe(true);
+	expect(seen.items.map(({ id }) => id)).toEqual(seen.items.map(({ id }) => id).toSorted((a, b) => a - b));
+	expect(new Set(seen.items.map(({ id }) => id)).size).toBe(seen.items.length);
+});
+
+test("an error that the chat's file couldn't take stands at the end of a chat that is opened only then", async () => {
+	const one = await kit([{ text: "a" }]);
+	const id = await one.start("One");
+	await one.rests(id);
+	await one.engine.close();
+	const it = await kit([{ text: "b" }], [], { data: one.data });
+	const path = join(it.data, "sessions", id, "log.jsonl");
+	const kept = readFileSync(path);
+	rmSync(path);
+	mkdirSync(path);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await until(async () => (await it.info(id)).state === "failed");
+	rmdirSync(path);
+	writeFileSync(path, kept);
+	expect((await it.backend.open(id)).items.map(({ type }) => type)).toEqual(["message", "text", "note"]);
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	expect((await it.rows(id)).slice(-3)).toEqual(["message: Two", "message: Three", "text: b"]);
+});
+
 test("what is sent right after a stop gets a turn of its own, while the stopped one still ends", async () => {
 	const slow = tool("slow", { run: () => new Promise(() => {}), check: { changes: undefined } });
 	const it = await kit([{ calls: [call("slow")] }, { text: "Here I am." }], [slow]);
@@ -657,6 +713,46 @@ test("a server that is lost or stopped in the middle of the search says nothing 
 	// Tries for a picture don't use up those for a lost server.
 	const long = await refusing(8, [7], [{ text: "I see." }], (_, n) => (n > 8 && n < 13 ? lost : null));
 	expect([(await long.it.info(long.id)).state, long.left()]).toEqual(["idle", [1]]);
+});
+
+test("a request that is refused without its pictures, too: they weren't to blame, and are back in the next one", async () => {
+	const proxy = (request: ModelRequest) => ({ fail: new ModelError("refused", "Not through here.", 0, false, false, filesOf(request)) });
+	for (const count of [1, 3]) {
+		const it = await kit([...Array(count === 1 ? 2 : 5).fill(proxy), { text: "I see." }]);
+		const files = Array.from({ length: count }, (_, n) => join(it.folder, `${n}.png`));
+		files.forEach((file, n) => writeFileSync(file, `${n}`));
+		const { id } = await it.backend.create({ folder: it.folder });
+		await it.backend.send(id, { text: "Look", files });
+		expect((await it.rests(id)).state).toBe("failed");
+		expect(filesOf(it.models.requests.at(-1)!)).toEqual([]);
+		expect(await it.rows(id)).toEqual(["message: Look", "note: Not through here."]);
+		await it.backend.send(id, { text: "And now?", files: [] });
+		expect((await it.rests(id)).state).toBe("idle");
+		expect(filesOf(it.models.requests.at(-1)!)).toHaveLength(count);
+	}
+	// A server that names what it never got is not asked for ever.
+	const odd = await kit(Array(30).fill({ fail: new ModelError("refused", "No.", 0, false, false, ["x", "y"]) }));
+	expect((await odd.rests(await odd.start("Go"))).state).toBe("failed");
+});
+
+test("late numbers of an older request are added up, and don't take the place of a newer one's", async () => {
+	const it = await kit([{ text: "a" }, { text: "b", usage: { prompt: 500 } }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	const send = it.models.send.bind(it.models);
+	const [{ ...usage }] = await it.backend.stats(id);
+	let late = () => {};
+	it.models.send = () => new Promise((_, fail) => (late = () => fail(new ModelError("stopped", "Stopped.", 0, false, false, [], { ...usage, prompt: 30 }))));
+	await it.backend.send(id, { text: "Two", files: [] });
+	await sleep(50);
+	await it.backend.stop(id);
+	it.models.send = send;
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	late();
+	await until(async () => (await it.backend.stats(id)).length === 3);
+	expect((await it.backend.stats(id)).map(({ prompt }) => prompt)).toEqual([100, 500, 30]);
+	expect((await it.info(id)).usage?.prompt).toBe(500);
 });
 
 test("what a stopped or broken request used is counted, once for each", async () => {

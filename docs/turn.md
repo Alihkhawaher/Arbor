@@ -71,6 +71,7 @@ again. A row that says the same as before is the same object and isn't drawn aga
 - **A picture or another file is refused**, or all of them together are too large: the model goes on without it, with a line in its place, and
   the chat says so. The page keeps it. When the server doesn't say which one it means, Arbor leaves out one after the other, eight at
   most, until the request passes. When none does, first all new ones are left out, then all.
+  Refused even so, it wasn't about the files: the turn ends with the server's words, and the next request has them all again.
 - **The chat is too long** for the server, whatever its list said: it is made shorter, and the same request goes out again.
 - **An answer is cut off** at its longest: the model goes on where it stopped, five times at most.
 - **Anything else** (a wrong key, no credit, another refusal) ends the turn with the server's own words.

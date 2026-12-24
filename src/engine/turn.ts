@@ -47,8 +47,10 @@ export function untilStop<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
 	});
 }
 
-/** For the file that a provider refuses. `left`: those still to be tried without, null before the first try. `why`: what it said. */
-interface Search { left: string[] | null; why: string }
+/** Files that a provider may refuse, and what it said. */
+interface Blamed { files: string[]; why: string }
+/** For the file that a provider refuses. `left`: those still to be tried without, null before the first try. `out`: those that are to blame if a request passes. */
+interface Search { left: string[] | null; out: Blamed[]; trial: Blamed | null }
 
 export class Turn {
 	done: Promise<void> = Promise.resolve();
@@ -150,6 +152,7 @@ export class Turn {
 	async run() {
 		try {
 			this.log = new Log(this.core.store.log(this.talk.id));
+			this.talk.goesOn(this.log);
 			this.core.canUndo(this.talk, this.log.last, false);
 			this.#tellNotes();
 			await this.#work();
@@ -524,8 +527,8 @@ export class Turn {
 		const head = this.chat.head;
 		if (!head) throw new Error("The chat has no beginning.");
 		let tries = 0;
-		const search: Search = { left: null, why: "" };
-		this.chat.onTrial = null;
+		const search: Search = { left: null, out: [], trial: null };
+		this.chat.onTrial.clear();
 		for (;;) {
 			this.check();
 			// Asked anew each time: the user may have chosen another model while a server was down.
@@ -554,7 +557,8 @@ export class Turn {
 			};
 			try {
 				const answer = await untilStop(core.counted(talk.id, core.models.send(this.#server.server, request, this.signal, hear)), this.signal);
-				if (this.chat.onTrial) this.#leave([this.chat.onTrial], search.why);
+				for (const blamed of [...search.out, search.trial]) if (blamed) this.#leave(blamed);
+				this.chat.onTrial.clear();
 				this.#retried("The model's server is back.");
 				return answer;
 			} catch (thrown) {
@@ -593,41 +597,45 @@ export class Turn {
 
 	/**
 	 * A picture that is refused would make every later request fail as well, so the model doesn't get it any more. When it may be one of
-	 * several, each is left out in turn, and the request that passes tells. False when it isn't about a file.
+	 * several, each is left out in turn. The request that passes tells: when none does, the files weren't to blame, and all are back in the
+	 * next one. False when it isn't about a file.
 	 */
 	#blame({ files: named, message }: ModelError, search: Search): boolean {
 		const { chat } = this;
 		const files = named.filter((file) => !chat.isOut(file));
 		if (!files.length) return false;
+		search.trial = null;
 		if (files.length === 1) {
 			search.left = null;
-			this.#leave(files, message);
-			return true;
+			search.out.push({ files, why: message });
+		} else {
+			search.left ??= files.slice(0, MOST_TRIED);
+			const next = search.left.shift();
+			const all = next ? [] : this.#suspects(search);
+			if (next) search.trial = { files: [next], why: message };
+			else if (all.length) search.out.push({ files: all, why: `${message}\nIt didn't say which one it means.` });
+			else return false;
 		}
-		search.left ??= files.slice(0, MOST_TRIED);
-		search.why = message;
-		chat.onTrial = search.left.shift() ?? null;
-		return chat.onTrial !== null || this.#leaveOut(message);
+		chat.onTrial = new Set([...search.out, search.trial].flatMap((blamed) => blamed?.files ?? []));
+		return true;
 	}
 
-	/** Nobody knows which: first those go that no answer has covered yet, then all. False when there is none. */
-	#leaveOut(why: string): boolean {
+	/** Nobody knows which: first those go that no answer has covered yet, then all. */
+	#suspects({ out }: Search): string[] {
 		const { chat } = this;
+		const gone = out.flatMap(({ files }) => files);
 		const media = (from: number) => {
 			const all = chat.entries.slice(from).flatMap((entry) => (entry.t === "message" || entry.t === "result" ? entry.media : []));
-			return [...new Set(all)].filter((file) => !chat.leftOut.has(file));
+			return [...new Set(all)].filter((file) => !chat.leftOut.has(file) && !gone.includes(file));
 		};
 		// The results of an answer stand behind it.
 		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
-		const files = newest.length ? newest : media(0);
-		if (files.length) this.#leave(files, `${why}\nIt didn't say which one it means.`);
-		return files.length > 0;
+		return newest.length ? newest : media(0);
 	}
 
 	/** For good. The page keeps them. */
-	#leave(files: string[], why: string) {
+	#leave({ files, why }: Blamed) {
 		const { chat } = this;
-		chat.onTrial = null;
 		chat.add({ t: "left", id: chat.next, files });
 		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
 		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
