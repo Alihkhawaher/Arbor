@@ -1,7 +1,6 @@
 /** The tool that reads a web page. */
 
 import { randomUUID } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Need, Tool, ToolContext, ToolResult } from "../api";
@@ -29,6 +28,7 @@ function addressIn(args: Args): URL {
 /** Whether it leads to this computer or its network, by its name or by what the name stands for. */
 async function isNear(url: URL): Promise<boolean> {
 	if (nearby(url.href)) return true;
+	const { lookup } = await import("node:dns/promises"); // Only here: loading it takes 45 ms, too long for the start.
 	const found = await lookup(url.hostname, { all: true }).catch(() => []); // Behind a proxy no name is known here.
 	return found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}/`));
 }

@@ -9,6 +9,8 @@ const WORDS: Record<State, string> = {
 };
 /** Changes that come together draw the view once. */
 const REST = 100;
+/** How long VS Code may take from the top rows to asking for what is under the open ones. */
+const FETCH = 300;
 /** "5 min" gets older although nothing happens. */
 const MINUTE = 60_000;
 
@@ -32,6 +34,14 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	private leave = () => {};
 	/** The session of the tab in front, which is marked in the view. */
 	shown: string | null = null;
+	/** Whether the first list is there. VS Code waits for it: told of a change now, it would throw away what it is just getting. */
+	private listed = false;
+	/** Whether VS Code was given the rows as they are now. Until then it can't find the one to be marked. */
+	private given = false;
+	/** Runs while VS Code is fetching. Told of a change now, it would forget the rows and then ask for what is under them. */
+	private fetching: NodeJS.Timeout | undefined;
+	/** It is to be told as soon as it is done. */
+	private late = false;
 
 	constructor(private readonly folder: vscode.Uri, private readonly program: Promise<Pick<Program, "backend" | "listen">>) {
 		this.view = vscode.window.createTreeView("arbor.sessions", { treeDataProvider: this, showCollapseAll: true });
@@ -56,6 +66,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 		const [sessions] = await Promise.all([backend.sessions(), this.askProjects(backend), this.askProviders(backend)]);
 		for (const info of sessions) if (!newer.has(info.id)) this.sessions.set(info.id, info);
 		this.draw();
+		this.listed = true;
 	}
 
 	private hear(event: Event, backend: Program["backend"]): void {
@@ -99,15 +110,30 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			note(under);
 		});
 		this.rows.forEach(note);
-		this.changed.fire();
-		this.mark(this.shown);
+		this.given = false;
+		if (this.listed) this.tell();
 	}
 
-	/** Marks the row of the session whose tab is in front; the keyboard stays where it is. */
+	private tell(): void {
+		this.late = this.fetching !== undefined;
+		if (!this.late) this.changed.fire();
+	}
+
+	/** VS Code was given rows, and may ask for more within this time. */
+	private gave(time: number): void {
+		clearTimeout(this.fetching);
+		this.fetching = setTimeout(() => {
+			this.fetching = undefined;
+			if (this.late) this.tell();
+			else this.mark(this.shown);
+		}, time);
+	}
+
+	/** Marks the row of the session whose tab is in front, once VS Code has it; the keyboard stays where it is. */
 	mark(session: string | null): void {
 		this.shown = session;
 		const row = session === null ? undefined : this.row(session);
-		if (!row || !this.view.visible || this.view.selection[0]?.id === row.id) return;
+		if (!row || !this.given || this.fetching || !this.view.visible || this.view.selection[0]?.id === row.id) return;
 		this.view.reveal(row, { select: true, focus: false }).then(undefined, () => {});
 	}
 
@@ -145,8 +171,11 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	}
 
 	async getChildren(row?: Row): Promise<Row[]> {
+		if (!row) await this.ready;
+		this.gave(row ? REST : FETCH);
 		if (row) return row.rows;
-		await this.ready;
+		this.given = true;
+		this.late = false;
 		return this.rows;
 	}
 
@@ -165,6 +194,8 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			item.label = row.project.name;
 			item.iconPath = new vscode.ThemeIcon("root-folder");
 			item.tooltip = row.project.folder;
+			// Without it a screen reader reads the tooltip in place of the row.
+			item.accessibilityInformation = { label: row.project.name };
 			item.contextValue = "project";
 		} else if (row.type === "job") {
 			const { kind, title, since, until, log } = row.job;
@@ -182,6 +213,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			item.label = this.title(info);
 			item.description = words.filter(Boolean).join(" · ");
 			item.tooltip = [this.title(info), info.folder, model, used].filter(Boolean).join("\n");
+			item.accessibilityInformation = { label: [item.label, ...words].filter(Boolean).join(", ") };
 			item.iconPath = this.icon(info);
 			item.contextValue = `session.${info.recorded ? "recorded" : info.state === "working" ? "working" : "rests"}`;
 			item.command = { command: "arbor.open", title: "Open", arguments: [row] };
@@ -193,6 +225,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 		this.leave();
 		clearInterval(this.clock);
 		clearTimeout(this.soon);
+		clearTimeout(this.fetching);
 		this.view.dispose();
 		this.changed.dispose();
 	}

@@ -4,6 +4,18 @@
 - `words.json`: what other programs are and do, by their names, for the guard's look at any line. Names are in small letters.
 - `files/skills/`: the skills that come with Arbor.
 
+## Whose change it is
+
+A restore, its undo and the list of changed files go by one rule (`history.ts`): only what the session itself did counts.
+
+- What Arbor's own tools write is in the session's own list, with a copy from before and the print of what they made of it.
+- What else a turn changed, by a command or a server's tool, is the difference between the files at its beginning and at its end. It is
+  the session's only when no other session was at work in the folder meanwhile, in any window. Its sub sessions work for it and are no others.
+- A file goes back when each change since then follows on the one before and the last one is what stands there now. Else somebody else
+  changed it: it stays, and the chat names it. So does a file when it is unclear who changed it.
+- What the user changes by hand during a turn with commands can't be told from what the commands do.
+- A restore is written down as a turn of its own before it begins, with copies of all it replaces: an undo is a restore to before it.
+
 ## `words.json`
 
 | List | What is in it |

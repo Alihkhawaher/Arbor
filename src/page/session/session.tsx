@@ -47,10 +47,12 @@ export function SessionScreen({ id }: { id: string }) {
 	};
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
-			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
+			let stayed: string[] = [];
+			if (!(await run(arbor.backend.restore(id, item.id, what).then((names) => (stayed = names))))) return;
 			if (edit) putBack(item.text, item.files);
 			notice.set({
-				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") : "The session is as it was before this message.",
+				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") + (stayed.length ? ` But not ${stayed.length === 1 ? "one file" : `${stayed.length} files`}: see the chat.` : "")
+					: "The session is as it was before this message.",
 				bad: false,
 				act: { label: "Undo", run: () => (notice.set(null), void run(arbor.backend.undoRestore(id))) },
 			});

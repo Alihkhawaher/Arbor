@@ -78,7 +78,7 @@ async function filesIn(folder: string): Promise<string[]> {
 }
 
 /** What stands between two lines of `---` at the top says when a rule counts. */
-function parts(content: string): { head: string; words: string } {
+export function parts(content: string): { head: string; words: string } {
 	const [all = "", head = ""] = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(content) ?? [];
 	return { head, words: content.slice(all.length).replace(/^\uFEFF/, "").trim() };
 }

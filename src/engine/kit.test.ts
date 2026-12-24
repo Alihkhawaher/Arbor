@@ -100,8 +100,8 @@ export async function kit(
 	const ended: Kit["ended"] = [];
 	const checkpoints: Checkpoints = {
 		make: async (_, item) => (copies.push(`make ${item}`), null),
-		restore: async (_, item) => void copies.push(`restore ${item}`),
-		undo: async () => void copies.push("undo"),
+		restore: async (_, item) => (copies.push(`restore ${item}`), []),
+		undo: async () => (copies.push("undo"), []),
 		forget: async (id) => void copies.push(`forget ${id}`),
 	};
 	let host: Host | undefined;

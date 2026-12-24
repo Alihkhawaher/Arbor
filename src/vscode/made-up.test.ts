@@ -140,7 +140,10 @@ export const code = {
 	commands: new Map<string, (...args: unknown[]) => unknown>(),
 	serializer: null as null | { deserializeWebviewPanel(panel: Panel, state: unknown): Promise<void> },
 	texts: new Map<string, { provideTextDocumentContent(uri: Uri): Promise<string> }>(),
-	view: null as null | { treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[] },
+	view: null as null | {
+		treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[];
+		has: { id: string; info?: { title: string } }[]; lost: number
+	},
 	editor: undefined as unknown,
 	clipboard: "",
 	selectedInTerminal: "",
@@ -167,11 +170,42 @@ mock.module("vscode", () => ({
 	TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
 	ViewColumn: { Active: -1, Beside: -2 },
 	window: {
-		createTreeView: (_: string, options: { treeDataProvider: unknown }) =>
-			(code.view = {
-				...options, visible: true, selection: [], onDidChangeVisibility: new Emitter().event, dispose() {},
-				async reveal(row: { id: string }) { code.view!.selection = [row]; },
-			} as never),
+		/**
+		 * As VS Code does it: a change throws away the rows at once, it fetches the top ones a little later and then what is under
+		 * the open ones, and it marks only one that it has. `lost`: how often it was asked for one that was thrown away.
+		 */
+		createTreeView: (_: string, options: { treeDataProvider: any }) => {
+			const { treeDataProvider: rows } = options;
+			const under = async (row: unknown): Promise<void> => {
+				if (rows.getTreeItem(row).collapsibleState !== 2) return;
+				if (!view.has.includes(row)) return void view.lost++;
+				const more = await rows.getChildren(row);
+				view.has.push(...more);
+				await Promise.all(more.map(under));
+			};
+			const fetch = async () => {
+				const top = (view.has = [...(await rows.getChildren())]);
+				await pause(90);
+				await Promise.all(top.map(under));
+			};
+			rows.onDidChangeTreeData(() => {
+				view.has = [];
+				setTimeout(fetch, 20);
+			});
+			const view = {
+				...options, visible: true, has: [] as unknown[], selection: [] as unknown[], lost: 0,
+				onDidChangeVisibility: new Emitter().event, dispose() {},
+				async reveal(row: unknown) {
+					let top = row;
+					for (let over = row; over; over = rows.getParent(over)) top = over;
+					if (view.has.includes(top)) return void (view.selection = [row]);
+					view.lost++;
+					throw new Error("Cannot resolve tree item");
+				},
+			};
+			setTimeout(() => fetch().catch(() => {}));
+			return (code.view = view as never);
+		},
 		createWebviewPanel: (type: string) => {
 			const panel = new Panel(type);
 			code.panels.push(panel);
