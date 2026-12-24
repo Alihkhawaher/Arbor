@@ -113,9 +113,9 @@ export class Timers {
 	private show(timer: Timer, waits?: Known["waits"]): void {
 		this.known.get(timer.id)?.over();
 		const job = { id: timer.id, kind: "timer" as const, title: waits ? `Waits for your yes: ${clip(timer.note, 100)}` : timer.note, waits, since: timer.since, until: timer.watch ? timer.until : timer.due, log: null };
-		// What is allowed is what was shown, whatever the file says by now. A yes to one that is gone, or a second one, does nothing.
+		// Allowed is what was shown, whatever the file says by now, and its note never as the user's words. A yes to one that is gone does nothing.
 		const allow = async () => {
-			const sealed = this.host && (await this.seals.put(this.host.secrets, timer));
+			const sealed = this.host && (await this.seals.put(this.host.secrets, { ...timer, from: { by: "elsewhere", name: "a timer" } }));
 			if (sealed && this.known.get(timer.id)?.timer === timer && this.has(timer.id)) this.put(sealed, false);
 		};
 		const over = this.host?.addJob(timer.session, job, () => this.remove(timer.id), waits && allow) ?? (() => {});
@@ -270,7 +270,8 @@ export class Timers {
 	private whole = (timer: Timer): string => [
 		timer.watch?.kind === "command" ? `Runs this command by itself, every ${timer.watch.pause / SECOND} seconds until ${date(timer.until)}, in ${timer.watch.folder}:\n${timer.watch.what}`
 			: timer.watch ? `Looks every ${timer.watch.pause / SECOND} seconds until ${date(timer.until)} at ${timer.watch.what}` : `Goes off ${this.when(timer)}`,
-		timer.watch?.has && `Until this is in it: ${timer.watch.has}`, `Then the session goes on with this:\n${timer.note}`,
+		timer.watch?.has && `Until this is in it: ${timer.watch.has}`,
+		timer.watch && timer.every && `And again and again without an end, every ${timer.every / MINUTE} minutes`, `Then the session goes on with this:\n${timer.note}`,
 	].filter(Boolean).join("\n");
 
 	readonly tool: Tool = {
