@@ -5,7 +5,7 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
-import { isFar, realOf, remove, UNKNOWN } from "../place";
+import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
 import { networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
@@ -125,6 +125,7 @@ export class Tabs {
 		const around: Around = {
 			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
 			network: (url, page) => (this.host ? networkOf(url, page, this.host.setting) : undefined),
+			signedIn: (page, site, user, password) => void this.offer(page, site, user, password).catch(() => {}), // Without the vault nothing is offered.
 			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
 		};
 		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : this.expected && !openerId ? "" : UNKNOWN);
@@ -158,6 +159,14 @@ export class Tabs {
 			this.telling = undefined;
 			this.host?.tell({ type: "changed", what: "browser" });
 		}, 50).unref();
+	}
+
+	private async offer(page: Page, site: string, user: string, password: string): Promise<void> {
+		if (!this.host || (this.host.setting("browser.neverKept") as string[]).some((one) => siteOf(one) === site || new URL(site).host === one.trim())) return;
+		const has = await this.host.secrets.signIn?.(site, user, password, false);
+		if (!has || has === "same" || page.gone) return;
+		page.offer = { site, user, changed: has === "changed", password };
+		this.changed();
 	}
 
 	private download(browser: Connection, { guid, frameId, suggestedFilename, url }: Told): void {
@@ -234,6 +243,12 @@ export class Tabs {
 		input: async (id, input) => this.page(id).input(input),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
-		offered: async () => {},
+		offered: async (id, keep) => {
+			const page = this.page(id);
+			const { site, user, password } = page.offer ?? {};
+			if (keep && site && password) await this.host?.secrets.signIn?.(site, user ?? "", password, true);
+			page.offer = null;
+			this.changed();
+		},
 	};
 }

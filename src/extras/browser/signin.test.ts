@@ -12,6 +12,8 @@ const web: MadeUpWeb = new MadeUpWeb({
 	"/in": page("<p>Welcome</p>"),
 	"/first": form("<input type=email name=email><button>Next</button>", "method=post action='/second'"),
 	"/second": form("<input readonly value=shown><input type=password name=word><button>تسجيل الدخول</button>"),
+	"/name": form("<input name=user><button>Next</button>", "method=post action='/word'"),
+	"/word": form("<input type=password name=word><button>Next</button>"),
 	/** As an app does it: nothing loads, and a wrong password leaves all as it was. */
 	"/app": page(`<form onsubmit="event.preventDefault(); said.textContent = 'Wrong for ' + word.value; fetch('/in', { method: 'POST', body: JSON.stringify({ a: user.value, b: word.value }) })"><input id=user><input id=word type=password><button disabled id=go>Log in</button></form><p id=said></p>
 		<script>word.oninput = () => (go.disabled = !word.value)</script>`),
@@ -175,6 +177,78 @@ inBrowser("signing in from the vault", () => {
 		Object.assign(host.secrets, { fits, take });
 		expect(new URLSearchParams(web.got[0].split(" ")[2]).get("user")).toBe("bo");
 	}, 30_000);
+
+	test("what the user types and sends is offered once it worked, and nothing of it is the model's", async () => {
+		const { tabs } = hand;
+		const has = new Map<string, string>();
+		Object.assign(host.secrets, {
+			async signIn(at: string, user: string, password: string, keep: boolean) {
+				const was = has.get(`${at} ${user}`);
+				if (keep) has.set(`${at} ${user}`, password);
+				return was === password ? "same" : was === undefined ? "new" : "changed";
+			},
+		});
+		host.settings["browser.neverKept"] = [];
+		const { id } = await tabs.browser.open(shop("/plain"));
+		const page = tabs.pages.get(id)!;
+		const wait = async (ready: () => boolean) => {
+			for (const end = Date.now() + 8_000; !ready() && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+		};
+		const by = async (path: string, texts: Record<string, string>, enter = true) => {
+			await page.go(shop(path));
+			for (const [field, text] of Object.entries(texts)) {
+				await page.run(`document.querySelector("[type=${field}],[name=${field}],#${field}").focus()`);
+				for (const letter of text) await tabs.browser.input(id, { type: "text", text: letter });
+				await new Promise((done) => setTimeout(done, 200));
+			}
+			for (const what of enter ? ["down", "up"] as const : []) await tabs.browser.input(id, { type: "key", what, key: "Enter", code: "Enter", keys: 0 });
+		};
+		const offer = async () => (await tabs.browser.pages()).find((one) => one.id === id)?.offer;
+		await by("/plain", { user: "ann", password: "first1" });
+		await wait(() => !!page.offer);
+		expect(await offer()).toEqual({ site: shop(""), user: "ann", changed: false });
+		expect(has.size).toBe(0);
+		await tabs.browser.offered(id, true);
+		expect([await offer(), [...has]]).toEqual([undefined, [[`${shop("")} ann`, "first1"]]]);
+
+		// The name on a page of its own, then another password for it.
+		await by("/name", { user: "ann" });
+		await wait(() => page.url.endsWith("/word"));
+		await page.settle();
+		await page.run("document.querySelector('[type=password]').focus()");
+		for (const letter of "second2") await tabs.browser.input(id, { type: "text", text: letter });
+		for (const what of ["down", "up"] as const) await tabs.browser.input(id, { type: "key", what, key: "Enter", code: "Enter", keys: 0 });
+		await wait(() => !!page.offer);
+		expect(await offer()).toMatchObject({ changed: true });
+		await tabs.browser.offered(id, false);
+		expect([await offer(), [...has.values()]]).toEqual([undefined, ["first1"]]);
+
+		// Not what it has, what didn't work, what nobody sent, nor on a site where the user wants none.
+		const none = async () => {
+			await new Promise((done) => setTimeout(done, 1_500));
+			expect(page.offer).toBe(null);
+		};
+		await by("/plain", { user: "ann", password: "first1" });
+		await none();
+		await by("/app", { user: "bo", password: "wrong9" });
+		await none();
+		await by("/plain", { user: "bo", password: "unsent" }, false);
+		await none();
+		host.settings["browser.neverKept"] = [shop("")];
+		await by("/plain", { user: "cy", password: "other3" });
+		await none();
+		host.settings["browser.neverKept"] = [];
+
+		// What the model types or fills in was never the user's hand.
+		await open("/plain");
+		await hand.use("act", { action: "type", target: "[name=user]", text: "dee" });
+		await hand.use("act", { action: "type", target: "[name=word]", text: "models4", submit: true });
+		await open("/plain");
+		await fill();
+		await new Promise((done) => setTimeout(done, 1_500));
+		expect((await tabs.browser.pages()).filter(({ offer }) => offer)).toEqual([]);
+		page.close();
+	}, 90_000);
 
 	test("a press that doesn't get through leaves no password behind, and several entries are told apart", async () => {
 		await open("/covered");

@@ -76,6 +76,8 @@ export interface Secrets {
 	 * the browser itself has it, https or this computer; a sign-in and a card go nowhere else, a note nowhere.
 	 */
 	take(context: ToolContext, use: { name: string; fields: string[]; who: string; at: string | null }): Promise<Record<string, string>>;
+	/** A sign-in that the user typed by hand, for one origin: how the vault has it. `keep`: and it is kept, a new one, or its new password. */
+	signIn?(at: string, user: string, password: string, keep: boolean): Promise<"new" | "changed" | "same">;
 	/**
 	 * A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. It
 	 * shows that Arbor wrote it, not that it is the newest: who kept an old one can put it back after the user changed their mind.

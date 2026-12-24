@@ -283,6 +283,7 @@ export const SCRIPT = String.raw`(() => {
 		tellOf(el);
 	}
 
+	const word = (el) => squeeze(names(el)[0]), isSign = (el) => word(el).search(SIGNS) >= 0 && !/ with |باستخدام|عبر|بواسطة/i.test(word(el));
 	const isOff = (el) => el.disabled || el.readOnly;
 	/** The sign-in form that is seen on the page, or the one that this is in: its fields and its button. Asked by the browser's own ways, as a field named "action" would hide the form's. */
 	let signing = null;
@@ -301,7 +302,6 @@ export const SCRIPT = String.raw`(() => {
 		const user = before.find((el) => /username/.test(el.autocomplete)) ?? before.findLast(isNamed) ?? (password ? before.at(-1) : from && isUser(from) ? from : null) ?? null;
 		if (!user && !password) return null;
 		const buttons = own(from) ? mates.filter(isButton) : [], sends = buttons.filter((el) => /^(submit|image)$/.test(el.type));
-		const word = (el) => squeeze(names(el)[0]), isSign = (el) => word(el).search(SIGNS) >= 0 && !/ with |باستخدام|عبر|بواسطة/i.test(word(el));
 		const button = sends.find(isSign) ?? sends[0] ?? buttons.find((el) => el.type === "button" && isSign(el)) ?? null;
 		const name = button ? word(button) : "", known = button && isSign(button);
 		const action = own(from) ? Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get.call(own(from)) : location.href;
@@ -310,6 +310,19 @@ export const SCRIPT = String.raw`(() => {
 		signing = { user, password, button };
 		return { user: !!user, password: !!password, button: name, does, to: protocol === "javascript:" ? null : origin === "null" ? href : origin };
 	}
+	/** Someone sends a sign-in: the user's own is offered for the vault. The page's code may stop the event later, so it is looked at first. */
+	function tellSent(event) {
+		const { type, key, target } = event, at = event.composedPath()[0], button = type === "click" && at.closest?.("button,input");
+		if (type === "keydown" ? key !== "Enter" || at.type !== "password" : type === "click" && !(button && isButton(button) && isSign(button))) return;
+		const kept = signing;
+		signing = null;
+		if (signs(type === "submit" ? target : button || at) && signing) {
+			const user = signing.user ?? [...every(document)].find((el) => el.matches("input[readonly]") && (el.form ?? null) === (signing.password?.form ?? null));
+			globalThis.${BINDING}?.("sent " + JSON.stringify({ user: user?.value ?? "", password: signing.password?.value ?? "" }));
+		}
+		signing = kept;
+	}
+	for (const type of ["submit", "click", "keydown"]) addEventListener(type, tellSent, true);
 	/** Fills it in, at once and without the keyboard: no letter goes elsewhere. */
 	function sign(values) {
 		for (const what of ["user", "password"].filter((what) => values[what] && signing[what])) {
