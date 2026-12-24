@@ -355,7 +355,10 @@ test("a yes for all commands of a session: they ask as in Bypass, but for a fold
 		for (const line of lines) expect(JSON.stringify(await now(line)), line).toBe(before.get(line) as string);
 		for (const line of [...nameless, "npm test", "rm a.txt"]) expect(await now(line), line).toEqual([]);
 		for (const line of ["rm $x", "npm publish", "git push origin main", "echo x > .git/config"]) expect((await now(line)).length, line).toBeGreaterThan(0);
-		for (const line of [`cat ${elsewhere}/a.txt`, `foo $(cat ${elsewhere}/a.txt)`, `foo < ${elsewhere}/a.txt`, `for f in ${elsewhere}/*; do foo "$f"; done`]) expect((await now(line)).map(({ again }) => again?.keys[0].slice(0, 5)), line).toEqual(["read:"]);
+		for (const line of [`cat ${elsewhere}/a.txt`, `foo $(cat ${elsewhere}/a.txt)`, `foo < ${elsewhere}/a.txt`, `cat < ${elsewhere}/a.txt`, `sort < ${elsewhere}/a.txt`, `grep x < ${elsewhere}/a.txt`,
+			`< ${elsewhere}/a.txt wc -l`, `cd web < ${elsewhere}/a.txt; foo $x`, `(cat) < ${elsewhere}/a.txt; foo $x`, `while read -r l; do echo "$l"; done < ${elsewhere}/a.txt`, `cat <> ${elsewhere}/a.txt`,
+			...["-a ", "-a", "-0a ", "--arg-file=", "--arg-file "].map((option) => `xargs ${option}${elsewhere}/a.txt echo`), `xargs -a ${elsewhere}/a.txt`, `x=$(< ${elsewhere}/a.txt); foo "$x"`, `for f in ${elsewhere}/*; do foo "$f"; done`]) expect((await now(line)).map(({ again }) => again?.keys[0].slice(0, 5)), line).toEqual(["read:"]);
+		for (const line of ["cat < a.txt; foo $x", "sort < web/../a.txt; foo $x", "cat < /dev/null; foo $x", "xargs -a a.txt echo"]) expect(await now(line), line).toEqual([]);
 		// In Plan mode nothing changes, nor for another session or a turn with words from elsewhere, which is offered none.
 		expect((await look("foo $x")).inPlan).not.toBe(true);
 		expect(await now("foo $x", { ...context, session: { ...session, id: "another" } })).toHaveLength(1);

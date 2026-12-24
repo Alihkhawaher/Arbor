@@ -65,7 +65,7 @@ class Reader {
 		let called = false;
 		let listed = false;
 		const end = (before: string) => {
-			if (command.words.length || command.writes.length || command.calls.length || command.sets) this.commands.push(command);
+			if (command.words.length || command.writes.length || command.reads.length || command.calls.length || command.sets) this.commands.push(command);
 			command = blank(before);
 			called = false;
 		};
@@ -159,7 +159,10 @@ class Reader {
 			command.fed = true;
 			if (!sign.endsWith("<<<")) command.reads.push(name);
 		}
-		else command.writes.push({ name, adds: sign.includes(">>") });
+		else {
+			command.writes.push({ name, adds: sign.includes(">>") });
+			if (sign.endsWith("<>")) command.reads.push(name); // Both.
+		}
 		return true;
 	}
 
