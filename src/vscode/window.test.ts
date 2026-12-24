@@ -98,6 +98,20 @@ test("the row of the tab in front is marked, but only once VS Code has the rows"
 	expect(code.view!.lost).toBe(0);
 });
 
+test("a change waits while VS Code is still fetching: what is under a row isn't lost", async () => {
+	const { made, row } = await start([{ id: "a", title: "One", project: "hats" }]);
+	made.projects = [{ id: "hats", name: "Hats", folder: "/hats" }];
+	made.tell({ type: "changed", what: "projects" });
+	await code.run("arbor.open", row("s:a"));
+	for (let time = 0; time < 40; time++) {
+		made.change("a", { title: `Name ${time}` });
+		await pause(25);
+	}
+	await until(() => code.view!.has.find(({ id }) => id === "s:a")?.info?.title === "Name 39");
+	await until(() => code.view!.selection[0]?.id === "s:a");
+	expect(code.view!.lost).toBe(0);
+});
+
 test("providers' icons show only where sessions run on more than one", async () => {
 	const model = (provider: string) => ({ provider, model: `${provider}-model` });
 	const { items, made } = await start([{ id: "a", model: model("x") }, { id: "b", model: model("x") }]);

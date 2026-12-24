@@ -40,8 +40,8 @@ export interface Backend {
 	stopJob(session: string, job: string): Promise<void>;
 	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late does nothing.
 	compact(session: string): Promise<void>;
-	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<void>; // Only while it rests.
-	undoRestore(session: string): Promise<void>; // Takes the last `restore` back, once.
+	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
+	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, once.
 	projects(): Promise<Project[]>;
 	saveProject(project: Project): Promise<Project>;
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
