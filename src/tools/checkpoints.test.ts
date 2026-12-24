@@ -42,12 +42,13 @@ async function made(files: Record<string, string>, { repository = true, commit =
 	const host = madeUpHost({ data, list: [session] });
 	host.settings["checkpoints.on"] = true;
 	points.host = host;
-	const workspace = new OwnWorkspace(changes, points, new Skills([]));
+	const workspace = new OwnWorkspace(points, new Skills([]));
 	workspace.host = host;
 	const tool = (name: string, content: string | null) => {
 		changes.keep("one", at(name));
 		if (content === null) rmSync(at(name));
 		else write(name, content);
+		changes.wrote("one", at(name));
 	};
 	return { top, data, at, write, text, session, changes, points, host, workspace, tool, state: async () =>
 		(await git(top, "status", "--porcelain=v2", "--branch")) + (await git(top, "stash", "list")) };
@@ -273,6 +274,7 @@ test("a restore that fails halfway, many files, and submodules", async () => {
 	expect(p.text("a.txt")).toBe("2");
 
 	// Together their names are longer than a command line may be.
+	await p.points.make(p.session, 2, never);
 	for (let n = 0; n < 600; n++) p.changes.keep("one", p.at(`${"long-name-".repeat(9)}${n}`));
 	p.tool("b.txt", "changed");
 	await p.points.restore(p.session, 1);

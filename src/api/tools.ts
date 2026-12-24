@@ -121,12 +121,16 @@ export interface ToolSource {
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }
 
+/** A file, from the session's folder on, that a restore left as it is: something else changed it, or it is unclear who did. */
+export interface Stayed { path: string; why: "changed" | "unclear" }
+
 /** The files as they were before each message. `src/tools` does it, the engine says when. */
 export interface Checkpoints {
 	/** Before the first request that answers this message. Gives what the user should know: a file left out, none possible. */
 	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null>;
-	restore(session: SessionInfo, item: number): Promise<void>; // Fails when there is no copy.
-	undo(session: SessionInfo): Promise<void>; // Takes the last restore back, once.
+	/** Takes back what the session itself did to the files since then; gives what stayed. Fails when there is no copy. */
+	restore(session: SessionInfo, item: number): Promise<Stayed[]>;
+	undo(session: SessionInfo): Promise<Stayed[]>; // Takes the last restore back, once, by the same rule.
 	forget(session: string): Promise<void>;
 }
 

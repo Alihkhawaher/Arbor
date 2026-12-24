@@ -1,15 +1,17 @@
 /** The project's files before each message, as git trees with an index and a store of the session's own: the user's index, commits and
- * hooks are never touched. What git doesn't hold is put back from the copies that `changes` keeps. */
+ * hooks are never touched. A restore takes back only what the session itself did, see `history.ts`. */
 
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import type { Checkpoints, Host, SessionInfo } from "../api";
+import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
-import { LARGE, type Before, type Changes } from "./changes";
-import { entryAt, isFar, isInside, readOwn, realPath, shown, slashes, upFrom, writeWhole } from "./files";
+import { LARGE, print, printOf, type Before, type Changes } from "./changes";
+import { entryAt, isFar, isInside, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
+import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
+import { isAlive } from "./processes";
 import { set } from "./words";
 
 /** So many files go into one pack: a file for each is some ms of a virus scanner's time. */
@@ -24,11 +26,11 @@ const MOST_BYTES = 2 ** 30;
 const BUILT = set("target dist build out node_modules __pycache__ .next coverage");
 
 interface State {
-	trees: Record<string, string>; // By the message's number.
-	left?: Record<string, string>; // What was there and isn't in the tree: the name of the file that lists it.
-	undo: { tree: string | null; copies: Before[]; left?: string } | null;
+	turns: Turn[];
+	undo: number | null; // The restore that can be taken back, by its place among the turns.
 	told: string[]; // What the user was told: once is enough.
 }
+const DAY = 24 * 3600 * 1000;
 /** `left`: too large, too many, or not to be read. `out`: all that isn't in the tree, also what git ignores; a folder ends with a slash. */
 interface Taken { tree: string; left: string[]; out: string[] }
 interface Repository {
@@ -42,7 +44,6 @@ interface Repository {
 
 const exactly = (repository: Repository): Repository =>
 	({ ...repository, env: { ...repository.env, ...repository.exact.env }, how: repository.exact.settings });
-const plain = (bytes: Buffer) => bytes.toString("latin1").replaceAll("\r", "");
 const names = (answer: Answer) => answer.out.toString().split("\0").filter(Boolean);
 /** Whether a name is one of these, or lies in a folder of them. */
 const among = (some: string[]) => {
@@ -54,6 +55,8 @@ const isRule = (name: string) => /(?:^|\/)\.gitignore$/.test(name);
 export class OwnCheckpoints implements Checkpoints, Copies {
 	host: Host | null = null;
 	private readonly running = new Map<string, Promise<unknown>>();
+	/** The turns that run in this program, by session: their places in the list. */
+	private readonly open = new Map<string, number>();
 
 	constructor(private readonly folder: string, private readonly changes: Changes) {}
 
@@ -65,7 +68,11 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 	}
 
 	private file = (session: string, name: string) => join(this.folder, session, name);
-	state = (session: string): State => readOwn(this.file(session, "state.json"), { trees: {}, undo: null, told: [] });
+	private state(session: string): State {
+		const none: State = { turns: [], undo: null, told: [] };
+		const own = readOwn(this.file(session, "state.json"), none);
+		return own.turns ? own : none; // Else it is from before there were turns.
+	}
 	private save(session: string, state: State): void {
 		mkdirSync(join(this.folder, session), { recursive: true });
 		writeWhole(this.file(session, "state.json"), JSON.stringify(state));
@@ -166,18 +173,24 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 	}
 
 	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null> {
+		const began = Date.now();
 		return this.alone(session.id, async () => {
-			this.changes.begin(session.id, item);
-			if (this.host?.setting("checkpoints.on") === false) return null;
 			const state = this.state(session.id);
-			delete state.trees[item];
+			const last = state.turns[this.open.get(session.id) ?? -1]; // A message that came while it worked begins a turn of its own.
+			if (last) last.ended = began;
+			const turn: Turn = { item, began, ended: null, by: process.pid, from: null, to: null, out: null, plain: false,
+				alone: !this.isCrowded(session, began) };
+			this.open.set(session.id, state.turns.push(turn) - 1);
+			this.changes.begin(session.id, state.turns.length - 1);
+			this.save(session.id, state); // At once: other sessions look whether this one works.
+			if (this.host?.setting("checkpoints.on") === false) return null;
 			let said: string | null = "There is no git repository here, so a restore brings back only files that Arbor's own tools changed.";
 			try {
 				const repository = await this.repository(session);
 				if (repository) {
 					const { tree, left, out } = await this.take(session, repository, signal);
-					state.trees[item] = tree;
-					state.left = { ...state.left, [item]: this.list(session.id, out) };
+					[turn.from, turn.out] = [tree, this.list(session.id, out)];
+					if (last?.from) [last.to, last.alone] = [tree, last.alone && !this.isCrowded(session, last.began)];
 					said = left.length ? `Not in the checkpoints, as they are too large or can't be read: ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${count(left.length - 5, "other")}` : ""}.` : null;
 				}
 			} catch (error) {
@@ -189,6 +202,41 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			this.save(session.id, state);
 			return said;
 		});
+	}
+
+	/** Whether another session has worked in the folder since then, in this window or another one. */
+	private isCrowded(session: SessionInfo, since: number): boolean {
+		return neighbours(session, this.host?.sessions() ?? []).some((other) => {
+			if (isBusy(other)) return true;
+			const written = statSync(this.file(other.id, "state.json"), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+			return written > since - DAY && this.state(other.id).turns.some(({ began, ended, by }) =>
+				(ended ?? ((by === process.pid ? this.open.has(other.id) : isAlive(by)) ? Date.now() : began)) >= since);
+		});
+	}
+
+	/** The turn is over. `isUnseen`: something ran in it that doesn't say which files it changed. */
+	ended(session: SessionInfo, isUnseen: boolean): void {
+		const at = Date.now();
+		void this.alone(session.id, () => this.close(session, at, isUnseen)).catch(() => {}); // What it changed isn't known then.
+	}
+	/** Until all is written down. */
+	rest = () => Promise.all(this.running.values());
+
+	private async close(session: SessionInfo, ended = Date.now(), isUnseen = true): Promise<void> {
+		const state = this.state(session.id);
+		const turn = state.turns[this.open.get(session.id) ?? -1];
+		this.open.delete(session.id);
+		if (!turn) return;
+		turn.ended = ended;
+		turn.plain = !this.changes.unseen.delete(session.id) && !isUnseen;
+		this.save(session.id, state);
+		const repository = turn.from && !turn.plain ? await this.repository(session) : null;
+		if (!repository || !turn.from) return;
+		// What git ignores by now was changed all the same.
+		const also = names(await this.need(repository, ["ls-tree", "-r", "-z", "--name-only", turn.from]));
+		turn.to = (await this.take(session, repository, undefined, also)).tree;
+		turn.alone &&= !this.isCrowded(session, turn.began);
+		this.save(session.id, state);
 	}
 
 	now(session: SessionInfo, paths: string[], signal: AbortSignal): Promise<string> {
@@ -236,9 +284,23 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		}));
 	}
 
-	/** Makes the session's folder as a tree has it. What is in neither stays, and what was there and couldn't be taken into it (`list`),
-	 * what git ignored by its rules, and what there is no copy of now. */
-	private async put(session: SessionInfo, repository: Repository, { tree: from, left }: Taken, to: string, list?: string): Promise<void> {
+	/** With the folders that are empty then. */
+	private remove(session: SessionInfo, path: string): void {
+		if (entryAt(path)?.isDirectory()) return; // One that has come back in its place.
+		rmSync(path, { force: true });
+		const own = realPath(session.folder);
+		for (let folder = dirname(path); folder !== own && isInside(own, folder); folder = dirname(folder)) {
+			try {
+				rmdirSync(folder);
+			} catch {
+				break; // Something else is in it.
+			}
+		}
+	}
+
+	/** Makes the session's folder as a tree has it. What is in neither stays, and what git ignored by its rules, and what there is no
+	 * copy of now. */
+	private async put(session: SessionInfo, repository: Repository, { tree: from, left }: Taken, to: string): Promise<void> {
 		const { top } = repository;
 		const own = relative(top, realPath(session.folder)) || ".";
 		const changed = names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", from, to, "--", slashes(own)]));
@@ -250,18 +312,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			else if (!left.includes(changed[at + 1])) back.push({ id, name: changed[at + 1] });
 		}
 		await this.need(repository, ["read-tree", "-m", "-i", to]);
-		const remove = (name: string) => {
-			if (entryAt(join(top, name))?.isDirectory()) return; // One that has come back in its place.
-			rmSync(join(top, name), { force: true });
-			for (let folder = dirname(join(top, name)); folder !== realPath(session.folder) && isInside(session.folder, folder);
-				folder = dirname(folder)) {
-				try {
-					rmdirSync(folder);
-				} catch {
-					break; // Something else is in it.
-				}
-			}
-		};
+		const remove = (name: string) => this.remove(session, join(top, name));
 		// Files of our own store are there as they were. The user's store has them as git turned them, so git turns them back.
 		const alone = { ...repository, env: { ...repository.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: "" } };
 		const write = async (files: typeof back) => {
@@ -277,8 +328,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		// Git's rules first: what they ignore again was never in a tree.
 		await write(back.filter(({ name }) => isRule(name)));
 		gone.filter(isRule).forEach(remove);
-		const wasThere = among(list && existsSync(this.file(session.id, list)) ? readFileSync(this.file(session.id, list), "utf8").split("\0") : []);
-		const rest = gone.filter((name) => !isRule(name) && !wasThere(name));
+		const rest = gone.filter((name) => !isRule(name));
 		// It takes no literal names, and fails when it ignores none.
 		const rules = { ...repository, env: { ...repository.env, GIT_LITERAL_PATHSPECS: "0" } };
 		const answer = await this.run(rules, ["check-ignore", "-z", "--stdin"], rest.map((name) => `./${name}`).join("\0"));
@@ -288,96 +338,268 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		await write(back.filter(({ name }) => !isRule(name)));
 	}
 
-	/** `save` gets the way back before anything is changed: it may fail halfway. */
-	private async swap(session: SessionInfo, { tree, copies, left }: NonNullable<State["undo"]>, save: (undo: State["undo"]) => void):
-		Promise<void> {
-		const repository = tree ? await this.repository(session) : null;
-		if (tree && !repository) throw new Error("The project's git repository isn't there any more.");
-		if (!repository || !tree) {
-			save({ tree: null, copies: this.changes.now(session.id, copies) });
-			return this.changes.restore(session.id, copies);
+	/** The objects that git has under these names, `<tree>:<path>` or an id. */
+	private async objects(repository: Repository, asked: string[]): Promise<(string | null)[]> {
+		if (!asked.length) return [];
+		const answer = await this.need(repository, ["cat-file", "--batch-check"], asked.map((one) => `${/\n/.test(one) ? "?" : one}\n`).join(""));
+		return answer.out.toString().split("\n").map((row) => /^(\w+) (?:blob|tree) \d+$/.exec(row)?.[1] ?? null);
+	}
+
+	private async contents(repository: Repository, ids: string[]): Promise<Map<string, Buffer>> {
+		const found = new Map<string, Buffer>();
+		const all = [...new Set(ids)];
+		for (let at = 0; at < all.length; at += 200) {
+			const { out } = await this.need(repository, ["cat-file", "--batch"], all.slice(at, at + 200).map((id) => `${id}\n`).join(""));
+			for (let from = 0; from < out.length; ) {
+				const end = out.indexOf(10, from);
+				const [id, , size] = out.toString("latin1", from, end).split(" ");
+				if (size === undefined) throw new Error("The copy of the files is damaged, so nothing was changed.");
+				found.set(id, out.subarray(end + 1, end + 1 + Number(size)));
+				from = end + 2 + Number(size);
+			}
 		}
-		if (!(await this.run(repository, ["rev-parse", "--verify", "--quiet",
-			`${tree}^{tree}`])).ok) throw new Error("The copy of the files is damaged, so nothing was changed.");
-		// What git ignores by now, and would be written over, needs its copy as well.
-		const also = names(await this.need(repository, ["ls-tree", "-r", "-z", "--name-only", tree]));
-		const taken = await this.take(session, repository, undefined, also);
-		save({ tree: taken.tree, copies: this.changes.now(session.id, copies), left: this.list(session.id, taken.out) });
-		await this.put(session, repository, taken, tree, left);
-		// Git may turn a file's line ends. Our own copy has them as they were; else it counts only for what no tree holds.
-		const held = await this.held(repository, [taken.tree, tree], copies.map(({ path }) => path));
-		const isSame = ({ path, copy }: Before) =>
-			copy !== null && existsSync(path) && plain(readFileSync(path)) === plain(this.changes.content(session.id, copy));
-		this.changes.restore(session.id, copies.filter((one, at) => !held[at] || isSame(one)));
+		return found;
 	}
 
-	/** Which of these paths are files in one of the trees. They go by git's input: there may be more than fit in a command line. */
-	private async held(repository: Repository, trees: string[], paths: string[]): Promise<boolean[]> {
-		const { top } = repository;
-		const real = paths.map(realPath);
-		const inside = real.filter((path) => isInside(top, path) && !path.includes("\n"));
-		const asked = inside.flatMap((path) => trees.map((tree) => `${tree}:${slashes(relative(top, path))}\n`));
-		const answer = await this.need(repository, ["cat-file", "--batch-check"], asked.join(""));
-		const rows = answer.out.toString().split("\n");
-		const found = new Set(inside.filter((_, at) => trees.some((_, n) => / blob \d+$/.test(rows[at * trees.length + n]))));
-		return real.map((path) => found.has(path));
+	/** What happened to each file in these turns, by its whole path. `now`: the files as they are, for a turn whose end nobody saw. */
+	private async steps(session: SessionInfo, repository: Repository | null, turns: Turn[], first: number, now: string | null):
+		Promise<ByPath<Step[]>> {
+		const found = new ByPath<Step[]>();
+		const add = (path: string, step: Step) => void found.set(path, [...(found.get(path) ?? []), step]);
+		const inGit = repository ? turns.map((turn, at) => {
+			const to = turn.to ?? turns.slice(at + 1).find(({ from }) => from)?.from ?? now;
+			return at >= first && !turn.plain && turn.from && to && turn.from !== to ? `${turn.from} ${to}` : "";
+		}) : [];
+		const diffs = new Map<string, string[]>();
+		if (repository && inGit.some(Boolean)) {
+			const own = slashes(relative(repository.top, realPath(session.folder))) || ".";
+			let rows: string[] = [];
+			for (const part of names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", "--stdin", "--", own],
+				inGit.filter(Boolean).map((pair) => `${pair}\n`).join("")))) {
+				const [, pair, row] = /^(?:(\w{40,} \w{40,})\n)?([^]*)$/.exec(part) as RegExpExecArray;
+				if (pair) diffs.set(pair, rows = []);
+				rows.push(row);
+			}
+		}
+		const [copies, folder] = [this.changes.of(session.id), realPath(session.folder)];
+		for (let at = first; at < turns.length; at++) {
+			const { item, to, alone, plain, out } = turns[at];
+			const isClear = to !== null && alone;
+			const written = new Map(copies.filter(({ turn }) => turn === at).map((one) => [spelled(realPath(one.path)), one]));
+			const byTool = ({ path, copy, mode, after, mixed }: Before) => add(found.nameOf(realPath(path)), {
+				before: copy === null ? null : { print: print(this.changes.content(session.id, copy)), copy, mode },
+				after: after === undefined || after === "?" ? "?" : after === null ? null : { print: after }, sure: !mixed && after !== undefined, own: true });
+			const rows = diffs.get(inGit[at] ?? "") ?? [];
+			const wasThere = rows.length && out && existsSync(this.file(session.id, out)) ? among(readFileSync(this.file(session.id, out), "utf8").split("\0")) : () => false;
+			for (let row = 0; row + 1 < rows.length; row += 2) {
+				const [old, mode, was, id] = rows[row].slice(1).split(" ");
+				const path = join(repository?.top ?? "", rows[row + 1]);
+				// Git ignored it before, or it is the commit of another repository.
+				if (/^160000$/.test(old) || /^160000$/.test(mode) || (/^0+$/.test(old) && wasThere(rows[row + 1]))) continue;
+				const one = written.get(spelled(path));
+				if (one && !isClear) continue;
+				written.delete(spelled(path));
+				found.nameOf(path);
+				add(path, { before: /^0+$/.test(old) ? null : { id: was, mode: old }, after: /^0+$/.test(mode) ? null : { id, mode }, sure: isClear, own: false });
+			}
+			const rest = [...written.values()];
+			// Where a tree says all, a file that is in it and not among the rows is as it was. A restore writes down the others.
+			const isIn = (path: string) => repository && isClear && !plain && item !== null && isInside(folder, realPath(path));
+			const known = repository ? await this.objects(repository, rest.map(({ path }) =>
+				(isIn(path) ? `${to}:${slashes(relative(repository.top, realPath(path)))}` : "?"))) : [];
+			rest.forEach((one, at) => known[at] || byTool(one));
+		}
+		return found;
 	}
 
-	restore(session: SessionInfo, item: number): Promise<void> {
-		return this.alone(session.id, async () => {
-			const state = this.state(session.id);
-			const copies = this.changes.since(session.id, item);
-			const tree = state.trees[item] ?? null;
-			if (!tree && !copies.length) throw new Error("There is no copy of the files from before this message.");
-			await this.swap(session, { tree, copies, left: state.left?.[item] }, (undo) => this.save(session.id, { ...state, undo }));
+	/** What stands there now, by the tree of now where the file is in it. */
+	private async asNow(repository: Repository | null, taken: Taken | null, paths: string[]): Promise<Side[]> {
+		const nameOf = (path: string) => slashes(relative(repository?.top ?? "", path));
+		const ids = repository && taken ? await this.objects(repository, paths.map((path) =>
+			(isInside(repository.top, path) ? `${taken.tree}:${nameOf(path)}` : "?"))) : [];
+		return paths.map((path, at) => {
+			const found = entryAt(path);
+			if (ids[at] && !found?.isDirectory()) return { id: ids[at], mode: "" };
+			// The same name in another case is another file for git. Of a folder each file has a place of its own here.
+			const real = realPath(path);
+			if (!found || found.isDirectory() || (real !== path && spelled(real) === spelled(path))) return null;
+			try {
+				const found = printOf(path);
+				return found === null || found === "?" ? "?" : { print: found };
+			} catch {
+				return "?"; // Another program has it open.
+			}
 		});
 	}
 
-	undo(session: SessionInfo): Promise<void> {
+	/** A tree with these files instead of those that `base` has. */
+	private async treeOf(session: SessionInfo, repository: Repository, base: string | null, files: Map<string, Side>): Promise<string> {
+		if (base && !files.size) return base;
+		const index = this.file(session.id, "index-next");
+		rmSync(index, { force: true });
+		const at = { ...repository, env: { ...repository.env, GIT_INDEX_FILE: index } };
+		if (base) await this.need(at, ["read-tree", base]);
+		const rows = [...files].map(([name, side]) =>
+			(side && side !== "?" && "id" in side ? `${side.mode} ${side.id}\t${name}` : `0 ${"0".repeat(base?.length ?? 40)}\t${name}`));
+		// What is taken out goes first: a file may stand where a folder was.
+		await this.need(at, ["update-index", "--add", "--replace", "-z", "--index-info"], rows.sort().map((row) => `${row}\0`).join(""));
+		const tree = (await this.need(at, ["write-tree"])).out.toString().trim();
+		rmSync(index, { force: true });
+		return tree;
+	}
+
+	/**
+	 * Takes back what the session did since a turn began. A file stays when something else changed it, or may have. All is written down
+	 * before anything is changed, as a turn of its own: that is the way back, also when it fails halfway.
+	 */
+	private async back(session: SessionInfo, state: State, first: number, isUndo: boolean): Promise<Stayed[]> {
+		const { turns } = state;
+		const trees = [...new Set(turns.slice(first).flatMap(({ from, to }) => [from, to]).filter((tree) => tree !== null))];
+		const repository = trees.length ? await this.repository(session) : null;
+		if (trees.length && !repository) throw new Error("The project's git repository isn't there any more.");
+		if (repository && (await this.objects(repository, trees.map((tree) => `${tree}^{tree}`))).slice(0, trees.length).includes(null))
+			throw new Error("The copy of the files is damaged, so nothing was changed.");
+		const nameOf = (path: string) => slashes(relative(repository?.top ?? "", path));
+		let taken = repository && (await this.take(session, repository));
+		const steps = await this.steps(session, repository, turns, first, taken?.tree ?? null);
+		const paths = [...steps.keys()];
+		let now = await this.asNow(repository, taken, paths);
+		// What git ignores by now, and would be written over, needs its copy as well.
+		const also = repository ? paths.filter((path, at) => isInside(repository.top, path) && now[at] && now[at] !== "?" && "print" in now[at]) : [];
+		if (repository && also.length) {
+			taken = await this.take(session, repository, undefined, also.map(nameOf));
+			now = await this.asNow(repository, taken, paths);
+		}
+		const open = paths.flatMap((path, at) => openIn(steps.get(path) ?? [], now[at]));
+		const prints = new Map(repository && open.length ? [...(await this.contents(repository, open))].map(([id, bytes]) => [id, print(bytes)]) : []);
+		const stayed: Stayed[] = [];
+		const files = new Map<string, Side>();
+		let copies: Before[] = [];
+		for (const [at, path] of paths.entries()) {
+			const [{ before, own }] = steps.get(path) as Step[];
+			const said = verdict(steps.get(path) as Step[], now[at], prints);
+			if (said === "changed" || said === "unclear") stayed.push({ path: shown(realPath(session.folder), path), why: said });
+			if (said !== "back" || before === "?") continue;
+			if (!own) files.set(nameOf(path), before);
+			else copies.push({ turn: turns.length, path, copy: before && "copy" in before ? before.copy ?? null : null,
+				...(before && "copy" in before && { mode: before.mode }) });
+		}
+		const goes = new Set([...[...files].filter(([, side]) => !side).map(([name]) => join(repository?.top ?? "", name)),
+			...copies.filter(({ copy }) => !copy).map(({ path }) => path)]);
+		// Nor is a file written where a folder has come with files of others in it, or below what is a file now.
+		const known = new Map<string, boolean>();
+		const isBelowFile = (folder: string): boolean => {
+			const found = known.get(folder) ?? upFrom(folder).some((above) => !goes.has(above) && entryAt(above)?.isDirectory() === false);
+			known.set(folder, found);
+			return found;
+		};
+		const isBlocked = (path: string) => isBelowFile(dirname(path))
+			|| (entryAt(path)?.isDirectory() === true && readdirSync(path, { recursive: true, withFileTypes: true })
+				.some((one) => !one.isDirectory() && !goes.has(join(one.parentPath, one.name))));
+		const blocked = new Set([...[...files].filter(([, side]) => side).map(([name]) => join(repository?.top ?? "", name)),
+			...copies.filter(({ copy }) => copy).map(({ path }) => path)].filter(isBlocked));
+		for (const path of blocked) {
+			files.delete(nameOf(path));
+			stayed.push({ path: shown(realPath(session.folder), path), why: "changed" });
+		}
+		copies = copies.filter(({ path }) => !blocked.has(path));
+		const time = Date.now();
+		const turn: Turn = { item: null, began: time, ended: time, by: process.pid, from: taken?.tree ?? null,
+			to: repository && taken ? await this.treeOf(session, repository, taken.tree, files) : null,
+			out: taken && this.list(session.id, taken.out), plain: !taken, alone: true };
+		const own = copies.map(({ path, copy }): Before => ({ ...this.changes.copyOf(session.id, turns.length, path),
+			after: copy && print(this.changes.content(session.id, copy)) }));
+		if (!isUndo) state.undo = turns.length;
+		turns.push(turn);
+		this.changes.add(session.id, own);
+		this.save(session.id, state);
+		const rules = (are: boolean) => copies.filter(({ path }) => isRule(slashes(path)) === are)
+			.forEach((one) => (one.copy ? this.changes.restore(session.id, one) : this.remove(session, one.path)));
+		try {
+			rules(true);
+			if (repository && taken && turn.to) await this.put(session, repository, taken, turn.to);
+			rules(false);
+		} catch (error) {
+			// What was done of it can still be taken back.
+			if (repository) turn.to = await this.take(session, repository).then(({ tree }) => tree, () => turn.to);
+			for (const one of own) one.after = printOf(one.path);
+			this.changes.add(session.id, []);
+			this.save(session.id, state);
+			throw error;
+		}
+		return stayed;
+	}
+
+	restore(session: SessionInfo, item: number): Promise<Stayed[]> {
+		return this.alone(session.id, async () => {
+			await this.close(session).catch(() => {});
+			const state = this.state(session.id);
+			const first = state.turns.findLastIndex((turn) => turn.item === item);
+			if (first < 0 || (!state.turns[first].from && !this.changes.since(session.id, first).length))
+				throw new Error("There is no copy of the files from before this message.");
+			return this.back(session, state, first, false);
+		});
+	}
+
+	undo(session: SessionInfo): Promise<Stayed[]> {
 		return this.alone(session.id, async () => {
 			const state = this.state(session.id);
-			if (!state.undo) throw new Error("There is no restore to take back.");
-			await this.swap(session, state.undo, () => {}); // Until it is through, it can be tried again.
+			if (state.undo === null) throw new Error("There is no restore to take back.");
+			const stayed = await this.back(session, state, state.undo, true); // Until it is through, it can be tried again.
 			state.undo = null;
 			this.save(session.id, state);
+			return stayed;
 		});
 	}
 
 	async forget(session: string): Promise<void> {
 		await this.alone(session, async () => rmSync(join(this.folder, session), { recursive: true, force: true }));
-		this.running.delete(session);
+		for (const map of [this.running, this.open]) map.delete(session);
 		this.changes.forget(session);
 	}
 
-	/** What is different from before the session's first message: paths from the folder's repository on, with their first tree. */
-	changed(session: SessionInfo): Promise<{ top: string; tree: string;
-		rows: { path: string; state: string; added: number; removed: number }[] } | null> {
+	/** What the session changed, by whole paths: each file before its first change and after its last one. */
+	changed(session: SessionInfo): Promise<{ path: string; before: Side; after: Side; added: number | null; removed: number | null }[]> {
 		return this.alone(session.id, async () => {
-			const [first] = Object.entries(this.state(session.id).trees).sort(([a], [b]) => Number(a) - Number(b));
-			const repository = first ? await this.repository(session) : null;
-			if (!repository) return null;
-			const now = (await this.take(session, repository)).tree;
-			const what = ["diff-tree", "-r", "-z", "--no-renames", "--ignore-cr-at-eol"];
-			const [states, sizes] = await Promise.all(["--name-status", "--numstat"]
-				.map(async (how) => names(await this.need(repository, [...what, how, first[1], now]))));
-			const stateOf = new Map(states.flatMap((state, at) => (at % 2 ? [] : [[states[at + 1], state]])));
-			const rows = sizes.map((line) => {
-				const [added, removed, ...rest] = line.split("\t");
-				const path = rest.join("\t");
-				return { path, state: stateOf.get(path) ?? "M", added: Number(added) || 0, removed: Number(removed) || 0,
-					isSame: added === "0" && removed === "0" };
-			}).filter(({ state, isSame }) => state !== "M" || !isSame);
-			return { top: repository.top, tree: first[1], rows };
+			const { turns } = this.state(session.id);
+			const repository = turns.some(({ from }) => from) ? await this.repository(session) : null;
+			const running = turns[this.open.get(session.id) ?? -1];
+			const last = turns.at(-1);
+			const now = repository && last?.from && !last.to && !last.plain ? (await this.take(session, repository)).tree : null;
+			if (running?.from && now) [running.to, running.alone] = [now, running.alone && !this.isCrowded(session, running.began)];
+			const steps = await this.steps(session, repository, turns, 0, now);
+			const rows = [...steps].map(([path, all]) => ({ path, all: all.filter(({ sure }) => sure) })).filter(({ all }) => all.length)
+				.map(({ path, all }) => ({ path, before: all[0].before, after: all[all.length - 1].after }));
+			// Git counts the lines of those that it has.
+			const isGits = (side: Side) => side === null || (side !== "?" && "id" in side);
+			const both = repository ? rows.filter(({ before, after }) => isGits(before) && isGits(after)) : [];
+			const sizes = new Map<string, [string, string]>();
+			if (repository && both.length) {
+				const trees: string[] = [];
+				for (const side of ["before", "after"] as const) trees.push(await this.treeOf(session, repository, null,
+					new Map(both.filter((row) => row[side]).map((row) => [slashes(relative(repository.top, row.path)), row[side]]))));
+				for (const line of names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", "--ignore-cr-at-eol", "--numstat", ...trees]))) {
+					const [added, removed, ...name] = line.split("\t");
+					sizes.set(name.join("\t"), [added, removed]);
+				}
+			}
+			return rows.flatMap((row) => {
+				if (!both.includes(row)) return { ...row, added: null, removed: null };
+				const size = sizes.get(slashes(relative(repository?.top ?? "", row.path)));
+				if (!size || (row.before && row.after && size.join() === "0,0")) return [];
+				return { ...row, added: Number(size[0]) || 0, removed: Number(size[1]) || 0 };
+			});
 		});
 	}
 
-	/** A file as the first tree has it; null when it isn't there. */
-	async first(session: SessionInfo, path: string): Promise<Buffer | null> {
-		const [first] = Object.entries(this.state(session.id).trees).sort(([a], [b]) => Number(a) - Number(b));
-		const repository = first ? await this.repository(session) : null;
-		if (!repository || !isInside(repository.top, realPath(path))) return null;
-		const answer = await this.run(repository,
-			["cat-file", "blob", `${first[1]}:${slashes(shown(repository.top, realPath(path)))}`]);
-		return answer.ok ? answer.out : null;
+	/** The bytes of one side; null when it isn't there. What the tools wrote has no copy of its own: it is what stands there. */
+	async content(session: SessionInfo, path: string, side: Side): Promise<Buffer | null> {
+		if (side === null) return null;
+		if (side !== "?" && "id" in side) {
+			const repository = await this.repository(session);
+			return (repository && (await this.contents(repository, [side.id])).get(side.id)) ?? null;
+		}
+		if (side !== "?" && side.copy) return this.changes.content(session.id, side.copy);
+		return statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : null;
 	}
 }
