@@ -127,7 +127,9 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 		"one that is to be left running, the user's stop, and a session that is gone": async () => {
 			const context = contextFor(shell);
 			context.foreign = true;
-			await run(context, wait(60), { run_in_background: true });
+			expect((await run(context, wait(60), { run_in_background: true })).left).toBe(true);
+			// One that only says so isn't.
+			expect((await run(context, "echo 'It is left running'")).left).toBeUndefined();
 			context.host.jobs[0].stop();
 			expect(await until(() => context.host.sent.length > 0)).toBe(true);
 			expect(context.host.sent[0].from.by).toBe("elsewhere");
