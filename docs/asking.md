@@ -34,9 +34,10 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
-| Another computer's files (`\\server\...`) | asks each time | asks each time |
+| Another computer's files (`\\server\...`), also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
+| Loading a page again that a form led to | asks as the form did | asks as the form did |
 | An MCP tool that says it only reads | runs | runs |
 | Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |

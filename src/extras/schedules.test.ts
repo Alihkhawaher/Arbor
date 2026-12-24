@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Args, Schedule, State } from "../api";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { claim } from "./disk";
 import { Timetable } from "./schedules";
 
 const MINUTE = 60_000;
@@ -280,6 +281,42 @@ test("a run of one turn lets none go off", async () => {
 	await stop();
 });
 
+test("a time that the disk doesn't take is shown, not passed over in silence", async () => {
+	const folder = tempFolder();
+	expect(claim(join(folder, "x"))).toBe(true);
+	expect(claim(join(folder, "x"))).toBe(false);
+	expect(() => claim(join(folder, "gone", "x"))).toThrow("ENOENT");
+
+	// The folder is away just when the time is to be noted.
+	let away = false;
+	let now = at("2026-12-24T07:30");
+	const clock = { get now() {
+		if (away) renameSync(folder, `${folder}-away`);
+		away = false;
+		return now;
+	} };
+	const { save, info, host, timetable, stop } = program(folder, clock);
+	await save();
+	now = at("2026-12-24T08:00");
+	host.told.length = 0;
+	away = true;
+	timetable.look();
+	renameSync(`${folder}-away`, folder);
+	expect(host.started).toEqual([]);
+	expect(await info()).toMatchObject({ on: true, last: { at: now, what: "failed", session: null } });
+	expect((await info()).last?.why).toContain("can't write");
+	expect(host.told).toEqual([{ type: "changed", what: "schedules" }]);
+
+	// What came of it can't be written down: the session begins all the same, and the page has it.
+	mkdirSync(join(folder, "a.last", "x"), { recursive: true });
+	timetable.look();
+	await sleep(700);
+	expect(host.started.length).toBe(1);
+	expect((await info()).last).toMatchObject({ what: "began", session: "started-1" });
+	rmSync(join(folder, "a.last"), { recursive: true });
+	await stop();
+});
+
 /** A program of its own, which goes through the minutes with the others; what it begins it writes down. */
 const CHILD = `
 const [folder, log, from, mark] = process.argv.slice(-4);
@@ -361,5 +398,8 @@ test("the model's tool always asks, shows all of it, and does nothing in Plan", 
 	expect(await check({ do: "remove", id })).toMatchObject({ title: 'Remove the schedule "Post"', needs: [{ always: true }] });
 	expect((await tool.run({ do: "remove", id }, context)).text).toBe("Removed. There is no schedule.");
 	expect(clock.now).toBe(at("2026-12-24T07:30"));
+	// Another computer's folder isn't looked for before the yes.
+	const far = (await check({ ...args, folder: "//server.example/share" })).needs?.at(-1);
+	expect([far?.always, far?.why.includes("on another computer")]).toEqual([true, true]);
 	await stop();
 });

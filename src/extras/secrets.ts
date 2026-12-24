@@ -28,9 +28,10 @@ export class Hidden {
 			.replace(/(\\?")([^"\\\n]{1,60})\1(\s*:\s*)(?:\1((?:\\\\\\"|(?!\1)(?:\\[^]|[^\\]))*)(?:\1|\\?$)|(-?\d[\w.+-]*))/g, (all, quote, name, between, words, digits) =>
 				(hides(name, words ?? digits) ? `${quote}${name}${quote}${between}${quote}${HIDDEN}${quote}` : all))
 			.replace(/([\w.%[\]-]{1,60})=([^&\s"'<>;]+)/g, (all, name, value) => (hides(name, value) ? `${name}=${HIDDEN}` : all))
-			// A form with files.
-			.replace(/(form-data;[^\r\n]*?\bname="([^"\r\n]+)"[^\r\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n)([^]*?)(?=\r?\n--|$)/g, (all, head, name, value) => (hides(name, value) ? head + HIDDEN : all))
-			.replace(/\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, HIDDEN)
+			// A form with files. With an end to all that repeats before the value: the text can be a page's, made to take long.
+			.replace(/((?<![^\n])[^\r\n]{0,60}?form-data;(?:[^"\r\n]{0,60}"[^"\r\n]{0,300}";){0,3}?[^"\r\n]{0,60}?\bname="([^"\r\n]{1,200})"[^\r\n]{0,1000}(?:\r?\n[^\r\n]{1,1000}){0,8}\r?\n\r?\n)([^]*?)(?=\r?\n--|$)/g,
+				(all, head, name, value) => (hides(name, value) ? head + HIDDEN : all))
+			.replace(/(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, HIDDEN)
 			.replace(/\b(Bearer|Basic) [\w.~+/=-]{8,}/g, `$1 ${HIDDEN}`);
 	}
 
