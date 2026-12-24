@@ -2,9 +2,10 @@
 // crashes takes nothing else along. One request comes in: { op: "describe" | "run", file, action, args, connector, data }.
 // Out go { type: "log", text }, { type: "secret", id, op, name, value }, and at the end one of
 // { type: "result", value }, { type: "refused", text } (the guard's check said no) and { type: "error", text }.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import Module from "node:module";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const send = (message) => new Promise((done) => (process.send ? process.send(message, () => done()) : done()));
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -75,12 +76,26 @@ function describe(action) {
 }
 
 const waiting = new Map();
-function secret(op, name, value) {
+const given = new Set(); // The secrets that this call had in its hands.
+async function secret(op, name, value) {
 	const id = waiting.size + 1;
-	return new Promise((done, fail) => {
+	const had = await new Promise((done, fail) => {
 		waiting.set(id, { done, fail });
 		void send({ type: "secret", id, op, name: String(name), value });
 	});
+	given.add(had);
+	return had;
+}
+
+/** Whether a secret stands in a text: as it is, as in JSON, in an address or in base64. Short ones as in `hider`. */
+function holdsSecret(text) {
+	const all = [text, ...(text.match(/[\w+/-]{6,}/g) ?? []).map((part) => Buffer.from(part, "base64").toString())];
+	return [...given].filter((one) => one.length >= 4).some((one) =>
+		[one, JSON.stringify(one).slice(1, -1), encodeURIComponent(one)].some((form) => all.some((where) => {
+			if (one.length >= 8) return where.includes(form);
+			return where.split(form).some((before, at, parts) =>
+				at < parts.length - 1 && !/[\p{L}\p{N}_]$/u.test(before) && !/^[\p{L}\p{N}_]/u.test(parts[at + 1]));
+		})));
 }
 
 function context({ connector, data }) {
@@ -97,7 +112,12 @@ function context({ connector, data }) {
 		connector, dataDir: data, log, fetch: (url, init) => fetch(url, init),
 		settings: {
 			all, get: (name, other) => all()[name] ?? other,
-			set: (name, value) => writeFileSync(file, `${JSON.stringify({ ...all(), [name]: value }, null, "\t")}\n`),
+			set: (name, value) => {
+				if (holdsSecret(JSON.stringify({ [name]: value })))
+					throw new Error(`The setting wasn't kept: a secret stands in it, and settings are plain text in a file. Keep it with `
+						+ "ctx.secrets.set.");
+				writeFileSync(file, `${JSON.stringify({ ...all(), [name]: value }, null, "\t")}\n`);
+			},
 		},
 		secrets: {
 			get: (name, why) => secret("get", name, why && String(why)), set: (name, value) => secret("set", name, String(value)),
@@ -117,7 +137,45 @@ async function refusal(action, args, ctx) {
 	}
 }
 
+/** Refuses code that the tests don't count for: Arbor only sees a change of the files in the connector's folder (`filesOf`). */
+function look(url, root) {
+	if (!url.startsWith("file:")) return;
+	const file = realpathSync(fileURLToPath(url));
+	const parts = relative(root, file).split(/[\\/]/);
+	if (isAbsolute(relative(root, file)) || parts.length > 7 || parts.some((part) => ["..", "node_modules", ".git"].includes(part)))
+		throw new Error(`${file} isn't loaded: nobody would notice when it changes after the tests. Code belongs in the connector's own `
+			+ "folder, not in node_modules and at most six folders deep.");
+}
+
+function onlyOwn(root) {
+	if (Module.registerHooks) {
+		return void Module.registerHooks({
+			resolve(name, from, next) {
+				const found = next(name, from);
+				look(found.url, root);
+				return found;
+			},
+		});
+	}
+	// Node before 22.15 and 23.5: `import` and `require` each in its own way.
+	Module.register(`data:text/javascript,${encodeURIComponent(`import { realpathSync } from "node:fs";
+		import { isAbsolute, relative } from "node:path"; import { fileURLToPath } from "node:url";
+		${look}
+		export async function resolve(name, from, next) {
+			const found = await next(name, from);
+			look(found.url, ${JSON.stringify(root)});
+			return found;
+		}`)}`);
+	const find = Module._resolveFilename;
+	Module._resolveFilename = function (...asked) {
+		const found = find.apply(this, asked);
+		if (isAbsolute(found)) look(pathToFileURL(found).href, root);
+		return found;
+	};
+}
+
 async function handle(request) {
+	onlyOwn(realpathSync(dirname(request.file)));
 	const loaded = await import(pathToFileURL(request.file).href);
 	const actions = loaded.actions ?? loaded.default?.actions ?? loaded.default;
 	if (!Array.isArray(actions))

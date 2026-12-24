@@ -3,6 +3,7 @@
  * models, else the media server in the settings. No model is ever chosen here: the chat's model reads the list and names one.
  */
 
+import { dirname, join } from "node:path";
 import type { Host, Provider, SessionInfo } from "../../api";
 import { nearby } from "../../net";
 import { clip, type Fields, isFields, JsonFile, textOf, within } from "../util";
@@ -59,6 +60,7 @@ function addressOf(typed: string): string {
 
 export class Offers {
 	private readonly kept: JsonFile;
+	private readonly bound: JsonFile; // The server that the key in the vault was typed in for: { server, changed }.
 	private readonly resting = new Map<string, number>();
 	private readonly asking = new Map<string, Promise<void>>();
 	private readonly waited = new Set<string>(); // A turn has waited for these.
@@ -69,12 +71,14 @@ export class Offers {
 
 	constructor(file: string, private readonly vault: VaultStore) {
 		this.kept = new JsonFile(file);
+		this.bound = new JsonFile(join(dirname(file), "media-key.json"));
 	}
 
 	/** Asks every server that could have some, so that the first chat has their tools. */
 	start(host: Host): void {
 		this.host = host;
 		this.setting = this.ofSettings();
+		void this.ownerOf(this.setting).catch(() => {}); // Now, as the address may be another one when the key is needed.
 		for (const url of this.all()) this.look(url);
 	}
 
@@ -85,6 +89,7 @@ export class Offers {
 	renew(what: "providers" | "settings" | "vault"): void {
 		if (!this.host) return;
 		const now = this.ofSettings();
+		if (what === "vault") void this.ownerOf(now).catch(() => {});
 		const urls = what === "providers" ? this.all()
 			: what === "vault" ? this.all().filter((url) => this.refused.has(url)) // It may be the key that was missing.
 			: now === this.setting ? [] : [now];
@@ -184,8 +189,24 @@ export class Offers {
 		return models;
 	}
 
+	/** For which server the vault's key is: the one that stood in the settings when it was typed in. Empty: there is no key. */
+	private async ownerOf(url: string): Promise<string> {
+		const { changed } = (url ? await this.vault.list() : []).find(({ name }) => name === KEY) ?? {};
+		if (!changed) return "";
+		if (this.bound.read().changed !== changed)
+			this.bound.change((all) => void Object.assign(all, { server: new URL(url).origin, changed }));
+		return textOf(this.bound.read().server);
+	}
+
 	private async place(url: string): Promise<Place> {
-		if (url === this.ofSettings()) return { url, key: (await this.vault.get(KEY, "media")) ?? "" };
+		if (url === this.ofSettings()) {
+			const owner = await this.ownerOf(url);
+			if (owner && owner !== new URL(url).origin)
+				return { url, key: "", why: `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has `
+					+ `to type `
+					+ `in the one for this server.` };
+			return { url, key: owner && ((await this.vault.get(KEY, "media")) ?? "") };
+		}
 		const own = this.host?.providers().find((provider) => this.ofProvider(provider) === url);
 		return { url, key: (own && (await this.host?.server(own.id))?.secrets.key) ?? "" };
 	}

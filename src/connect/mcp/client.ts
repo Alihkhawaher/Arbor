@@ -195,7 +195,8 @@ export class Client {
 	}
 
 	private take(message: Message): void {
-		const { id, method } = message;
+		const { id } = message;
+		const method = textOf(message.method);
 		const params = isFields(message.params) ? message.params : {};
 		if (method) {
 			if (method === "notifications/tools/list_changed") this.listChanged();

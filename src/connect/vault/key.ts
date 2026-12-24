@@ -2,7 +2,8 @@
  * The vault's key: 32 random bytes that the operating system keeps for the user, so that the extension and the command line
  * program both reach it and a copy of the data folder is worth nothing. A small file beside the vault says where it is:
  *
- * - Windows: in that file itself, sealed for this user of this computer (DPAPI), through the PowerShell that comes with Windows.
+ * - Windows: in that file itself, sealed for this user of this computer (DPAPI), through the PowerShell that comes with Windows,
+ *   also where a policy keeps .NET from it.
  * - macOS: in the login keychain, through `security`.
  * - Linux: in the desktop's keyring, through `secret-tool`.
  * - Where there is none of these (a server, a container): in that file, which only the user may read.
@@ -36,12 +37,27 @@ const run: Run = (program, args, input) => new Promise((done) => {
 	child.stdin.end(input);
 });
 
-function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string) {
-	const shell = ofWindows("WindowsPowerShell", "v1.0", "powershell.exe");
-	const code = "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;"
-		+ "$b=[Convert]::FromBase64String([Console]::In.ReadLine());"
-		+ `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${what}($b,$null,'CurrentUser'))`;
-	return run(shell, ["-NoProfile", "-NonInteractive", "-Command", code], `${base64}\n`);
+async function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string): Promise<{ code: number | null; out: string }> {
+	const ask = (code: string, input: string) => run(
+		ofWindows("WindowsPowerShell", "v1.0", "powershell.exe"),
+		["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';${code}`], `${input}\n`,
+	);
+	const first = await ask("Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadLine());"
+		+ `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${what}($b,$null,'CurrentUser'))`, base64);
+	if (first.code === 0 && first.out) return first;
+	// On a company's computer PowerShell may be held to its own commands. These make and open the very same seal, but of a text:
+	// each two bytes are a letter of it, and travel as its number.
+	const bytes = Buffer.from(base64, "base64");
+	if (what === "Protect") {
+		const letters = Array.from({ length: bytes.length / 2 }, (_, at) => bytes.readUInt16LE(at * 2)).join(" ");
+		const { code, out } = await ask("$t=-join(@($input)[0].Split(' ')|%{[char][int]$_});"
+			+ "ConvertTo-SecureString $t -AsPlainText -Force|ConvertFrom-SecureString", letters);
+		return { code, out: Buffer.from(out, "hex").toString("base64") };
+	}
+	const { code, out } = await ask("$s=ConvertTo-SecureString @($input)[0];"
+		+ "$c=New-Object System.Management.Automation.PSCredential('k',$s);"
+		+ "($c.GetNetworkCredential().Password.ToCharArray()|%{[int]$_}) -join ' '", bytes.toString("hex"));
+	return { code, out: Buffer.from(new Uint16Array(out.split(" ").map(Number)).buffer).toString("base64") };
 }
 
 async function keep(key: string, system: string, run: Run): Promise<Place> {
@@ -49,9 +65,11 @@ async function keep(key: string, system: string, run: Run): Promise<Place> {
 	if (system === "win32") {
 		const { code, out } = await dpapi("Protect", run, key);
 		if (code === 0 && out) return { in: "windows", sealed: out };
-		// Windows always has a place for it, so this passes; a key in the open would stay.
+		// Never in the open instead: it would stay so, and most often this passes.
 		throw new Error(
-			`Windows didn't seal the vault's key (PowerShell ended with ${code ?? "no word"}). Nothing was kept. Try again.`
+			`Windows didn't seal the vault's key, and nothing was kept: its PowerShell `
+				+ `${code === null ? "couldn't be started" : `ended with ${code}`}. Try again. If that doesn't help, a policy of `
+				+ `this computer forbids it: whoever looks after the computer has to allow powershell.exe for you.`
 		);
 	} else if (system === "darwin") {
 		await run("security", ["-i"], `add-generic-password -s ${SERVICE} -a ${id} -l "Arbor's vault" -w ${key}\n`);
@@ -137,6 +155,6 @@ export async function vaultKey(
 	if (key.length === 32) return key;
 	throw new Error(place.in === "windows"
 		? "Windows doesn't open the vault's key now. The secrets are still there; if the key was made by another user or on "
-			+ "another computer, only that one can read them."
+			+ "another computer, only that one can read them. A policy that forbids PowerShell can be the reason as well."
 		: `The vault's key can't be had from ${WHERE[place.in] ?? "its place"} now. Is it locked? The secrets are still there.`);
 }

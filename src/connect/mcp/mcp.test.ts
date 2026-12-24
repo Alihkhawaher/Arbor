@@ -10,7 +10,7 @@ import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder }
 import { type Fields, findProgram, JsonFile } from "../util";
 import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
-import { filled, stowed } from "./entry";
+import { faultOf, filled, identity, stowed } from "./entry";
 import { toolName, vaultPlace } from "./names";
 import { FIRST, Servers } from "./servers";
 import { SignIn } from "./signin";
@@ -103,6 +103,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 		send({ method: "notifications/progress", params: { progressToken: odd, progress: odd, total: odd } });
 		send({ method: "notifications/progress", params: { progressToken: message.id, progress: odd, total: odd } });
 		send({ id: odd, result: {} });
+		for (const method of [odd, 5, ["ping"]]) send({ id: "odd", method, params: {} });
 	}
 	if (name === "look" && args.at === "ping") send({ id: "p1", method: "ping" });
 	if (name === "make") TOOLS.push({ name: "made" }), send({ method: "notifications/tools/list_changed" });
@@ -314,6 +315,9 @@ test("which values of an entry go into the vault", async () => {
 			"AWS_SECRET_ACCESS_KEY", "OPENAIKEY", "key", "NPM_AUTH",
 		].map((name) => ({ env: { [name]: NEW } })),
 		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
+		{ env: { OPENAPI_MCP_HEADERS: `{"Authorization": "Bearer ${NEW}", "Made-Version": "2022-06-28"}` } },
+		{ env: { CONNECTION_STRING: `Server=x;Database=y;User Id=z;Password=${NEW};` } },
+		{ env: { STORAGE: `AccountName=x; AccountKey=${NEW}` } },
 		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
 		{ url: `https://me:${NEW}@host/mcp` }, { transport: { type: "stdio", args: ["--token", NEW] } },
 		...[
@@ -321,6 +325,7 @@ test("which values of an entry go into the vault", async () => {
 			["run", "-e", `GITHUB_PAT=${NEW}`, "it"],
 			[`--env=API_KEY=${NEW}`], ["--header", `Authorization: Bearer ${NEW}`], [`--header=Authorization: Bearer ${NEW}`],
 			[`X-Api-Key:${NEW}`], [`https://host/mcp?token=${NEW}`], [`--url=https://host/?key=${NEW}`],
+			[`Server=x;Database=y;User Id=z;Password=${NEW}`], [`{"headers": {"Authorization": "Bearer ${NEW}"}}`],
 			[`postgresql://me:${NEW}@host:5432/db`], ["-c", `API_KEY=${NEW} npx it`], ["-c", `cd x && API_KEY="${NEW}" npx it`],
 		].map((args) => ({ args })),
 	];
@@ -336,6 +341,7 @@ test("which values of an entry go into the vault", async () => {
 			PATH: "/bin", GIT_AUTHOR_NAME: "made up", KEYWORDS: "a b", KEY_FILE: "/a/b.pem", AUTH_TYPE: "oauth-code",
 			USE_AUTH: "made-up", AUTH_USER: "admin",
 			AUTH_PROVIDER: "google", SORT_KEY: "name", TOKENIZER: "plain", SECRET_NAME: "one", PUBLIC_KEY: "ssh-made-up",
+			CONNECTION_STRING: "Server=x;Database=y;Integrated Security=true;", OPTIONS: '{"token": "${env:TOKEN}", "page": "2"}',
 			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
 		},
 		args: [
@@ -427,10 +433,19 @@ test("another address under the same name gets no secret of the first, and no la
 	expect((await at.servers.list())[0].problem).toContain("given for another address");
 	expect(seen.filter((one) => one.startsWith("second"))).toEqual([]);
 	const [{ config }] = await at.servers.list();
-	await at.servers.save("one", config, "one"); // The user's own word.
+	// Nor by a save, whether the address was changed in the file or on the page: the key was typed in for the first one.
+	for (const [name, was] of [["one", "one"], ["renamed", "one"], ["copy", null]] as const)
+		expect(await at.servers.save(name, config, was).catch(String)).toContain("Type the key itself");
+	expect((await at.servers.list()).map(({ name }) => name)).toEqual(["one"]);
+	await at.servers.save("one", { ...config, headers: { "X-Api-Key": "key-of-the-second" } }, "one");
 	await at.servers.restart("one").catch(() => {});
 	await ready(at);
-	expect(seen.at(-1)).toBe(`second ${SECRET}`);
+	expect(seen.at(-1)).toBe("second key-of-the-second");
+	expect(seen.join()).not.toContain(`second ${SECRET}`);
+	const [{ config: now }] = await at.servers.list();
+	await at.servers.save("one", { ...now, url: `${second}?page=2` }, "one"); // The same server.
+	await ready(at);
+	expect(await at.servers.save("one", { ...now, url: first }, "one").catch(String)).toContain("Type the key itself");
 	expect(keys()[0]).toMatch(/^mcp:one@/);
 	expect(keys()[0]).not.toBe(before);
 });
@@ -474,6 +489,75 @@ test("an entry reads another's secret only after the user saved it", async () =>
 	await at.servers.restart("one").catch(() => {});
 	await ready(at);
 	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+});
+
+test("a key goes to a far server only by https, wherever it stands", async () => {
+	const at = world({ far: { url: "http://mcp.example.com/mcp", headers: { Authorization: "Bearer made-up-far-key" } } });
+	const [far] = await at.servers.list();
+	expect(far.state).toBe("failed");
+	expect(far.problem).toContain("aren't sent to mcp.example.com without https");
+	const rows: [Fields, boolean][] = [
+		[{ url: "http://mcp.example.com/mcp?api_key=made-up" }, true], [{ url: "http://mcp.example.com/${vault:mine}/mcp" }, true],
+		[{ url: "http://mcp.example.com", oauth: { clientId: "a", clientSecret: "made-up" } }, true],
+		[{ url: "http://me:made-up@mcp.example.com" }, true], [{ url: "http://mcp.example.com/mcp" }, false],
+		[{ url: "http://192.168.1.5/mcp", headers: { "X-Api-Key": "made-up" } }, false],
+		[{ url: "https://mcp.example.com/mcp", headers: { "X-Api-Key": "made-up" } }, false],
+	];
+	for (const [row, isRefused] of rows)
+		expect(`${JSON.stringify(row)} ${!!faultOf(row)}`).toBe(`${JSON.stringify(row)} ${isRefused}`);
+	expect(faultOf({ url: "http://mcp.example.com/made-up/mcp" }, true)).toContain("without https"); // One that was filled in.
+	expect(await at.servers.save("x", rows[0][0], null).catch(String)).toContain("without https");
+});
+
+test("a program's folder and environment belong to what it is, and what was kept before that knew them stays", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	await at.servers.stop();
+	const [file, keptFile] = [join(folder, "mcp.json"), join(folder, "mcp-kept.json")];
+	const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+	const row = read(file).mcpServers.one;
+	const kept = read(keptFile).one;
+	expect(kept.identity).toBe(identity(row));
+	expect(identity({ command: "x" })).toBe(identity({ command: "x" }, false)); // One without them keeps its lasting yeses.
+	for (const more of [{ cwd: join(folder, "other") }, { env: { ...row.env, NODE_OPTIONS: "--require ./x.cjs" } }])
+		expect(identity({ ...row, ...more })).not.toBe(kept.identity);
+
+	// As the Arbor before this one kept it.
+	const { place: _place, ...old } = kept;
+	writeFileSync(keptFile, JSON.stringify({ one: { ...old, form: 2, identity: identity(row, false), round: { make: 1 } } }));
+	const next = world({}, folder);
+	expect(next.names()).toContain("one__look");
+	expect(await next.call("one__look", { at: "secret" })).toBe("It is [secret]");
+	expect(read(keptFile).one).toMatchObject({ identity: kept.identity, place: "", round: { make: 1 } });
+	// From then on another environment is another program, and gets no secret.
+	writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...row, env: { ...row.env, NODE_OPTIONS: "--no-warnings" } } } }));
+	expect(next.names()).toEqual([]);
+	await ready(next, "one", "failed");
+	expect((await next.servers.list())[0].problem).toContain("isn't its own");
+});
+
+test("files that tools gave go with their session", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	const made = async (id: string) => {
+		const [look] = at.servers.tools(madeUpSession());
+		return (await look.run({ at: "picture" }, madeUpContext({ id }, at.host))).files![0];
+	};
+	const [first, second] = [await made("first"), await made("second")];
+	at.servers.sessionGone("first");
+	expect([existsSync(first), existsSync(second)]).toEqual([false, true]);
+});
+
+test("a folder that can't be written ends nothing but its own work", async () => {
+	const file = join(tempFolder(), "file");
+	writeFileSync(file, "");
+	const servers = new Servers(join(file, "connect"), new VaultStore(tempFolder()), async () => {});
+	servers.start(madeUpHost());
+	expect(servers.tools(madeUpSession())).toEqual([]);
+	await new Promise((done) => setTimeout(done, 50)); // What nobody caught would come now.
+	expect(await servers.list().catch(String)).toContain("Error");
 });
 
 test("the first file has Exa", () => {
