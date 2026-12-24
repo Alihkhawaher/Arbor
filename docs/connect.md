@@ -66,8 +66,25 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 
 ## The vault
 
-Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
+Sign-ins, cards, keys and notes, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
 
+| Kind | Stands open on its page | Hidden | Who gets it |
+| --- | --- | --- | --- |
+| Sign-in | site, user | password, key of the one-time codes | Arbor's browser, on this site only: user and password |
+| Card | holder, valid until, the last four digits | number, code | nobody but the user |
+| Key | nothing | its value | connectors, MCP servers and Arbor itself |
+| Note | nothing | its text | nobody but the user |
+
+- **A sign-in goes to its own site and nowhere else.** A site is a whole origin, `https://shop.example`: not `www.shop.example`, no other
+  port, and no `http://` except on this computer. There it is filled in without a question. Anywhere else it is refused, and that stands in
+  the log. The site is sealed with the password, so nobody can point it to another one from outside.
+- **A sign-in typed by hand** in Arbor's browser is compared with those in the vault: new, the same, or with another password. It is kept
+  only when the user says so. Comparing alone isn't logged.
+- An entry keeps its name and its kind. A key made for connectors is asked for by its name; a sign-in has never the name of a key.
+- Nothing in the vault asks before each use.
+- The first start of an Arbor that knows these kinds makes a copy of the vault as it was, `vault-before-kinds.db` beside it, sealed with
+  the same key. All that was in the vault is a key and keeps its name. The copy stays until the user deletes it, with what is removed from
+  the vault later.
 - **No model sees a value.** It sees names, and can ask the user to type one in (`vault_ask`). Connectors, MCP servers and providers
   read them in the program. If a connector gives one back, it is cut out of the answer, in base64 and in an address too. One of
   fewer than eight characters is cut out only as a whole word, and one of fewer than four not at all.
