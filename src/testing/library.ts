@@ -478,7 +478,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),
 			session("spring", "Get the reminder ready for spring", 2, { state: "working", asking: "bypass", jobs: [{ id: "j1", kind: "command", title: "npm run preview", since: NOW - 8000, until: null, log: "/made-up/preview.log" }, { id: "j2", kind: "timer", title: "Look whether the build is through", since: NOW, until: NOW + 4 * MINUTE, log: null }], queued: [{ id: "q1", text: "Also check the plain text version" }] }),
 			session("arabic", "ترجمة رسالة التذكير", 3, { state: "working", parent: "spring", origin: { by: "session", session: "spring" } }),
-			session("done", "Smaller pictures for the app", 4), session("slow", "Why the search is slow with umlauts", 125, { model: { provider: "harbour", model: "lighthouse-large" } }),
+			session("done", "Smaller pictures for the app", 4, { turn: 200_000 }), session("slow", "Why the search is slow with umlauts", 125, { model: { provider: "harbour", model: "lighthouse-large" } }),
 			session("catalogue", "Read the old catalogue", 4000, { state: "failed" }), session("key", "Mail through our own server", 9000, { state: "waitsForYou", project: null, folder: "/made-up/mail" }),
 		],
 		begins: { where, version: "5.0.0", place: at, kept: null, folders: [FOLDER] },

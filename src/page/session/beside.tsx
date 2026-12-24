@@ -181,6 +181,7 @@ export function Numbers({ info, live, numbers, children }: { info: SessionInfo; 
 			{state === "waitsForOthers" && "Waits for what runs beside it"}
 			{state === "failed" && <span className="less">Failed</span>}
 			{state === "idle" && usage && `Done ${since(info.updated)}`}
+			{numbers && info.turn && (state === "failed" || (state === "idle" && usage)) && `, took ${lasted(info.turn)}`}
 		</>
 	);
 	const reads = live?.phase === "reading" ? live.speed : usage?.readSpeed;

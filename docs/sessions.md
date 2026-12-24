@@ -56,7 +56,8 @@ A session without a project works in the folder that is open in VS Code, or wher
     "used ssh" or "may have used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
   - *Steps*: a line for each step, with the changes in files open. *Everything*: commands and what they said, all open.
   - *Commands and what they said*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
-    called *Own*. What the last request cost stands with the times and speeds, so *Simple* doesn't show it.
+    called *Own*. With the times and speeds stands also how long the last turn took, without the time in which it
+    waited for you, and what the last request cost: *Simple* doesn't show them.
   - *Context: how full it is* is a switch of its own, on from the start, which no view changes: the bar and the number beside the
     button that sends. Switched off, a bar without the number still comes when only 5 % of the window are left before the older part is
     made shorter.

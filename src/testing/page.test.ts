@@ -2775,6 +2775,24 @@ describe("the page", () => {
 		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
 	});
 
+	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
+		const status = () => run<string>("document.querySelector('.speeds .status').textContent");
+		await open("done", (program) => program.update("done", { updated: Date.now() - 250_000 }));
+		expect(await status()).toBe("Done 4 min ago, took 3:20");
+		made.update("done", { state: "working" });
+		await browser.rest();
+		expect(await status()).toBe("Works, Esc stops");
+		made.update("done", { state: "failed", turn: 9000 });
+		await browser.rest();
+		expect(await status()).toBe("Failed, took 9 s");
+		await made.backend.set("look.shows", []);
+		await browser.rest();
+		expect(await status()).toBe("Failed");
+		// From an Arbor before it was counted.
+		await open("slow");
+		expect(await status()).toBe("Done 2 h ago");
+	});
+
 	inPage("the place in the chat stays when it shows more or less", async () => {
 		await open("done", (program) => {
 			program.chats.done = Array.from({ length: 40 }, (_, turn): Item[] => [
