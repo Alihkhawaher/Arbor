@@ -819,6 +819,19 @@ describe("the page", () => {
 		await browser.key("Escape");
 		await run(`getSelection().selectAllChildren(${last}.querySelector("p"))`);
 		expect(await theirs(`${last}.querySelector("p")`)).toBe(true);
+		// What is marked elsewhere changes nothing here; in the user's own message it is the same.
+		expect(await theirs(`${last}.querySelector("li")`)).toBe(false);
+		await browser.key("Escape");
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		expect(await theirs("document.querySelector('.mine')")).toBe(false);
+		await browser.key("Escape");
+		await run("getSelection().selectAllChildren(document.querySelector('.mine'))");
+		expect(await theirs("document.querySelector('.mine')")).toBe(true);
+		// Where the browser lets no page copy, that is said.
+		await run("getSelection().removeAllRanges(), Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })");
+		await run("document.querySelector('.mine .copying button').click()");
+		await browser.until("document.body.textContent.includes('Nothing was copied')");
 	});
 
 	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {
@@ -918,29 +931,29 @@ describe("the page", () => {
 		};
 		await ownBoard();
 		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
-		for (const begin of [() => browser.click(".mine", "right"), () => run(`${more}.focus(); ${more}.click()`)]) {
-			const own = await select();
-			expect(own).toContain("cover it with a test.");
-			expect(own).toContain("Thought");
-			await begin();
-			await browser.until("document.querySelector('[role=menu]')");
-			await browser.rest();
-			expect(await selected()).toBe(own);
-			const menu = await drawn(".float");
-			await browser.key("Escape");
-			await browser.until("!document.querySelector('[role=menu]')");
-			expect(await selected()).toBe(own);
-			// It looks as it does where nothing is selected.
-			await run("getSelection().removeAllRanges()");
-			await begin();
-			await browser.until("document.querySelector('[role=menu]')");
-			await browser.rest();
-			expect((await drawn(".float")) === menu).toBe(true);
-			await browser.key("Escape");
-		}
-		// A press in the menu leaves the selection, too. "Copy the message" there is the whole of it.
+		// By its button: over what is marked the right mouse button brings the browser's own.
+		const begin = () => run(`${more}.focus(); ${more}.click()`);
 		const own = await select();
-		await browser.click(".mine", "right");
+		expect(own).toContain("cover it with a test.");
+		expect(own).toContain("Thought");
+		await begin();
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.rest();
+		expect(await selected()).toBe(own);
+		const menu = await drawn(".float");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('[role=menu]')");
+		expect(await selected()).toBe(own);
+		// It looks as it does where nothing is selected.
+		await run("getSelection().removeAllRanges()");
+		await begin();
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.rest();
+		expect((await drawn(".float")) === menu).toBe(true);
+		await browser.key("Escape");
+		// A press in the menu leaves the selection, too. "Copy the message" there is the whole of it.
+		await select();
+		await begin();
 		await browser.until("document.querySelector('[role=menu]')");
 		await browser.click("[role=menuitem]");
 		await browser.rest();

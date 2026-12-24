@@ -32,7 +32,7 @@ A session without a project works in the folder that is open in VS Code, or wher
   dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
-  their names. Over a link and over what is marked stands the browser's own menu.
+  their names. Over a link and over what is marked stands the browser's own menu, in every message.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.

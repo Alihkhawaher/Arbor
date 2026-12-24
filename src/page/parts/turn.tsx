@@ -3,14 +3,14 @@ import { ChevronRight, MoreHorizontal } from "../../view/icons";
 import { Button } from "./button";
 import { isEscOurs } from "./keys";
 import { Mark, type MarkState } from "./mark";
-import { MenuButton, type MenuItems, useMenu } from "./menu";
+import { isTheirs, MenuButton, type MenuItems, useMenu } from "./menu";
 
 /** Your message, or one from elsewhere. `items`: what can be done with it, by its button and by the right mouse button. */
 export function Mine({ children, items }: { children?: Child; items?: () => MenuItems }) {
 	const { open, menu } = useMenu(items ?? (() => []), "This message");
 	return (
 		<>
-			<div className="mine" onContextMenu={items && open}>
+			<div className="mine" onContextMenu={items && ((event) => isTheirs(event) || open(event))}>
 				{items && <MenuButton icon={<MoreHorizontal size={16} />} label="This message" items={items} />}
 				{children}
 			</div>
