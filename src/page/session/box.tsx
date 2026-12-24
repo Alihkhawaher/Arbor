@@ -195,7 +195,7 @@ export function wantedAt(text: string, caret: number): { sign: "@" | "/"; words:
 
 /** Files after "@", skills after "/". The keyboard stays in the message; arrows, Enter and Tab are for the list while it is there. */
 function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | null }, onText: (text: string) => void) {
-	const [found, setFound] = useState<{ from: number; to: number; list: { value: string; about: string }[] } | null>(null);
+	const [found, setFound] = useState<{ text: string; from: number; to: number; list: { value: string; about: string }[] } | null>(null);
 	const [on, setOn] = useState(0);
 	const asked = useRef(0);
 	const caret = useRef(-1);
@@ -208,21 +208,23 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		const box = field.current;
 		const wanted = box && box.selectionStart === box.selectionEnd ? wantedAt(box.value, box.selectionStart) : null;
 		if (!wanted || !box) return setFound(null);
-		const to = box.selectionStart;
+		const to = box.selectionStart, text = box.value;
 		const list = await (wanted.sign === "@"
 			? arbor.workspace.find(folder, wanted.words, 12).then((paths) => paths.map((path) => ({ value: `@${path}`, about: "" })))
 			: arbor.workspace.skills(folder).then((skills) => skills.filter(({ name }) => name.toLowerCase().includes(wanted.words.toLowerCase())).slice(0, 12).map(({ name, about }) => ({ value: `/${name}`, about })))
 		).catch(() => []);
 		if (own !== asked.current) return;
 		setOn(0);
-		setFound(list.length ? { from: wanted.from, to, list } : null);
+		setFound(list.length ? { text, from: wanted.from, to, list } : null);
 	};
 	useEffect(() => {
 		const box = field.current;
-		const soon = () => void look();
+		// Only when the page has heard of the letter, too: drawn before that, the text without it is put back into the field.
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const soon = () => (clearTimeout(timer), (timer = setTimeout(look)));
 		box?.addEventListener("input", soon);
 		box?.addEventListener("click", soon);
-		return () => (box?.removeEventListener("input", soon), box?.removeEventListener("click", soon));
+		return () => (clearTimeout(timer), box?.removeEventListener("input", soon), box?.removeEventListener("click", soon));
 	}, [folder]);
 	const pick = (value: string) => {
 		const box = field.current;
@@ -234,10 +236,12 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		box.focus();
 	};
 	const onKeyDown = (event: Happening<KeyboardEvent>) => {
-		if (!found || event.nativeEvent.isComposing) return;
+		// The list comes a moment after the letter. Until then Enter picks nothing from the one before, and after a space it is for the message.
+		const box = field.current;
+		if (!found || !box || event.nativeEvent.isComposing || !wantedAt(box.value, box.selectionStart)) return;
 		const to = event.key === "Home" || event.key === "End" ? -1 : nextIndex(event.key, on, found.list.length);
 		if (to >= 0) setOn(to);
-		else if (event.key === "Enter" || event.key === "Tab") pick(found.list[on].value);
+		else if (event.key === "Enter" || event.key === "Tab") box.value === found.text && pick(found.list[on].value);
 		else if (event.key === "Escape") setFound(null);
 		else return;
 		event.preventDefault();

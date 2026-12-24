@@ -557,6 +557,9 @@ button.line-row:hover { background: var(--hover); }
 }
 .speeds > :first-child { margin-right: auto; }
 .speeds b { font-weight: 600; color: var(--quiet); }
+.shows { display: flex; align-items: center; gap: 6px; color: var(--quiet); }
+.shows > .switch { width: 28px; height: 16px; padding: 2px; }
+.shows > .switch[aria-checked="true"]::after { margin-inline-start: 12px; }
 .speeds .waits { color: var(--wait); font-weight: 600; }
 .speeds .working { color: var(--accent); font-weight: 600; }
 
