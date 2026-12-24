@@ -15,6 +15,8 @@ export type Args = Record<string, unknown>;
 export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
+	/** What it gives comes from outside: the web, the browser, an MCP server, a connector. `ToolContext.outside` has what follows. */
+	outside?: true;
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
 	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
 	named?(args: Args): Args;
@@ -64,6 +66,11 @@ export interface ToolResult {
 export interface ToolContext {
 	session: SessionInfo; // As it is now: its folder, its mode.
 	foreign: boolean; // Words from elsewhere are in this turn: what a tool starts now wakes the session as "elsewhere", too.
+	/**
+	 * A result of a tool that is `outside` came in since the user's last message, here or in a session whose words are in this turn; making the
+	 * chat shorter doesn't end it. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
+	 */
+	outside: boolean;
 	signal: AbortSignal; // The user's stop.
 	host: Host;
 	output(text: string): void; // Shows more output while it runs.

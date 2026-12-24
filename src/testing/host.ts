@@ -108,6 +108,7 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 	const context: MadeUpContext = {
 		session: madeUpSession({ ...session, folder: session.folder ?? tempFolder() }),
 		foreign: false,
+		outside: false,
 		signal: stopper.signal,
 		host,
 		shown: "",
