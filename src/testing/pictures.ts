@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, tool } from "./library";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -156,6 +156,7 @@ const SCREENS: Record<string, Screen> = {
 	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
 	page: { at: { page: "browser", id: "p1" } },
+	browsing: { at: chat("late"), set: (made) => void (made.chats.late = numbered([say("I look at the page."), tool("browser", "Open http://localhost:5173/loans", { took: 900 }), tool("browser", "Look at localhost:5173: console", { took: 90 })])) },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},
 };

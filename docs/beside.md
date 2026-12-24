@@ -31,6 +31,8 @@ the user is at it, the model waits.
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
+- **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
+  *Browser*. While the session works or waits for you, a line above the message box leads there as well.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
   last. It can't outlive Arbor, not even after a crash: it is driven through a pipe and ends when that closes. No other program can
   reach it.

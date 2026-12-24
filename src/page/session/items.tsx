@@ -1,6 +1,6 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
@@ -9,7 +9,7 @@ import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
-import { arbor, go, run, useClock, useSession } from "../program";
+import { arbor, go, notice, run, useClock, useSession } from "../program";
 import { lasted, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text, useCopying } from "../text/text";
@@ -43,6 +43,14 @@ export function SessionLink({ id }: { id: string }) {
 		<span className="quiet">A session that is gone</span>
 	);
 }
+
+/** The browser's page that a session works on: the last one it opened, as the pages stand in the order in which they were opened. */
+export const pageOf = (pages: readonly BrowserPage[], session: string): BrowserPage | undefined => pages.filter((page) => page.session === session).at(-1);
+const showPage = (session: string) => void run(arbor.browser.pages().then((pages) => {
+	const page = pageOf(pages, session);
+	if (page) go({ page: "browser", id: page.id });
+	else notice.set({ text: "The page that this session used in the browser is closed.", bad: false });
+}));
 
 const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
@@ -231,7 +239,9 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 			{...ends}
 			state={(item.state === "done" && other && stateOf(other.state)) || MARKS[item.state]}
 			verb={verb}
-			what={item.session ? <SessionLink id={item.session} /> : what}
+			what={item.session ? <SessionLink id={item.session} /> : item.kind === "browser" && what ? (
+				<Link tip="Show it in Arbor's browser" onPress={(event) => (event.stopPropagation(), showPage(hand.followed.session))}>{what}</Link>
+			) : what}
 			end={<>{changed && <Counts {...changed} />} {end}</>}
 			open={open || Boolean(media)}
 			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}

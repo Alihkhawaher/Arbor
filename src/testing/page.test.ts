@@ -2326,6 +2326,38 @@ describe("the page", () => {
 		expect(lastCall(made, "browser.go")).toEqual(["p1", { url: "localhost:5173/shelves" }]);
 	});
 
+	inPage("from the chat one press leads to the browser's page of this session, by its row and by the line over the box", async () => {
+		const page = (id: string, session: string | null) => ({ id, session, url: "http://localhost:5173/", title: `Page ${id}`, loading: false, back: false, forward: false });
+		let pages = [page("a", null), page("b", "late"), page("c", "late"), page("d", "winter")];
+		await open("late", (program) => {
+			program.browser.pages = async () => pages;
+			program.chats.late = numbered([tool("browser", "Open http://localhost:5173/", { output: "A page" })]);
+		});
+		const line = () => run<string | null>("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser'))?.textContent ?? null");
+		expect(await line()).toBe("In the browserPage c");
+		await run("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser')).click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c" }]);
+		pages = pages.slice(0, 2);
+		await browser.click(".step-line .link");
+		await browser.rest();
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b" }]);
+		// The press was for the page: the row isn't opened by it.
+		expect(await run("document.querySelector('.step-line').ariaExpanded")).toBe("false");
+		pages = [];
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		await browser.click(".step-line .link");
+		await browser.rest();
+		expect(await line()).toBeNull();
+		expect(await run("document.querySelector('.notice').textContent")).toContain("The page that this session used in the browser is closed.");
+		// Once its turn is over the line goes, and the row stays.
+		pages = [page("b", "late")];
+		made.update("late", { state: "idle" });
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		expect(await line()).toBeNull();
+	});
+
 	inPage("another page of the browser is opened by its address", async () => {
 		await openAt({ page: "browser", id: "p1" });
 		await browser.click("[aria-label='Another page']");
