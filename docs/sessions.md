@@ -26,8 +26,8 @@ A session without a project works in the folder that is open in VS Code, or wher
 
 ## Messages
 
-- **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
-  message box.
+- **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
+  box: *Edit* takes it back into the box, *Remove* takes it away.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.

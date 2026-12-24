@@ -508,6 +508,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .line-row > .end { flex: none; margin-inline-start: auto; }
 .line-row > .fold { color: var(--faint); }
 .line-row[aria-expanded="true"] > .fold { transform: rotate(90deg); }
+.queued > .quiet { flex: none; }
+.queued > .end { display: flex; gap: 12px; }
 .line-row .icon-button { width: 22px; height: 22px; }
 button.line-row:hover { background: var(--hover); }
 .recorded {
@@ -717,6 +719,8 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.composer .folder .cut { display: none; }
 	.composer .fill .bar { width: 28px; min-width: 0; }
 	.session-head { padding-left: 10px; }
+	.queued { flex-wrap: wrap; row-gap: 2px; }
+	.queued > .cut { order: 1; flex: 0 0 100%; }
 	.browser-head { flex-wrap: wrap; }
 	.browser-head > .field { order: 1; flex-basis: 100%; }
 	.settings { display: flex; flex-direction: column; }

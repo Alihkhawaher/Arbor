@@ -410,7 +410,7 @@ describe("the page", () => {
 		expect(await run("document.documentElement.outerHTML.includes('made-up\"')")).toBe(false);
 	});
 
-	inPage("a message goes, one more waits and can be taken back, Esc stops", async () => {
+	inPage("a message goes, one more waits and can be changed or taken away, Esc stops", async () => {
 		await open("done");
 		await type("And the reminder too");
 		await browser.key("Enter");
@@ -420,10 +420,16 @@ describe("the page", () => {
 		await type("Then the notes");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("NextThen the notes");
-		await browser.click("[aria-label='Take it back']");
+		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("Goes in at the next stepThen the notesEditRemove");
+		await press("Edit", "document.querySelector('.queued')");
 		await browser.rest();
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Then the notes");
+		await browser.key("Enter");
+		await browser.rest();
+		await press("Remove", "document.querySelector('.queued')");
+		await browser.rest();
+		expect(await run("[document.querySelectorAll('.queued').length, document.querySelector('.composer textarea').value]")).toEqual([0, ""]);
+		await run("document.querySelector('.composer textarea').focus()");
 		await browser.key("Escape");
 		expect(lastCall(made, "backend.stop")).toEqual(["done"]);
 	});
@@ -2099,7 +2105,7 @@ describe("the page", () => {
 		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
 		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
 		const write = (content: string) => ({ calls: [{ name: "write", args: { file_path: "a.txt", content } }] });
-		const models = madeUpModels([write("one"), { text: "The first." }, write("two"), { text: "The second." }, { text: "The third." }]);
+		const models = madeUpModels([write("one"), { text: "The first." }, write("two\nmore"), { text: "The second." }, { text: "The third." }]);
 		const arbor = await openArbor(
 			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
 			{ models: () => models, openConnect, openTools, openExtras, openEngine },
@@ -2129,19 +2135,24 @@ describe("the page", () => {
 		try {
 			await turn("Write one");
 			await turn("Write two");
-			expect(file()).toBe("two");
+			expect(file()).toBe("two\nmore");
 			await browser.open(web.address, "document.querySelector('.sessions .row')");
 			await run("[...document.querySelectorAll('.sessions .row, .sessions .row *')].find((each) => each.textContent === 'Undo it').click()");
 			await browser.until(`document.querySelector('.long-list') && ${chat}.includes('The second.')`);
 
+			// What the session changed is asked for anew each time, though it hasn't worked since.
+			const changed = (lines: string) => browser.until(`document.querySelector('.beside').textContent.trim() === '1 changed file+${lines}'`);
+			await changed("2");
 			await restore("Restore both");
 			expect(file()).toBe("one");
+			await changed("1");
 			expect(await run(`[${chat}.includes('The second.'), ${chat}.includes('as they were before the message')]`)).toEqual([false, true]);
 			await run("window.before = true; location.reload()").catch(() => {});
 			await browser.until(`!window.before && ${undo}`);
 			await run(`${undo}.click()`);
 			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:') && !${undo}`);
-			expect(file()).toBe("two");
+			await changed("2");
+			expect(file()).toBe("two\nmore");
 
 			// The chat goes on: from then on it can't be taken back.
 			await restore("Restore the files");

@@ -7,7 +7,7 @@ import { Dialog } from "../parts/dialog";
 import { Float } from "../parts/float";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
-import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
+import { arbor, begun, go, notice, run, sessions, useAsked, useClock, useSession } from "../program";
 import { ago, lasted, many, money, short, since, speed } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
@@ -17,12 +17,13 @@ import { Counts, stateOf } from "./items";
 type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
 
 /** One line over the message box, which opens: messages that wait, sub sessions, commands and timers, changed files. */
-export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (text: string, files: string[]) => void }) {
+/** `restored`: differs after each restore, and after one that was undone. The session itself tells nothing of them. */
+export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; restored: string; onTakeBack: (text: string, files: string[]) => void }) {
 	const [open, setOpen] = useState(false);
 	const [shown, setShown] = useState("");
 	const subs = sessions.use().filter(({ parent }) => parent === info.id);
-	// Asked again at the end of each turn.
-	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working"]);
+	// Asked again at the end of each turn, and when files were brought back.
+	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working", restored]);
 	const now = useClock(open && info.jobs.length > 0);
 	const parts = [
 		subs.length > 0 && many(subs.length, "sub session"),
@@ -31,17 +32,18 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 	].filter(Boolean);
 	const sum = { added: changes.reduce((all, { added }) => all + added, 0), removed: changes.reduce((all, { removed }) => all + removed, 0) };
 	const lead = subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || info.jobs.length ? "working" : undefined);
-	const unqueue = async (id: string) => {
+	const unqueue = async (id: string, edit: boolean) => {
 		const message = await arbor.backend.unqueue(info.id, id);
-		if (message) onTakeBack(message.text, message.files);
+		if (!message) notice.set({ text: "This message has gone in already.", bad: false });
+		else if (edit) onTakeBack(message.text, message.files);
 	};
 	return (
 		<div className="column beside">
 			{info.queued.map(({ id, text }) => (
-				<div className="line-row" key={id}>
-					<span className="quiet">Next</span>
+				<div className="line-row queued" key={id}>
+					<span className="quiet">Goes in at the next step</span>
 					<bdi className="cut">{text}</bdi>
-					<span className="end"><IconButton icon={<X size={14} />} label="Take it back" onPress={() => void run(unqueue(id))} /></span>
+					<span className="end"><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
 				</div>
 			))}
 			{parts.length > 0 && (

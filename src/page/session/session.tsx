@@ -1,6 +1,6 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
+import type { Message, MessageItem, NoteItem, SessionChange, SessionInfo, State } from "../../api";
 import { MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
@@ -62,6 +62,7 @@ export function SessionScreen({ id }: { id: string }) {
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads]);
 
+	const restored = followed.chat?.items.findLast((item): item is NoteItem => item.type === "note" && item.undo !== undefined);
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
 		if (!working) return;
@@ -109,7 +110,7 @@ export function SessionScreen({ id }: { id: string }) {
 				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
 				onStart={() => void followed.older()}
 			/>
-			<Beside info={info} onTakeBack={putBack} />
+			<Beside info={info} restored={restored ? `${restored.id} ${restored.undo}` : ""} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
