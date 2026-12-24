@@ -10,8 +10,8 @@ interface Theme {
 export const THEMES: Record<string, Theme> = {
 	light: {},
 	dark: {},
-	"code-light": { kind: "vscode-light", colors: ["#ffffff", "#3b3b3b"], side: "#f8f8f8" },
-	"code-dark": { kind: "vscode-dark", colors: ["#1f1f1f", "#cccccc"], side: "#181818" },
+	"code-light": { kind: "vscode-light", colors: ["#ffffff", "#3b3b3b", , "#005fb8"], side: "#f8f8f8" },
+	"code-dark": { kind: "vscode-dark", colors: ["#1f1f1f", "#cccccc", , "#0078d4"], side: "#181818" },
 	contrast: { kind: "vscode-high-contrast", colors: ["#000000", "#ffffff", "#6fc3df", "#f38518"] },
 	"contrast-light": { kind: "vscode-high-contrast vscode-high-contrast-light", colors: ["#ffffff", "#292929", "#0f4a85", "#006bbd"] },
 	// Hard ones: little contrast of their own, and a ground with a colour.

@@ -2014,14 +2014,16 @@ describe("the page", () => {
 		}
 	});
 
-	inPage("in high contrast what has the keyboard has VS Code's own frame, the chosen row too", async () => {
-		for (const [theme, color] of [["contrast", "rgb(243, 133, 24)"], ["contrast-light", "rgb(0, 107, 189)"]]) {
+	inPage("in VS Code what has the keyboard has VS Code's own frame, whole, the chosen row too", async () => {
+		for (const [theme, color] of [["code-dark", "rgb(0, 120, 212)"], ["code-light", "rgb(0, 95, 184)"], ["contrast", "rgb(243, 133, 24)"], ["contrast-light", "rgb(0, 107, 189)"]]) {
 			await openAt({ page: "chat", session: "late" }, inBrowser, theme);
 			await run("document.querySelector('.tree > .row.on').focus()");
 			const frame = () => run<string>("(({ outlineColor, outlineWidth, outlineStyle }) => [outlineWidth, outlineStyle, outlineColor].join(' '))(getComputedStyle(document.activeElement))");
 			await browser.key("ArrowDown");
 			expect(await run("document.activeElement.matches('.tree > .row:not(.on)')")).toBe(true);
 			expect(await frame()).toBe(`2px solid ${color}`);
+			// What stands at its end leaves the frame free: 2 pixels inside of the row.
+			expect(await run("(({ top, bottom }, inner) => [inner.top - top >= 2, bottom - inner.bottom >= 2])(document.activeElement.getBoundingClientRect(), document.activeElement.querySelector('.acts').getBoundingClientRect())")).toEqual([true, true]);
 			await browser.key("ArrowUp");
 			expect(await run("document.activeElement.matches('.tree > .row.on')")).toBe(true);
 			expect(await frame()).toBe(`2px solid ${color}`);

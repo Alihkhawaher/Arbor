@@ -60,7 +60,7 @@ body[data-look="dark"], body.vscode-dark, body.vscode-high-contrast:not(.vscode-
 	color-scheme: dark;
 }
 body[class*="vscode-"] {
-	--ink: var(--text); --ground: var(--vscode-editor-background); --text: var(--vscode-editor-foreground, var(--vscode-foreground));
+	--focus: var(--vscode-focusBorder, var(--accent)); --ink: var(--text); --ground: var(--vscode-editor-background); --text: var(--vscode-editor-foreground, var(--vscode-foreground));
 }
 body[data-place="side"][class*="vscode-"] {
 	--ground: var(--vscode-sideBar-background, var(--vscode-editor-background)); --text: var(--vscode-sideBar-foreground, var(--vscode-foreground));
@@ -757,7 +757,8 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .tree > .row > .fold { flex: none; display: grid; place-items: center; width: 16px; height: 22px; margin-inline-start: -6px; color: var(--faint); }
 .tree > .row:not(:hover, :focus-visible) > .fold:not(.closed) { display: none; }
 .tree > .row > .fold:hover { color: var(--text); }
-.tree > .row > .acts { height: 30px; }
+/* As high as the inside of the frame around a row with the keyboard, which it would cover. */
+.tree > .row > .acts { inset-block: 2px; height: auto; }
 /* After a press with the mouse a row says again what it says. */
 .tree > .row:focus:not(:focus-visible, :hover, :has(:focus, [aria-expanded="true"])) > .acts { opacity: 0; }
 .tree > .row:focus:not(:focus-visible, :hover, :has(:focus, [aria-expanded="true"])) > .end { visibility: visible; }
