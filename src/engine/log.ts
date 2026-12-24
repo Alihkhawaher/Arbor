@@ -139,6 +139,8 @@ export class Log extends LogFile {
 	entries: Entry[] = [];
 	head: Head | null = null;
 	readonly leftOut = new Set<string>();
+	/** Left out as well for the moment, to see whether it is the one that a provider refuses. */
+	onTrial: string | null = null;
 
 	constructor(path: string) {
 		super(path);
@@ -213,12 +215,16 @@ export class Log extends LogFile {
 		return [...(this.compacted?.given ?? []), ...files];
 	}
 
+	isOut(file: string): boolean {
+		return this.leftOut.has(file) || file === this.onTrial;
+	}
+
 	#sendable(media: string[]): string[] {
-		return media.filter((file) => !this.leftOut.has(file));
+		return media.filter((file) => !this.isOut(file));
 	}
 
 	#withoutLeft(text: string, media: string[]): string {
-		const lines = media.filter((file) => this.leftOut.has(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
+		const lines = media.filter((file) => this.isOut(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
 		return [text, ...lines].join("\n");
 	}
 

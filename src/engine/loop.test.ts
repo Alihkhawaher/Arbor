@@ -549,8 +549,10 @@ test("no call of an answer runs that was refused, and the chat goes on", async (
 	expect((await it.rows(id)).at(-1)).toBe("text: Fine.");
 });
 
+const filesOf = ({ messages }: ModelRequest) => messages.flatMap((message) => (message.role === "user" ? message.files : []));
+
 test("a picture that the provider refuses is left out from then on, and stays on the page", async () => {
-	const refuse = { fail: new ModelError("refused", "messages.3.image: at least one dimension is larger than allowed") };
+	const refuse = (request: ModelRequest) => ({ fail: new ModelError("refused", "It is too large.", 0, false, false, filesOf(request).slice(-1)) });
 	const it = await kit([{ text: "A hat." }, refuse, { text: "I can't see the second." }, { text: "On." }, { text: "After a restart." }]);
 	const pictures = ["a.png", "b.png"].map((name) => join(it.folder, name));
 	for (const picture of pictures) writeFileSync(picture, picture);
@@ -560,7 +562,7 @@ test("a picture that the provider refuses is left out from then on, and stays on
 	await it.backend.send(id, { text: "And this?", files: [pictures[1]] });
 	expect((await it.rests(id)).state).toBe("idle");
 	const { requests } = it.models;
-	const sent = (n: number) => requests[n].messages.flatMap((message) => (message.role === "user" ? message.files : [])).length;
+	const sent = (n: number) => filesOf(requests[n]).length;
 	expect([sent(0), sent(1), sent(2)]).toEqual([1, 2, 1]);
 	expect(said(requests[2])).toContain("[Left out, as the provider refused it: ");
 	expect((await it.rows(id)).some((row) => row.startsWith("note: The provider refused a picture or file"))).toBe(true);
@@ -578,14 +580,134 @@ test("a picture that the provider refuses is left out from then on, and stays on
 });
 
 test("a refusal that no picture is left to blame for ends the turn", async () => {
-	const refuse = { fail: new ModelError("refused", "Invalid image") };
-	const it = await kit([refuse, refuse]);
+	const it = await kit([
+		(request) => ({ fail: new ModelError("refused", "Invalid image", 0, false, false, filesOf(request)) }),
+		{ fail: new ModelError("refused", "Invalid image") },
+	]);
 	const picture = join(it.folder, "a.png");
 	writeFileSync(picture, "a");
 	const id = (await it.backend.create({ folder: it.folder })).id;
 	await it.backend.send(id, { text: "Look", files: [picture] });
 	expect((await it.rests(id)).state).toBe("failed");
 	expect((await it.rows(id)).at(-1)).toBe("note: Invalid image");
+});
+
+/** A chat whose first message has so many pictures; a request with one of the bad ones fails, and says which only when it is alone. */
+async function refusing(count: number, bad: number[], turns: Turns, before: (request: ModelRequest, n: number) => ModelError | null = () => null) {
+	const it = await kit(turns);
+	const asked: string[][] = [];
+	const send = it.models.send.bind(it.models);
+	it.models.send = async (server, request, signal, piece) => {
+		const files = filesOf(request);
+		const names = files.map((file) => readFileSync(file, "utf8"));
+		asked.push(names);
+		piece({ type: "text", text: "Half" });
+		const other = before(request, asked.length);
+		if (other) throw other;
+		if (names.some((name) => bad.includes(Number(name)))) throw new ModelError("refused", "Can't read it.", 0, true, false, files);
+		return send(server, request, signal, piece);
+	};
+	const files = Array.from({ length: count }, (_, n) => join(it.folder, `${n}.png`));
+	files.forEach((file, n) => writeFileSync(file, `${n}`));
+	const { id } = await it.backend.create({ folder: it.folder });
+	await it.backend.send(id, { text: "Look", files });
+	await it.rests(id);
+	const log = () => readFileSync(join(it.data, "sessions", id, "log.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	const left = () => log().filter(({ t }) => t === "left").map(({ files }) => files.length);
+	return { it, id, asked: asked.map((names) => names.join("")), log, left };
+}
+
+test("one of several pictures is refused and the server doesn't say which: it is found, and only that one goes", async () => {
+	const { it, id, asked, log, left } = await refusing(4, [2], [{ text: "I see." }, { text: "On." }]);
+	expect(asked).toEqual(["0123", "123", "023", "013"]);
+	expect(left()).toEqual([1]);
+	// It is on the disk before the answer, and the note says it once.
+	const kinds = log().map(({ t }) => t);
+	expect(kinds.indexOf("left")).toBeLessThan(kinds.indexOf("answer"));
+	expect(await it.rows(id)).toEqual(["message: Look", "text: I see.", "note: The provider refused a picture or file of this chat, so the model doesn't get it: Can't read it."]);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	const [first, second] = it.models.requests.map(({ messages }) => JSON.stringify(messages[0]));
+	expect(second).toBe(first);
+	expect(first).toContain("[Left out, as the provider refused it: ");
+});
+
+test("two of two pictures are bad: the one alone is named, then the other", async () => {
+	const { it, id, asked, left } = await refusing(2, [0, 1], [{ text: "I see none." }]);
+	expect(asked).toEqual(["01", "1", "0", ""]);
+	expect(left()).toEqual([1, 1]);
+	expect((await it.info(id)).state).toBe("idle");
+});
+
+test("no picture alone is to blame: after eight tries all new ones go, and the chat says that nobody knows which", async () => {
+	const { it, id, asked, left } = await refusing(10, [8, 9], [{ text: "I see none." }]);
+	expect(asked).toHaveLength(10);
+	expect(asked.at(-1)).toBe("");
+	expect(left()).toEqual([10]);
+	expect((await it.rows(id)).at(-1)).toMatch(/refused 10 pictures or files .*\nIt didn't say which one it means\.$/);
+});
+
+test("a server that is lost or stopped in the middle of the search says nothing about a picture", async () => {
+	const lost = new ModelError("lost", "It broke.");
+	const some = await refusing(3, [1], [{ text: "I see." }], (_, n) => (n === 2 || n === 4 ? lost : null));
+	expect(some.asked).toEqual(["012", "12", "12", "02", "02"]);
+	expect(some.left()).toEqual([1]);
+	const key = await refusing(3, [1], [{ text: "I see." }], (_, n) => (n === 2 ? new ModelError("key", "No key.") : null));
+	expect([(await key.it.info(key.id)).state, key.left()]).toEqual(["failed", []]);
+	// Tries for a picture don't use up those for a lost server.
+	const long = await refusing(8, [7], [{ text: "I see." }], (_, n) => (n > 8 && n < 13 ? lost : null));
+	expect([(await long.it.info(long.id)).state, long.left()]).toEqual(["idle", [1]]);
+});
+
+test("what a stopped or broken request used is counted, once for each", async () => {
+	const usage = (prompt: number) => ({
+		model: { provider: "made-up", model: "small" }, at: Date.now(), prompt, cached: 0, written: 5, readSpeed: 0, writeSpeed: 0,
+		measured: false, firstPiece: 0, time: 1, drafted: 0, draftsKept: 0, cost: null,
+	});
+	const lost = new ModelError("lost", "It broke.", 0, true, false, [], usage(10));
+	const it = await kit([{ fail: lost }, { fail: new ModelError("lost", "It broke.") }, { text: "Done." }]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const prompts = async (id: string) => (await it.backend.stats(id)).map(({ prompt }) => prompt);
+	expect(await prompts(id)).toEqual([10, 100]);
+	// After a stop the numbers come later than the turn's end, also when Arbor closes.
+	it.models.send = (_, __, signal) => new Promise((_, fail) => signal.addEventListener("abort", () =>
+		setTimeout(() => fail(new ModelError("stopped", "Stopped.", 0, false, false, [], usage(30))), 30)));
+	const work = async () => {
+		await it.backend.send(id, { text: "More", files: [] });
+		await until(async () => (await it.info(id)).state === "working");
+		await sleep(20);
+	};
+	await work();
+	await it.backend.stop(id);
+	expect(await prompts(id)).toEqual([10, 100]);
+	await until(async () => (await prompts(id)).length === 3);
+	expect((await it.info(id)).usage?.prompt).toBe(30);
+	expect((await it.backend.totals(0)).reduce((sum, { requests }) => sum + requests, 0)).toBe(3);
+	await work();
+	await it.engine.close();
+	const again = await kit([], [], { data: it.data });
+	expect((await again.backend.stats(id)).map(({ prompt }) => prompt)).toEqual([10, 100, 30, 30]);
+});
+
+test("a server that loads its model is waited for as long as it takes, and other tries aren't used up by it", async () => {
+	const loads = { fail: new ModelError("busy", "Loading model", 0, false, true) };
+	const lost = { fail: new ModelError("lost", "Nobody answers.") };
+	const it = await kit([...Array(15).fill(loads), ...Array(5).fill(lost), ...Array(15).fill(loads), { text: "Here." }]);
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(it.models.requests).toHaveLength(36);
+	expect(JSON.stringify(it.events)).toContain("Loading model\\nThe server still loads its model. Arbor waits for it, and Stop ends the waiting.");
+	const stopped = await kit(Array(5_000).fill(loads));
+	const other = await stopped.start("Go");
+	await until(() => stopped.models.requests.length > 25);
+	await stopped.backend.stop(other);
+	expect((await stopped.rests(other)).state).toBe("idle");
+	expect(await stopped.rows(other)).toEqual(["message: Go", "note: Loading model", "note: Stopped."]);
+	// The same for a question outside of a chat, which counts what broke as well.
+	const asks = await kit([...Array(10).fill(loads), { text: "A hat." }]);
+	const ref = { provider: PROVIDER.id, model: "small" };
+	expect(await asks.host.complete(ref, { text: "What?", files: [] }, new AbortController().signal)).toBe("A hat.");
 });
 
 test("a picture that can't be read right now goes as its path, and doesn't stand in the way of the next message", async () => {

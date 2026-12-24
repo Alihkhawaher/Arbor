@@ -3,20 +3,8 @@
 import { copyFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
-	type Item,
-	type Live,
-	type ModelAnswer,
-	ModelError,
-	type ModelInfo,
-	type ModelMessage,
-	type ModelRef,
-	type NoteItem,
-	type Piece,
-	type Server,
-	type Tool,
-	type ToolItem,
-	type ToolSpec,
-	type Usage,
+	type Item, type Live, type ModelAnswer, ModelError, type ModelInfo, type ModelMessage, type ModelRef, type NoteItem,
+	type Piece, type Server, type Tool, type ToolItem, type ToolSpec, type Usage,
 } from "../api";
 import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
@@ -45,7 +33,8 @@ const LIVE_EVERY = 200;
 const WRITTEN_EVERY = 100;
 /** Bigger ones go to no model. */
 const LARGEST_MEDIA = 50 << 20;
-const ABOUT_MEDIA = /\b(image|picture|photo|pixel|media|audio|video|pdf|document|attachment)/i;
+/** Where a provider refuses one of several files and doesn't say which, so many are left out one after the other to find it. */
+const MOST_TRIED = 8;
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|ogg|flac|mp4|webm|mov|pdf)$/i;
 
 /** Settles as `work` does, or at once when it is stopped. */
@@ -57,6 +46,9 @@ export function untilStop<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
 		work.then(done, fail).finally(() => signal.removeEventListener("abort", stop));
 	});
 }
+
+/** For the file that a provider refuses. `left`: those still to be tried without, null before the first try. `why`: what it said. */
+interface Search { left: string[] | null; why: string }
 
 export class Turn {
 	done: Promise<void> = Promise.resolve();
@@ -79,6 +71,8 @@ export class Turn {
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
 	/** Notes that came while an answer was written: they stand behind it in the log. */
+	/** The note about a server that doesn't answer yet, and what it said last. */
+	#retry: { id: number; said: string } | null = null;
 	#notes: { level: NoteItem["level"]; text: string }[] | null = null;
 
 	constructor(readonly core: Core, readonly talk: Talk, public compact: boolean) {
@@ -182,6 +176,7 @@ export class Turn {
 			this.settled = true;
 			return;
 		}
+		if (this.#retry) this.#retried(this.#retry.said);
 		// What came for the turn that ended: without a new turn it would wait unseen. What the user sent after the stop gets one.
 		if (!this.#stopped) this.core.collect(this.talk);
 		for (const queued of this.talk.queue.filter((one) => !this.#stopped || this.#stopped.has(one))) {
@@ -270,9 +265,13 @@ export class Turn {
 
 	/** A question of Arbor's own, as a row of the chat. The page knows it by `tool`. */
 	question(tool: string, title: string, detail = ""): ToolItem {
+		return this.row({ tool, kind: "question", state: "running", title, detail });
+	}
+
+	row(fields: Pick<ToolItem, "tool" | "kind" | "state" | "title"> & { detail?: string }): ToolItem {
 		const item: ToolItem = {
-			type: "tool", id: this.number(), at: Date.now(), tool, kind: "question", state: "running", title, detail, detailKind: "text",
-			written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
+			type: "tool", id: this.number(), at: Date.now(), detail: "", detailKind: "text", written: 0, ask: null, output: "", files: [],
+			session: null, took: null, cut: false, ...fields,
 		};
 		this.talk.change({ type: "add", item });
 		return item;
@@ -524,8 +523,10 @@ export class Turn {
 		const { core, talk } = this;
 		const head = this.chat.head;
 		if (!head) throw new Error("The chat has no beginning.");
-		let retry: number | null = null; // The note about it.
-		for (let tries = 0; ; tries++) {
+		let tries = 0;
+		const search: Search = { left: null, why: "" };
+		this.chat.onTrial = null;
+		for (;;) {
 			this.check();
 			// Asked anew each time: the user may have chosen another model while a server was down.
 			const ref = this.ref();
@@ -552,10 +553,9 @@ export class Turn {
 				core.tell({ type: "live", session: talk.id, live: piece.live });
 			};
 			try {
-				const answer = await untilStop(core.models.send(this.#server.server, request, this.signal, hear), this.signal);
-				core.store.count(talk.id, answer.usage);
-				core.update(talk.id, { usage: answer.usage });
-				if (retry !== null) this.#retried(retry, "The model's server is back.");
+				const answer = await untilStop(core.counted(talk.id, core.models.send(this.#server.server, request, this.signal, hear)), this.signal);
+				if (this.chat.onTrial) this.#leave([this.chat.onTrial], search.why);
+				this.#retried("The model's server is back.");
 				return answer;
 			} catch (thrown) {
 				this.check();
@@ -567,21 +567,22 @@ export class Turn {
 					drop();
 					continue;
 				}
-				if (error.kind === "refused" && ABOUT_MEDIA.test(error.message) && this.#leaveOut(error.message)) {
+				if (error.kind === "refused" && this.#blame(error, search)) {
 					drop();
 					continue;
 				}
 				const wait = waitFor(error, tries);
 				if (wait === null) {
-					if (retry !== null) this.#retried(retry, `It was tried ${tries + 1} times.`);
+					this.#retried(`It was tried ${tries + 1} times.`);
 					throw error;
 				}
 				drop();
-				const text = `${error.message}\nTrying again in ${Math.ceil(wait / 1000)} s.`;
-				if (retry === null) {
-					retry = this.number();
-					talk.change({ type: "add", item: { type: "note", id: retry, at: Date.now(), level: "info", text } });
-				} else talk.change({ type: "set", id: retry, fields: { text } });
+				if (!error.loads) tries++;
+				const next = error.loads ? "The server still loads its model. Arbor waits for it, and Stop ends the waiting." : `Trying again in ${Math.ceil(wait / 1000)} s.`;
+				const text = `${error.message}\n${next}`;
+				if (this.#retry) talk.change({ type: "set", id: this.#retry.id, fields: { text } });
+				else talk.change({ type: "add", item: { type: "note", id: this.number(), at: Date.now(), level: "info", text } });
+				this.#retry = { id: this.#retry?.id ?? this.chat.next - 1, said: error.message };
 				await pause(wait, this.signal);
 			} finally {
 				over = true;
@@ -591,9 +592,25 @@ export class Turn {
 	}
 
 	/**
-	 * A picture that is refused would make every later request fail as well. First those go that no answer has covered yet, then
-	 * all. The page keeps them. False when there is none.
+	 * A picture that is refused would make every later request fail as well, so the model doesn't get it any more. When it may be one of
+	 * several, each is left out in turn, and the request that passes tells. False when it isn't about a file.
 	 */
+	#blame({ files: named, message }: ModelError, search: Search): boolean {
+		const { chat } = this;
+		const files = named.filter((file) => !chat.isOut(file));
+		if (!files.length) return false;
+		if (files.length === 1) {
+			search.left = null;
+			this.#leave(files, message);
+			return true;
+		}
+		search.left ??= files.slice(0, MOST_TRIED);
+		search.why = message;
+		chat.onTrial = search.left.shift() ?? null;
+		return chat.onTrial !== null || this.#leaveOut(message);
+	}
+
+	/** Nobody knows which: first those go that no answer has covered yet, then all. False when there is none. */
 	#leaveOut(why: string): boolean {
 		const { chat } = this;
 		const media = (from: number) => {
@@ -603,15 +620,22 @@ export class Turn {
 		// The results of an answer stand behind it.
 		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
 		const files = newest.length ? newest : media(0);
-		if (!files.length) return false;
+		if (files.length) this.#leave(files, `${why}\nIt didn't say which one it means.`);
+		return files.length > 0;
+	}
+
+	/** For good. The page keeps them. */
+	#leave(files: string[], why: string) {
+		const { chat } = this;
+		chat.onTrial = null;
 		chat.add({ t: "left", id: chat.next, files });
 		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
 		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
-		return true;
 	}
 
-	#retried(id: number, text: string) {
-		this.add({ t: "note", id, at: Date.now(), level: "info", text });
+	#retried(text: string) {
+		if (this.#retry) this.add({ t: "note", id: this.#retry.id, at: Date.now(), level: "info", text });
+		this.#retry = null;
 	}
 
 	/** Remembers how many of the server's tokens one of ours is. */
@@ -659,28 +683,8 @@ class Writer {
 	}
 
 	#call(name: string): number {
-		const id = this.turn.number();
-		const tool = this.turn.calls.toolOf(name);
-		const item: ToolItem = {
-			type: "tool",
-			id,
-			at: Date.now(),
-			tool: tool?.name ?? name,
-			kind: tool?.kind ?? "read",
-			state: "writing",
-			title: tool?.name ?? name,
-			detail: "",
-			detailKind: "text",
-			written: 0,
-			ask: null,
-			output: "",
-			files: [],
-			session: null,
-			took: null,
-			cut: false,
-		};
-		this.turn.talk.change({ type: "add", item });
-		return id;
+		const tool = this.turn.calls.toolOf(name) ?? { name, kind: "read" as const };
+		return this.turn.row({ tool: tool.name, kind: tool.kind, state: "writing", title: tool.name }).id;
 	}
 
 	take(piece: Piece) {
@@ -766,19 +770,8 @@ class Writer {
 		const ids = { ...this.#ids, calls: [] };
 		if (ids.thinking === null && ids.text === null) return;
 		const usage: Usage = {
-			model: this.turn.ref(),
-			at: Date.now(),
-			prompt: 0,
-			cached: 0,
-			written: 0,
-			readSpeed: 0,
-			writeSpeed: 0,
-			measured: true,
-			firstPiece: 0,
-			time: 0,
-			drafted: 0,
-			draftsKept: 0,
-			cost: null,
+			model: this.turn.ref(), at: Date.now(), prompt: 0, cached: 0, written: 0, readSpeed: 0, writeSpeed: 0, measured: true,
+			firstPiece: 0, time: 0, drafted: 0, draftsKept: 0, cost: null,
 		};
 		this.#log({
 			t: "answer",

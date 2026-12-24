@@ -3,30 +3,15 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Checkpoints,
-	type CommandRunner,
-	type Event,
-	fits,
-	type Host,
-	type Item,
-	type Job,
-	type Message,
-	type Models,
-	type NewSession,
-	type NoteItem,
-	type Origin,
-	type Secrets,
-	type SessionInfo,
-	type Setting,
-	type SettingValue,
-	type State,
-	type ToolSource,
+	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
+	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
+	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, parse, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
-import { Servers } from "./servers";
+import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
@@ -65,6 +50,9 @@ export class Core {
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
 	readonly #told = new Map<string, State>();
+	/** Requests that aren't at their end, also those that were stopped. */
+	readonly #sent = new Set<Promise<unknown>>();
+	#isClosed = false;
 	readonly #timer: NodeJS.Timeout;
 	#seen: unknown[] = [];
 	closing = false;
@@ -215,6 +203,22 @@ export class Core {
 		this.store.keep({ ...this.store.session(id), ...fields }, info.state);
 		this.#told.set(id, info.state);
 		this.tell({ type: "session", info: { ...info, ...fields } });
+	}
+
+	/** A request, with what it used in the sums. One that is stopped or breaks is paid for too, and its numbers come a moment later. */
+	counted(session: string, sent: Promise<ModelAnswer>): Promise<ModelAnswer> {
+		const count = (usage: Usage | null) => {
+			if (!usage || this.#isClosed) return;
+			this.store.count(session, usage);
+			this.update(session, { usage });
+		};
+		const done = sent.then((answer) => (count(answer.usage), answer), (error) => {
+			if (error instanceof ModelError) count(error.usage);
+			throw error;
+		});
+		this.#sent.add(done);
+		done.catch(() => {}).finally(() => this.#sent.delete(done));
+		return done;
 	}
 
 	/** Something of a session changed that isn't kept: its state, what it runs, what waits. */
@@ -564,8 +568,10 @@ export class Core {
 				}
 			}),
 		);
+		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.store.close();
+		this.#isClosed = true;
 		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.
 		for (const talk of this.#talks.values()) for (const queued of talk.queue.splice(0)) this.#leave(this.store.folder(talk.id), queued);
 	}
