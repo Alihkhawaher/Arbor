@@ -17,7 +17,7 @@ These pages say how Arbor behaves and why, for people and models that work on it
 | [hooks.md](hooks.md) | The user's own commands before and after a call, with a message and at the end. Written for users, with two examples |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |
 | [media-api.md](media-api.md) | What a server for pictures, speech and video has to do, and what Arbor asks of it |
-| [beside.md](beside.md) | The browser, session memory, timers |
+| [beside.md](beside.md) | The browser, session memory, timers, schedules |
 | [models.md](models.md) | Providers, formats, thinking, speeds, the server's cache |
 | [programs.md](programs.md) | The extension, `arbor web` and the terminal |
 | [open.md](open.md) | Settled but not built, known limits, questions for the owner |
@@ -65,7 +65,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
-| `extras/` | Memory, timers, the browser's profile |
+| `extras/` | Memory, timers, schedules, the browser's profile |
 | `tasks/`, `tasks-earlier/` | The folders of the tasks that come along, and what the run before left |
 
 The extension is `arbor.arbor`, its commands are `arbor.*`. These names stay, as users' settings and keys hang on them.

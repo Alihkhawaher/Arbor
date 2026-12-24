@@ -14,6 +14,9 @@ It guards against mistakes of a model. It is no wall against a program that mean
 **Only the user switches between Auto and Bypass**, in the page or in the terminal. No tool, setting, file, variable or link can. A
 new session is in Auto, and so is every session after Arbor was started again. A sub session begins as its parent is.
 
+**A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
+yeses count in it. Nobody may be there: what it asks waits for the user.
+
 ## What asks
 
 | | Auto | Bypass |
@@ -32,6 +35,7 @@ new session is in Auto, and so is every session after Arbor was started again. A
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
 | Another computer's files (`\\server\...`) | asks each time | asks each time |
+| Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
 | An MCP tool that says it only reads | runs | runs |
 | Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
