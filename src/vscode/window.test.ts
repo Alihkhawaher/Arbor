@@ -395,6 +395,16 @@ test("a tab that was left before it could say which it is comes back by its name
 		return (await begin(panel)).place.session;
 	};
 	expect([await back("Hats"), await back("Hats"), await back("Twice")]).toEqual(["a", null, null]);
+
+	// 5.0.5 kept no name. It is the session's of now; of one that isn't known any tab could be the one.
+	const older = async (...entries: [session: string, title?: string][]) => {
+		const kept = memento();
+		for (const [session, title] of entries) await kept.update(`tab of ${session}`, { place: { page: "chat", session }, state: null, title });
+		await start(sessions, madeUpContext(kept));
+		return back("Hats");
+	};
+	expect([await older(["a"]), await older(["b", "Hats"], ["c"])]).toEqual(["a", "b"]);
+	expect([await older(["b", "Hats"], ["a"]), await older(["b", "Hats"], ["gone"]), await older(["gone"])]).toEqual([null, null, null]);
 });
 
 test("looking for a tab that isn't back passes by those that are, and what is kept of a closed one goes", async () => {
@@ -407,8 +417,11 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 
 	// Only the first is back, and it is in front of the other one, or behind it.
 	const looked: number[] = [];
+	let front = 0;
 	const again = async () => {
-		Object.assign(code, { panels: [], groups: [{ viewColumn: 1, tabs: [tab(), tab()] }] });
+		front = 0;
+		const tabs = [0, 1].map((at) => ({ ...tab(), get isActive() { return front === at; } }));
+		Object.assign(code, { panels: [], groups: [{ viewColumn: 1, tabs }] });
 		const kept = memento(new Map(store.kept));
 		await start(sessions, madeUpContext(kept));
 		const back = async (id: string) => {
@@ -417,6 +430,7 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 			code.panels.push(panel);
 			await code.serializer!.deserializeWebviewPanel(panel, id);
 			panel.show(true);
+			front = id === a ? 0 : 1;
 		};
 		await back(a);
 		looked.length = 0;
@@ -436,7 +450,24 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 	const begun = performance.now();
 	await one.click();
 	expect(performance.now() - begun).toBeLessThan(500);
-	expect([looked, code.panels.map(({ id }) => id)]).toEqual([[0, 1], [a, b]]);
+	expect([looked, code.panels.map(({ id }) => id)]).toEqual([[1], [a, b]]);
+
+	// VS Code tells late that the first is no longer in front, or that it is.
+	for (const behind of [false, true]) {
+		const slow = await again();
+		if (behind) {
+			code.panels[0].show(false);
+			front = -1;
+		}
+		code.does["workbench.action.openEditorAtIndex"] = (index: number) => {
+			looked.push(index);
+			front = index;
+			setTimeout(() => code.panels[0].show(index === 0), 60);
+			if (index === 1) setTimeout(() => slow.back(b), 90);
+		};
+		await slow.click();
+		expect([looked, code.panels.map(({ id }) => id)]).toEqual([behind ? [0, 1] : [1], [a, b]]);
+	}
 
 	// The second was closed before it was back, and nobody saw it: no tab is looked at, and two clicks at once make one.
 	const two = await again();
@@ -448,6 +479,24 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 	code.does["workbench.action.openEditorAtIndex"] = () => code.panels[0].show(false);
 	await Promise.all([three.click(), three.click()]);
 	expect(code.panels).toHaveLength(2);
+
+	// A later click counts: what was still looked for stays behind, also when it comes back after that.
+	for (const comes of [true, false]) {
+		const late = await again();
+		code.does["workbench.action.openEditorAtIndex"] = (index: number) => {
+			if (index === 0) return code.panels[0].show(true);
+			code.panels[0].show(false);
+			if (comes) setTimeout(() => late.back(b), 60);
+		};
+		const first = late.click();
+		await pause(40);
+		await code.run("arbor.settings");
+		await first;
+		await pause(80);
+		const settings = code.panels.find(({ title }) => title === "Arbor Settings")!;
+		expect([code.panels.length, settings.revealed]).toEqual([comes ? 3 : 2, 0]);
+		expect(code.panels.filter(({ revealed }) => revealed)).toEqual([]);
+	}
 
 	// What is kept goes with the last tab of that name.
 	const four = await again();
