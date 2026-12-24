@@ -3243,8 +3243,12 @@ describe("the page", () => {
 			const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes('${words}'))`;
 			await browser.until(line("a.txt"), 10_000);
 			await run(`${line("a.txt")}.click()`);
-			await browser.until("document.querySelector('.done .buttons')");
+			await browser.until("[...document.querySelectorAll('.done .buttons button')].some((each) => each.textContent === 'Bring it back')");
 			expect(await run("document.querySelector('.done .opened-row').textContent")).toMatch(/the first words[^]*other words/);
+			await press("Bring it back");
+			await browser.until("document.querySelectorAll('[role=group] > .done').length > 2 || document.querySelector('.notice')");
+			expect([readFileSync(join(folder, "a.txt"), "utf8"), await run("document.querySelector('.notice')?.textContent ?? null")]).toEqual(["the first words\n", null]);
+			await run("document.querySelector('.done:has(.opened-row) > button').click()");
 			// One of the user's own, which goes back.
 			await arbor.backend.set("rules.own", "Be brief.");
 			await browser.until("document.querySelector('[role=group] > .done:not(:has(.opened-row))')?.textContent.includes('ules')");
@@ -3252,8 +3256,10 @@ describe("the page", () => {
 			await browser.until("[...document.querySelectorAll('.done .buttons button')].some((each) => each.textContent === 'Bring it back')");
 			expect(await run("document.querySelector('.done .opened-row').textContent")).toContain("Be brief.");
 			await press("Bring it back");
-			await browser.until("document.querySelectorAll('[role=group] > .done').length > 3 || document.querySelector('.notice')");
+			await browser.until("document.querySelectorAll('[role=group] > .done').length > 4 || document.querySelector('.notice')");
 			expect([(await arbor.backend.settings()).values["rules.own"], await run("document.querySelector('.notice')?.textContent ?? null")]).toEqual(["", null]);
+			await run("[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes('Edit a.txt')).click()");
+			await browser.until("[...document.querySelectorAll('button')].some((each) => each.textContent === 'Show it in its session')");
 			await press("Show it in its session");
 			await browser.until("document.querySelector('.long-list')?.textContent.includes('Done.')");
 			// The files of the project, by the real program.
