@@ -13,12 +13,12 @@ import { pathIn } from "./read";
 import { stuck, type Trash } from "./trash";
 
 /** Folders of the system, and the user's own main ones: what is in the second may go. */
-const SYSTEM = onWindows
+export const SYSTEM = onWindows
 	? [process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramData]
 		.filter((path) => path !== undefined)
 	: ["/bin", "/boot", "/dev", "/etc", "/lib", "/opt", "/proc", "/sbin", "/sys", "/usr", "/var", "/System", "/Library",
 		"/Applications"];
-const MAIN = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Movies", "OneDrive", "AppData", "AppData/Local",
+export const MAIN = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Movies", "OneDrive", "AppData", "AppData/Local",
 	"AppData/Roaming", "Library", ".config", ".ssh", ".local"];
 
 /** Why this is never deleted; null when it may be. */
