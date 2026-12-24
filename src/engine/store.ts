@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import type { ModelInfo, ModelRef, Project, Provider, SessionInfo, SettingValue, State, Total, Usage } from "../api";
 import { firstLine, Lines, newId, Programs, putAside, readBack, readOn, Shared, writeWhole } from "./disk";
 import { dayOf } from "./prompt";
+import { COMMANDS } from "./talk";
 
 /** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
 export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "jobs" | "queued">;
@@ -192,7 +193,7 @@ export class Store {
 	}
 
 	allow(keys: string[], label: string, folder: string | null) {
-		const isNew = (all: Allowed[]) => (key: string) => !all.some((one) => one.key === key && one.folder === folder);
+		const isNew = (all: Allowed[]) => (key: string) => !all.some((one) => one.key === key && one.folder === folder) && key !== COMMANDS; // For one session.
 		this.allowed.change((all) => [...all, ...keys.filter(isNew(all)).map((key) => ({ key, label, folder }))]);
 	}
 
