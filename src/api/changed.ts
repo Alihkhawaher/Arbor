@@ -7,7 +7,7 @@ export type ChangedKind = "file" | "skill" | "rules" | "hooks" | "connector" | "
 export interface Changed {
 	kind: ChangedKind | (string & {});
 	name: string; // As the user calls it: "src/main.ts", the skill "deploy", "Your rules".
-	path: string | null; // As in `FileChange`, whole where it is outside of the session's folder. Null: it is no file, as the user's own rules.
+	path: string | null; // From the session's folder on, whole where it is outside of it. Null: it is no file, as the user's own rules.
 	state: "new" | "changed" | "gone"; added: number; removed: number;
 	/** Arbor could take it back when this was written: it has what was before, or it is new. If it still can says the history when it looks. */
 	kept: boolean;
