@@ -48,17 +48,14 @@ export function html(webview: vscode.Webview, folder: vscode.Uri, script: string
 	].join("; ");
 	return `<!DOCTYPE html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="${file("page.css")}">
-</head>
 <body>
 <script nonce="${nonce}">${script}</script>
 <script nonce="${nonce}" src="${file("page.js")}"></script>
-</body>
-</html>`;
+</body>`;
 }
 
 export const begunAt = ({ extension }: vscode.ExtensionContext, place: Place, kept: unknown): Begun =>
