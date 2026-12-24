@@ -376,6 +376,22 @@ test("a tab that VS Code hasn't given back yet is looked at, and gets no second 
 	expect([never.looked, await places()]).toEqual([["1.1"], ["c"]]);
 });
 
+test("a tab that was left before it could say which it is comes back by its name, if only one has it", async () => {
+	const store = memento();
+	const sessions = ["Hats", "Twice", "Twice"].map((title, at) => ({ id: "abc"[at], title }));
+	const { row } = await start(sessions, madeUpContext(store));
+	for (const id of ["a", "b", "c"]) await code.run("arbor.open", row(`s:${id}`));
+	code.panels = [];
+	await start(sessions, madeUpContext(memento(store.kept)));
+	const back = async (title: string) => {
+		const panel = new Panel("arbor.page");
+		panel.title = title;
+		await code.serializer!.deserializeWebviewPanel(panel, undefined);
+		return (await begin(panel)).place.session;
+	};
+	expect([await back("Hats"), await back("Hats"), await back("Twice")]).toEqual(["a", null, null]);
+});
+
 test("looking for a tab that isn't back passes by those that are, and what is kept of a closed one goes", async () => {
 	const store = memento();
 	const sessions = ["a", "b"].map((id) => ({ id, title: "Same name" }));
