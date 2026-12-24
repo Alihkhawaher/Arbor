@@ -4,6 +4,7 @@ import {
 	type Message, ModelError, type ModelInfo, type ModelRef, type Models, type Provider, providerSecret, type Secrets, type Server,
 	type SettingValue, type Usage,
 } from "../api";
+import { webAddress } from "../net";
 import { newId } from "./disk";
 import type { Saved, Store } from "./store";
 
@@ -49,11 +50,7 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** Where a provider's secrets go to: whoever changes this address would have them sent there. */
 function hostOf(provider: Provider): string {
 	const { url = "", ...others } = provider.values;
-	try {
-		return new URL(url).origin;
-	} catch {
-		return JSON.stringify([provider.known, url, others.region ?? ""]);
-	}
+	return webAddress(url)?.origin ?? JSON.stringify([provider.known, url, others.region ?? ""]);
 }
 
 export class Servers {
