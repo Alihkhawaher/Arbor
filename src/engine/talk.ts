@@ -37,8 +37,9 @@ export class Talk {
 	/** The items that aren't in the log yet, or not for good. `rev` counts every change of the chat. */
 	readonly live: Chat;
 	turn: Turn | null = null;
+	clock = 0; // When the turn began, moved on by all the time in which it waited for the user.
 	readonly queue: Queued[] = [];
-	readonly jobs = new Map<string, { job: Job; stop: () => void }>();
+	readonly jobs = new Map<string, { job: Job; stop: () => void; allow?: () => Promise<void> }>();
 	asking: Asking = "auto";
 	/** Lasting answers until the session ends, and those of a foreign turn, until the user's next message. */
 	readonly yes = new Set<string>();
@@ -191,6 +192,7 @@ export class Talk {
 			const end = (answer: Answer | null) => {
 				signal.removeEventListener("abort", stop);
 				this.#waiting.delete(id);
+				if (!this.waits) this.clock += Date.now();
 				this.#again.delete(id);
 				this.change({ type: "set", id, fields: { ask: null, state: before } });
 				done(answer);
@@ -198,6 +200,7 @@ export class Talk {
 			const stop = () => end(null);
 			if (signal.aborted) return done(null);
 			signal.addEventListener("abort", stop, { once: true });
+			if (!this.waits) this.clock -= Date.now();
 			this.#waiting.set(id, { type: ask.type, end });
 			if (ask.type === "approval") this.#again.set(id, stop);
 			this.change({ type: "set", id, fields: { ask, state: "waits" } });

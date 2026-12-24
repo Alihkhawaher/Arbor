@@ -7,6 +7,7 @@ import { Button, IconButton, Link } from "../page/parts/button";
 import { Choice } from "../page/parts/choice";
 import { Dialog } from "../page/parts/dialog";
 import { Field, Segments, Switch, Tick } from "../page/parts/field";
+import { FILE_KINDS, FileIcon, kindOf } from "../page/parts/file-icon";
 import { Empty, Mark, type MarkState, Progress } from "../page/parts/mark";
 import { MenuButton } from "../page/parts/menu";
 import { Group, List, Row, Tabs } from "../page/parts/row";
@@ -33,6 +34,8 @@ const more = (
 		]}
 	/>
 );
+
+const NAMES = ["images/", "src/", "build.js", "checkout.html", "Dockerfile", ".gitignore", "header.css", "loans.sqlite", "logo.svg", "main.rs", "orders.xlsx", "package.json", "README.md", "server.ts", "setup.exe", "shelf.jpg", "spring.pdf", "start.ps1", "talk.pptx", "tide.py", "welcome.txt", "winter.mp4", "winter.zip"];
 
 function Rows() {
 	const [on, setOn] = useState("Loans end a day late");
@@ -109,6 +112,10 @@ function Wall() {
 						<div className="full"><Progress value={0.4} line={0.9} label="Done" /></div>
 					</>)}
 					{part("A list", <div className="full"><Rows /></div>)}
+					{part("Files", <>
+						{FILE_KINDS.map((kind) => <span key={kind} className="kind"><FileIcon kind={kind} size={32} /><FileIcon kind={kind} />{kind}</span>)}
+						<div className="names">{NAMES.map((name) => <span key={name}><FileIcon kind={name.endsWith("/") ? "folder" : kindOf(name)} />{name}</span>)}</div>
+					</>)}
 				</div>
 			</div>
 			{asked && (
@@ -131,5 +138,7 @@ watchLook();
 const style = document.head.appendChild(document.createElement("style"));
 style.textContent = `.wall { display: grid; gap: 20px; max-width: 760px; margin: 0 auto; padding: 24px; }
 .wall > section { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.wall > section > .full { flex: 1 1 100%; }`;
+.wall > section > .full { flex: 1 1 100%; }
+.kind { display: grid; grid-template-columns: 32px 16px; gap: 6px; align-items: center; width: 76px; font-size: 11px; }
+.names { columns: 3 160px; flex: 1 1 100%; } .names > span { display: flex; align-items: center; gap: 8px; height: 26px; break-inside: avoid; }`;
 createRoot(document.body).render(<main className="arbor"><Wall /><Tips /></main>);

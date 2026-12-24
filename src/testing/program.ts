@@ -101,7 +101,7 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 					const { item, set: changed } = tool({ state: "waits", ...fields });
 					set(id, { state: "waitsForYou" });
 					const answer = await new Promise<Answer>((done) => waiting.set(`${id} ${item.id}`, done));
-					changed({ ask: null, state: answer.type === "approval" && !answer.yes ? "refused" : "done", took: 5 });
+					changed({ ask: null, took: 5, ...(answer.type === "approval" && !answer.yes ? { state: "refused", refusedBy: answer.nobody ? "nobody" : "user" } : { state: "done" }) });
 					set(id, { state: "working" });
 					return answer;
 				},
@@ -169,13 +169,13 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			chatFile: async (id: string) => ({
 				name: `${infoOf(id).title || "Session"}.md`, text: `# ${infoOf(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}`,
 			}),
-			context: async () => ({ window: 32_000, compactAt: 28_000, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
+			context: async () => ({ window: 32_000, compactAt: 28_000, least: 0, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
 			stats: async () => [MADE_UP_USAGE],
 			providers: async () => providers,
 			models: async () => [MODEL],
 		}),
 		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
-		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"),
+		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"), history: service("history"), files: service("files"),
 	};
 	return program;
 }

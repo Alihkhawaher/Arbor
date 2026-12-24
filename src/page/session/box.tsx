@@ -20,7 +20,7 @@ const NOTHING: Begun = { text: "", files: [], pieces: [] };
 const messageOf = (key: string): Begun => (({ text, files, pieces = [] }) => ({ text, files, pieces }))(draftOf(key));
 const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files });
 
-const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
+export const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
 
 /** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */

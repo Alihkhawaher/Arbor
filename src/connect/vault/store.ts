@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Secrets, Vault } from "../../api";
+import type { Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -18,6 +18,11 @@ const LOG_LINES = 20_000;
 const PAGE = 200;
 const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
 const CHECK = "arbor-vault";
+/**
+ * What is done once, for who had an Arbor before it did that. A new vault has nothing from before: there all of it counts as done,
+ * also when it is only new because somebody took the old one away.
+ */
+const ONCE = ["mcp", "mcp lists", "providers", "timers", "schedules"];
 const OLD_CHECK = "\u0000vault-check"; // The row with the same text, in the vault before this one.
 
 type Row = Record<string, string | number | null | Uint8Array>;
@@ -35,8 +40,19 @@ function open(key: Buffer, name: string, sealed: Uint8Array): string {
 	return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8");
 }
 
+/** Texts that only Arbor can have written, for files that other programs can write to; see `VaultStore.sealed`. */
+export interface Seals { seal(name: string, value: string): string; open(name: string, sealed: string): string | null }
+
+/** When what is done once was done. It is sealed with the vault's own check, so that nobody takes one of them out. */
+function marksOf(db: DatabaseSync, key: Buffer): Record<string, number> {
+	const { value } = db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row;
+	const text = open(key, "check", value as Uint8Array);
+	return text === CHECK ? {} : JSON.parse(text);
+}
+
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
+	private closed = false;
 	private readonly keyFile: string;
 
 	/** `changed`: a name came, went or has a new value. */
@@ -87,15 +103,27 @@ export class VaultStore implements Secrets {
 		return (await this.list()).map(({ name }) => name);
 	}
 
-	async list(): Promise<{ name: string; label: string; changed: number; used: number | null }[]> {
+	/** Until the vault has the other kinds, each is a key, and none asks. */
+	async list(): Promise<VaultEntry[]> {
 		const { db } = await this.ready();
-		return db.prepare("SELECT name, label, changed, used FROM secrets ORDER BY name").all().map((row) => ({ ...row })) as never;
+		return db.prepare("SELECT name, label, changed, used FROM secrets ORDER BY name").all().map((row) => {
+			const { name, label, changed, used } = row as Pick<VaultEntry, "name" | "label" | "changed" | "used">;
+			return { name, label: label || name, kind: "key", of: "user", open: {}, about: label ? name : "", ask: null, says: "", changed, used };
+		});
 	}
 
-	async log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]> {
+	fits = async () => [];
+
+	async take({ session }: ToolContext, { name, who }: { name: string; who: string }): Promise<Record<string, string>> {
+		const value = await this.get(name, who, session.id);
+		if (value === null) throw new Error(`There is no "${name}" in the vault.`);
+		return { value };
+	}
+
+	async log(before: number | null, name?: string): Promise<VaultUse[]> {
 		const { db } = await this.ready();
-		return db.prepare(`SELECT at, name, did, who, session FROM log WHERE at < ? ORDER BY at DESC, id DESC LIMIT ${PAGE}`)
-			.all(before ?? Number.MAX_SAFE_INTEGER).map((row) => ({ ...row })) as never;
+		return db.prepare(`SELECT at, name, did, who, '' AS "to", session FROM log WHERE at < ? AND name = ifnull(?, name) ORDER BY at DESC, id DESC LIMIT ${PAGE}`)
+			.all(before ?? Number.MAX_SAFE_INTEGER, name ?? null).map((row) => ({ ...row })) as never;
 	}
 
 	/**
@@ -103,27 +131,47 @@ export class VaultStore implements Secrets {
 	 * any other. No secret can have such a name, so none passes for it.
 	 */
 	async sealed(name: string, value: string): Promise<string> {
-		return seal((await this.ready()).key, `:${name}`, value).toString("base64");
+		return (await this.seals()).seal(name, value);
 	}
 
 	async unsealed(name: string, sealed: string): Promise<string | null> {
-		const { key } = await this.ready();
-		try {
-			return open(key, `:${name}`, Buffer.from(sealed, "base64"));
-		} catch {
-			return null;
-		}
+		return (await this.seals()).open(name, sealed);
 	}
 
-	/** Does this once in the life of the vault, and says when that was. */
+	/** Both at once, for who can't wait between two looks at a file. */
+	async seals(): Promise<Seals> {
+		const { key } = await this.ready();
+		return {
+			seal: (name, value) => seal(key, `:${name}`, value).toString("base64"),
+			open: (name, sealed) => {
+				try {
+					return open(key, `:${name}`, Buffer.from(sealed, "base64"));
+				} catch {
+					return null;
+				}
+			},
+		};
+	}
+
+	/** Does this once in the life of the vault, and says when that was. Its name stands in `ONCE`. */
 	async once(name: string, work: () => Promise<void>): Promise<number> {
-		const { db } = await this.ready();
-		const done = () => db.prepare("SELECT value FROM meta WHERE name = ?").get(`once ${name}`) as Row | undefined;
-		if (!done()) {
-			await work();
-			db.prepare("INSERT OR IGNORE INTO meta VALUES (?, ?)").run(`once ${name}`, String(Date.now()));
+		if (!ONCE.includes(name)) throw new Error(`"${name}" doesn't stand in ONCE.`);
+		const { db, key } = await this.ready();
+		if (!marksOf(db, key)[name]) {
+			// Arbor 5.0.7 had it in a row of its own.
+			const row = db.prepare("SELECT value FROM meta WHERE name = ?").get(`once ${name}`) as Row | undefined;
+			if (!row) await work();
+			db.exec("BEGIN IMMEDIATE");
+			try {
+				const marks = { [name]: Number(row?.value) || Date.now(), ...marksOf(db, key) }; // Another window's stays.
+				db.prepare("UPDATE meta SET value = ? WHERE name = 'check'").run(seal(key, "check", JSON.stringify(marks)));
+				db.exec("COMMIT");
+			} catch (error) {
+				db.exec("ROLLBACK");
+				throw error;
+			}
 		}
-		return Number(done()?.value);
+		return marksOf(db, key)[name];
 	}
 
 	/** Reads one for its screen. */
@@ -135,25 +183,35 @@ export class VaultStore implements Secrets {
 		return this.unseal(key, name, row);
 	}
 
-	/** The screen's side: there `set` has a label, and every change is the user's own. */
+	/** The screen's side: every change is the user's own. */
 	screen(): Vault {
 		return {
+			add: async ({ name = "", label, kind, fields: { value = "" }, ask }) => {
+				if (kind !== "key" || ask) throw new Error("The vault keeps only keys so far, and asks for none.");
+				if ((await this.names()).includes(name)) throw new Error(`There is a "${name}" already.`);
+				await this.change(name, value, "you", label);
+				return name;
+			},
+			change: async (name, { label, fields, ask }) => {
+				if (ask) throw new Error("The vault doesn't ask yet.");
+				await this.change(name, fields?.value ?? (await this.show(name)), "you", label);
+			},
 			list: () => this.list(),
-			log: (before) => this.log(before),
+			log: (before, name) => this.log(before, name),
 			openKey: async () => {
 				await this.ready(); // The first use chooses where the key is.
 				return isOpen(this.keyFile) ? this.keyFile : null;
 			},
 			reveal: (name) => this.show(name),
-			set: (name, value, label) => this.change(name, value, "you", label),
 			remove: (name) => this.change(name, null, "you"),
 		};
 	}
 
+	/** For good: who is still on the way would else open it again, and nobody would close it. */
 	async close(): Promise<void> {
-		const opened = await this.opened?.catch(() => null);
-		this.opened = null;
-		opened?.db.close();
+		const { opened } = this;
+		[this.closed, this.opened] = [true, null];
+		(await opened?.catch(() => null))?.db.close();
 	}
 
 	private valid = (name: string) => NAME.test(name);
@@ -187,6 +245,7 @@ export class VaultStore implements Secrets {
 
 	/** Opens it at its first use. What went wrong is tried anew the next time: a keychain may be unlocked by then. */
 	private ready(): Promise<{ db: DatabaseSync; key: Buffer }> {
+		if (this.closed) return Promise.reject(new Error("The vault is closed, as Arbor ends."));
 		this.opened ??= this.begin().catch((error) => {
 			this.opened = null;
 			throw error;
@@ -207,12 +266,12 @@ export class VaultStore implements Secrets {
 					(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL,
 					did TEXT NOT NULL, who TEXT NOT NULL, session TEXT);
 				CREATE INDEX IF NOT EXISTS log_at ON log (at);`);
-			const check = () => db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row | undefined;
-			const isNew = !check();
+			const isNew = !db.prepare("SELECT 1 FROM meta WHERE name = 'check'").get();
 			const key = await this.keyOf(this.keyFile, isNew);
-			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", CHECK));
+			const marks = JSON.stringify(Object.fromEntries(ONCE.map((name) => [name, Date.now()])));
+			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", marks));
 			try {
-				open(key, "check", check()?.value as Uint8Array);
+				marksOf(db, key);
 			} catch {
 				throw new Error(
 					"The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back."

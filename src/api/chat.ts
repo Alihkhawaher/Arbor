@@ -8,7 +8,9 @@
  */
 
 import type { Live } from "./models";
+import type { Place } from "./program";
 import type { Origin, SessionInfo } from "./session";
+import type { SecretUse } from "./vault";
 import type { ToolKind } from "./tools";
 
 type ItemBase = { id: number; at: number };
@@ -23,9 +25,12 @@ export type CompactedItem = ItemBase & { type: "compacted"; before: number; afte
 /**
  * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
  * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
- * deleted by now.
+ * deleted by now. `session`: it tells of that one, and leads there.
  */
-export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string };
+export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string; session?: string;
+	/** The call it tells of, in the chat of `session`, else in this one; and the change's id in the history. Missing: it tells of several, or of none. */
+	item?: number; change?: string;
+};
 /** One call of a tool, from its first letter to its result. */
 export type ToolItem = ItemBase & {
 	type: "tool"; tool: string; kind: ToolKind; state: ToolState;
@@ -38,10 +43,18 @@ export type ToolItem = ItemBase & {
 	session: string | null; // The session it started or wrote to: the row leads there.
 	took: number | null; // How long it ran, without the wait for the user, in ms.
 	cut: boolean; // `detail` or `output` is longer than what is here: `Backend.item` has all of it.
+	/**
+	 * Where it sends something, as Arbor sees it before it runs: a part of a command may not have got that far. It is there from when the call
+	 * begins to run. Missing: Arbor saw nothing leave, which doesn't mean that nothing did.
+	 */
+	to?: string[];
+	left?: true; // A command that still ran when its call ended. What runs now: `SessionInfo.jobs`.
+	/** Of a "refused" one. "guard": Arbor itself, without a question. "nobody": there was nobody to ask, as with `arbor -p`. */
+	refusedBy?: "user" | "plan" | "hook" | "guard" | "nobody";
 };
 export type Item = MessageItem | TextItem | ThinkingItem | CompactedItem | NoteItem | ToolItem;
 
-/** "writing": the model still writes the call. "waits": see `ask`. "refused": by the user or by Plan mode; nothing of it ran. */
+/** "writing": the model still writes the call. "waits": see `ask`. "refused": see `refusedBy`; nothing of it ran. */
 export type ToolState = "writing" | "waits" | "running" | "done" | "failed" | "refused" | "stopped";
 /** "diff": in unified form. */
 export type DetailKind = "text" | "command" | "diff";
@@ -50,15 +63,23 @@ export type DetailKind = "text" | "command" | "diff";
 export type Ask =
 	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
 	| { type: "approval"; why: string[]; again: string | null; inPerson?: true
+		warns?: true // One of the reasons is `Need.always`: a plain Enter is no yes to it, on a page and in the terminal.
 		commands?: true } // "Don't ask again" is here for any command of the session (`SessionInfo.commands`): what that means has to stand there.
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
-	| { type: "secret"; name: string; why: string };
+	| { type: "secret"; name: string; why: string }
+	/**
+	 * The vault's own question before one use of an entry (`Secrets.take`). Only the user's answer to this very one is a yes: Bypass, a
+	 * setting, a hook and a lasting yes don't reach it. It stands only here, never on the disk: `Host.items` hasn't got it.
+	 */
+	| ({ type: "use" } & SecretUse);
 
 export type Answer =
-	| { type: "approval"; yes: boolean; again: boolean; words: string } // `words` of a no go to the model as the reason.
+	/** `words` of a no go to the model as the reason. `nobody`: the no isn't the user's, as nobody could be asked. */
+	| { type: "approval"; yes: boolean; again: boolean; words: string; nobody?: true }
 	| { type: "question"; text: string }
-	| { type: "secret"; value: string | null }; // Null: the user won't give it.
+	| { type: "secret"; value: string | null } // Null: the user won't give it.
+	| { type: "use"; yes: boolean }; // For this one time.
 
 type Fields<T> = T extends Item ? Partial<Omit<T, "id" | "type">> : never;
 export type Change =
@@ -76,7 +97,10 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "brought" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "brought" }
+	| { type: "front"; place: Place | null } // VS Code's side bar only: what the tab in front shows now, null when it is none of Arbor's. First: `Begun.front`.
+	/** One line that comes up in a corner and goes by itself, and never takes the keyboard. What it says stands in the session's chat, too. */
+	| { type: "notice"; session: string; text: string; item?: number; change?: string } // The last two as in `NoteItem`.
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

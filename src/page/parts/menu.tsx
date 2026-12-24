@@ -6,6 +6,8 @@ import { useArrows } from "./keys";
 
 export interface MenuItem {
 	label: string;
+	/** What it means or belongs to, quieter, in a line under it. */
+	detail?: string;
 	icon?: Child;
 	keys?: string;
 	/** For one that is on or off. */
@@ -70,7 +72,7 @@ export function Menu({ items, at, end, label, onClose }: MenuProps) {
 								}}
 							>
 								{(item.checked ? <Check size={16} /> : item.icon) ?? (marked && <i style={{ width: 16 }} />)}
-								<span className="cut">{item.label}</span>
+								<span className="cut">{item.detail ? <><bdi>{item.label}</bdi><small><bdi>{item.detail}</bdi></small></> : item.label}</span>
 								{item.keys && <span className="keys end">{item.keys}</span>}
 							</button>
 						)

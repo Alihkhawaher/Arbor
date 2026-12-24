@@ -3,6 +3,7 @@
  * are milliseconds since 1970, paths absolute, sizes of text characters, counts of a model tokens.
  */
 
+import type { Ask } from "./chat";
 import type { ModelRef, Thinking, Usage } from "./models";
 
 /** The engine works it out. "waitsForOthers": it rests, and a sub session, a command left running or a timer will wake it. */
@@ -21,15 +22,15 @@ export type Origin =
 	/** Another session: what it wrote, its report at its end, or the task it gave when it started this one. */
 	| { by: "session"; session: string }
 	| { by: "itself" } // The session's own timer, or a command it left running.
-	/** `Schedule`: the user's own words, so what they allowed for good counts, but nobody looks on. It begins a session, always in Auto. */
+	/** `Schedule`: the user's own words, so what they allowed for good counts, but nobody looks on. It begins a session. */
 	| { by: "schedule"; id: string; name: string }
 	| { by: "elsewhere"; name: string }; // Outside: its turn asks as if the user had never said "Don't ask again".
 
 /** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */
 export interface SessionChange {
 	title?: string; project?: string | null;
-	/** The session's own, all four: changing one changes no other session and no default. */
-	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking;
+	/** The session's own, all five: changing one changes no other session and no default. */
+	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null;
 	/** Takes back `SessionInfo.commands`. To give it there is only the user's answer to a question. */
 	commands?: false;
 }
@@ -37,7 +38,7 @@ export interface SessionChange {
 /** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
 export interface NewSession extends Omit<SessionChange, "commands"> {
 	folder?: string; parent?: string;
-	/** Counts only from the page. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
+	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
 	asking?: Asking;
 }
 
@@ -47,6 +48,7 @@ export interface SessionInfo {
 	parent: string | null; // The session it is a sub session of.
 	model: ModelRef | null; // Null: none is set up yet.
 	thinking: Thinking; mode: Mode; asking: Asking;
+	limit: number | null; // Its own, in tokens, for when the older part is put away; null: the settings' share. What counts: `ContextUse.compactAt`.
 	/**
 	 * The user said "Don't ask again" for any command here, until this Arbor ends; false in another window, and in a session that this one
 	 * starts. What is `Need.always` asks all the same, and so does a turn with words from elsewhere.
@@ -54,9 +56,22 @@ export interface SessionInfo {
 	commands: boolean;
 	created: number; updated: number; // The second: its last message.
 	usage: Usage | null; // Of its last request to a model.
+	now: Now | null; // Null while it rests, or when another window has it.
+	turn?: number; // How long its last turn took, in ms, without the time in which it waited for the user. Missing: not known.
+	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
+}
+
+/**
+ * What a session does or wants right now, for a list of many: the question that waits longest, else the call that began first; one that is
+ * over at once isn't told. How many wait or work says `state`, as nobody knows this of another window's sessions.
+ */
+export interface Now {
+	asks: Ask["type"] | null; // Null: it works.
+	title: string; // One line, 200 characters at most: the call's; of a question its words, of the vault's own the entry's label. Empty: no call runs.
+	since: number; // The question's beginning, or the call's, or the turn's.
 }
 
 export interface Job {
@@ -64,6 +79,8 @@ export interface Job {
 	title: string; // The command's line, the timer's note.
 	since: number; until: number | null; // The second: when a timer goes off.
 	log: string | null; // The file with a command's output.
+	/** A timer whose file Arbor didn't write, or that was changed since: nothing of it runs before the user allows it. `whole`: all that it would do. */
+	waits?: { why: string; whole: string };
 }
 
 /** A name and a working folder; its sessions are listed under it. An empty id: it is new. */
@@ -77,7 +94,8 @@ export interface Message {
 /** What fills a session's context, in tokens: counted by the engine, then scaled to the server's own count of the last request. */
 export interface ContextUse {
 	window: number; // The model's; 0 when unknown.
-	compactAt: number; // Where the conversation is made shorter by itself.
+	compactAt: number; // Where the conversation is made shorter by itself, before the next request; 0 when unknown.
+	least: number; // A limit below it counts as this one; 0: the window is too small for one of its own.
 	parts: Record<"system" | "rules" | "tools" | "user" | "answers" | "results" | "media" | "summary", number>;
 }
 

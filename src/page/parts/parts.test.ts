@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { type Color, contrast, fit, readColor } from "../look";
-import { byLetter, nextIndex } from "./keys";
+import { kindOf } from "./file-icon";
+import { byLetter, nextIndex, typing } from "./keys";
 import { Heights, placeBeside } from "./places";
+
+test("a file's kind is known by its name's end, and by a few whole names", () => {
+	const kinds = { "a.b.TS": "typescript", "types.d.ts": "typescript", "LICENSE": "text", "Dockerfile": "script", ".gitignore": "settings", ".env.local": "settings", ".prettierrc.json": "data", "seeds.tar.gz": "archive", "رسالة.pdf": "pdf", "notes": "file", "md": "file", "x.": "file", "x.constructor": "file" };
+	expect(Object.fromEntries(Object.keys(kinds).map((name) => [name, kindOf(name)]))).toEqual(kinds as never);
+});
 
 describe("where rows are", () => {
 	const keys = (count: number, from = 0) => Array.from({ length: count }, (_, index) => `k${index + from}`);
@@ -70,6 +76,14 @@ describe("keys", () => {
 		expect(byLetter("R", 2, words)).toBe(0);
 		expect(byLetter("x", 0, words)).toBe(-1);
 		expect(byLetter("Enter", 0, words)).toBe(-1);
+	});
+	test("letters typed quickly are the beginning of a name; one again and again goes on", () => {
+		const words = ["Rename", "Delete", "Remove", "Rest"];
+		const type = (text: string) => {
+			const find = typing();
+			return [...text].reduce((at, letter) => find(letter, at, words), 1);
+		};
+		expect([type("r"), type("ren"), type("res"), type("rr"), type("rrr"), type("rex")]).toEqual([2, 0, 3, 3, 0, -1]);
 	});
 });
 

@@ -1,17 +1,18 @@
 /**
  * Schedules: a message of the user's that begins a new session at its times. Each is a small file, and all programs on this folder
  * look at it. For a time that has come each tries to make the same file, `<id>.<time>.went`, before anything else; who made it begins
- * the session. So no time begins two, and one at which a program ends right then is left out.
+ * the session. So no time begins two, and one at which a program ends right then is left out. One without Arbor's seal waits for the user.
  */
 
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Schedule, ScheduleInfo, Schedules, SessionInfo, Tool, ToolContext } from "../api";
 import { date, text } from "./args";
-import { claim, readText, writeWhole } from "./disk";
+import { claim, namesIn, readText, remove, writeWhole } from "./disk";
 import { clock } from "./timers";
 import { forFar, isFar, realOf } from "./place";
+import { Seals } from "./seal";
 import { latest, next, read, words } from "./times";
 
 const MINUTE = 60_000;
@@ -23,8 +24,8 @@ const START = 5_000;
 const DAY = 24 * 60 * MINUTE;
 
 /** `since`: the times before that, when it was made, changed or switched on, are none of its. */
-interface Kept extends Schedule { since: number }
-type Last = NonNullable<ScheduleInfo["last"]>;
+interface Kept extends Schedule { since: number; seal?: string }
+type Last = ScheduleInfo["past"][number];
 
 export class Timetable {
 	private host: Host | null = null;
@@ -35,6 +36,11 @@ export class Timetable {
 	private told = "";
 	/** What came of a schedule when the disk didn't take that. */
 	private readonly unsaved = new Map<string, Last>();
+	/** What came after the first seals stands at the end, and only where it is set: else no seal from before would fit any more. */
+	private readonly seals = new Seals<Kept>("schedule", ({ name, on, message, when, project, folder, model, thinking, mode, asking }) =>
+		[name, on, message, when, project, folder, model, thinking, mode, ...(asking ? [asking] : [])]);
+	/** Why it waits for the user; empty for one that is theirs. */
+	private readonly waits = new Map<string, string>();
 
 	/** `once`: the program doesn't stay, or shows only its own sessions, so none goes off in it. `now` is for tests. */
 	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now) {}
@@ -52,31 +58,37 @@ export class Timetable {
 		clearTimeout(this.timer);
 	}
 
-	private names = () => (existsSync(this.folder) ? readdirSync(this.folder) : []);
-
-	/** Null: it is gone, or a hand has broken it. */
+	/** Null: it is gone, or a hand has broken it. One that isn't whole would take the list of all others with it. */
 	private get(id: string): Kept | null {
 		try {
 			const kept = JSON.parse(readText(this.path(id)) ?? "null");
-			if (kept) words(kept.when);
-			return kept && { ...kept, id };
+			const texts = [kept.name, kept.message.text, ...kept.message.files, kept.project ?? "", kept.folder ?? "", ...(kept.model ? [kept.model.provider, kept.model.model] : [])];
+			return words(kept.when) && texts.every((one) => typeof one === "string") ? { ...kept, id } : null;
 		} catch {
 			return null;
 		}
 	}
 
-	private all = () => this.names().flatMap((name) => (/^[a-z\d]+\.json$/i.test(name) && this.get(name.slice(0, -5))) || []);
+	private all = () => namesIn(this.folder).flatMap((name) => (/^[a-z\d]+\.json$/i.test(name) && this.get(name.slice(0, -5))) || []);
+
+	/** Whether it is as the user saved it. If not, it is off until they save it. */
+	private async ours(kept: Kept): Promise<boolean> {
+		const why = this.host ? await this.seals.wrong(this.host.secrets, kept) : "Arbor is still starting.";
+		this.waits.set(kept.id, why);
+		return !why;
+	}
 
 	/** The times that were claimed. */
-	private went = (id: string) => this.names().filter((name) => name.startsWith(`${id}.`) && name.endsWith(".went")).map((name) => Number(name.split(".")[1]));
+	private went = (id: string) => namesIn(this.folder).filter((name) => name.startsWith(`${id}.`) && name.endsWith(".went")).map((name) => Number(name.split(".")[1]));
 
 	private done = ({ id, since }: Kept) => Math.max(since, ...this.went(id));
 
-	private info({ since, ...kept }: Kept): ScheduleInfo {
+	private info({ since, seal: _, ...kept }: Kept): ScheduleInfo {
 		const { id, when } = kept;
 		const done = this.done({ ...kept, since });
-		const on = kept.on && !(typeof when === "number" && when <= done);
-		return { ...kept, on, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, last: this.last(id) };
+		const waits = this.waits.get(id) ?? "";
+		const on = kept.on && !waits && !(typeof when === "number" && when <= done);
+		return { ...kept, on, waits, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, past: [this.last(id)].filter((last) => last !== null) };
 	}
 
 	private last(id: string): Last | null {
@@ -113,11 +125,12 @@ export class Timetable {
 	}
 
 	/** What is due goes off. */
-	look(): void {
+	async look(): Promise<void> {
 		const failed = (error: unknown) => console.error(`The schedules failed: ${error instanceof Error ? error.message : error}`);
 		try {
-			for (const kept of this.all()) void this.goOff(kept).catch(failed);
-			this.tell();
+			if (this.host) await this.seals.old(this.host.secrets, this.folder);
+			for (const kept of this.all()) if ((await this.ours(kept)) && !this.ended) void this.goOff(kept).catch(failed);
+			if (!this.ended) this.tell();
 		} catch (error) {
 			failed(error);
 			this.wait(LOOK);
@@ -135,7 +148,7 @@ export class Timetable {
 
 	private wait(pause: number): void {
 		clearTimeout(this.timer);
-		if (!this.ended && !this.once) this.timer = setTimeout(() => this.look(), Math.max(pause, this.started + START - this.now(), 50)).unref();
+		if (!this.ended && !this.once) this.timer = setTimeout(() => void this.look(), Math.max(pause, this.started + START - this.now(), 50)).unref();
 	}
 
 	private async goOff(kept: Kept): Promise<void> {
@@ -143,8 +156,9 @@ export class Timetable {
 		const now = this.now();
 		const done = this.done(kept);
 		if (done > now + DAY) {
-			writeWhole(this.path(id), JSON.stringify({ ...kept, since: now }));
-			for (const time of this.went(id)) if (time > now) rmSync(this.path(id, `${time}.went`), { force: true });
+			const still = this.get(id); // Another window may have saved it just now.
+			if (still) writeWhole(this.path(id), JSON.stringify({ ...still, since: now }));
+			for (const time of this.went(id)) if (time > now) remove(this.path(id, `${time}.went`));
 			return this.tell();
 		}
 		const due = kept.on ? latest(when, done, now) : null;
@@ -158,8 +172,7 @@ export class Timetable {
 		}
 		// Meanwhile the user may have changed it, or another program was at a later time already.
 		const still = this.get(id);
-		if (!still?.on || still.when !== when || this.done(still) !== due) return rmSync(this.path(id, `${due}.went`), { force: true });
-		for (const time of this.went(id)) if (time < due) rmSync(this.path(id, `${time}.went`), { force: true });
+		if (!still?.on || still.when !== when || this.done(still) !== due || !(await this.ours(still))) return remove(this.path(id, `${due}.went`));
 		const before = this.newest(id);
 		if (before && this.works(before)) this.setLast(id, "passed", before.id);
 		else {
@@ -167,6 +180,8 @@ export class Timetable {
 			await this.begin(still, due).then(({ id: session }) => this.setLast(id, "began", session), (error) => this.setLast(id, "failed", null, error.message));
 		}
 		this.tell();
+		// Last, so that one that can't be taken away keeps nothing from beginning.
+		for (const time of this.went(id)) if (time < due) remove(this.path(id, `${time}.went`));
 	}
 
 	private async begin({ id, name, message, project, folder, model, thinking, mode }: Kept, due: number): Promise<SessionInfo> {
@@ -175,15 +190,15 @@ export class Timetable {
 		if (project && !folder && !host.projects().some((one) => one.id === project)) throw new Error("Its project is not there any more.");
 		const now = this.now();
 		const late = now - due > MINUTE ? `[This was for ${date(due)}, but Arbor or the computer didn't run then.]\n\n` : "";
-		const first = { text: `${late}${message.text}`, files: message.files };
-		return host.start({ title: `${name}, ${date(now).slice(0, 10)}`, project, folder, model, thinking, mode }, first, { by: "schedule", id, name });
+		return host.start({ title: `${name}, ${date(now).slice(0, 10)}`, project, folder, model, thinking, mode }, { text: `${late}${message.text}`, files: message.files }, { by: "schedule", id, name });
 	}
 
 	private infos = () => this.all().map((kept) => this.info(kept)).sort((a, b) => a.name.localeCompare(b.name));
 
-	private find(id: string): Kept {
+	private async find(id: string): Promise<Kept> {
 		const kept = this.get(id);
 		if (!kept) throw new Error("This schedule is not there any more.");
+		await this.ours(kept);
 		return kept;
 	}
 
@@ -205,26 +220,33 @@ export class Timetable {
 		};
 	}
 
-	private save(schedule: Schedule): ScheduleInfo {
-		const kept = this.checked(schedule);
+	private async save(schedule: Schedule): Promise<ScheduleInfo> {
+		if (!this.host) throw new Error("Arbor is still starting.");
+		const kept = await this.seals.put(this.host.secrets, this.checked(schedule));
 		mkdirSync(this.folder, { recursive: true });
 		writeWhole(this.path(kept.id), JSON.stringify(kept));
+		this.waits.delete(kept.id);
 		this.tell();
 		return this.info(kept);
 	}
 
 	private remove({ id }: Kept): void {
-		rmSync(this.path(id), { force: true });
-		for (const name of this.names()) if (name.startsWith(`${id}.`)) rmSync(join(this.folder, name), { force: true });
+		remove(this.path(id));
+		for (const name of namesIn(this.folder)) if (name.startsWith(`${id}.`)) remove(join(this.folder, name));
 		this.tell();
 	}
 
 	readonly schedules: Schedules = {
-		list: async () => this.infos(),
+		list: async () => {
+			for (const kept of this.all()) await this.ours(kept);
+			return this.infos();
+		},
 		save: async (schedule) => this.save(schedule),
-		remove: async (id) => this.remove(this.find(id)),
+		remove: async (id) => this.remove(await this.find(id)),
 		run: async (id) => {
-			const began = await this.begin(this.find(id), this.now());
+			const kept = await this.find(id);
+			if (this.waits.get(id)) throw new Error(`${this.waits.get(id)} Allow it first.`);
+			const began = await this.begin(kept, this.now());
 			this.setLast(id, "began", began.id);
 			this.tell();
 			return began;
@@ -235,9 +257,11 @@ export class Timetable {
 	// ---- The model's tool
 
 	/** What the arguments ask for: a new one like this session, or one that is there with what they change. */
-	private asked(args: Args, { session }: ToolContext): { was: Kept | null; will: Kept } {
+	private async asked(args: Args, { session }: ToolContext): Promise<{ was: Kept | null; will: Kept }> {
 		const id = text(args, "id");
-		const was = id ? this.find(id) : null;
+		const was = id ? await this.find(id) : null;
+		// The question wouldn't show all of what a strange hand has changed.
+		if (was && this.waits.get(id)) throw new Error(`Only the user can allow or change this one, on the page "Schedules". ${this.waits.get(id)}`);
 		const { model, thinking, project } = session;
 		const all: Schedule = was ? { ...was, on: this.info(was).on } : {
 			id, name: "", on: true, when: "", message: { text: "", files: [] }, folder: session.folder, project: project ?? undefined, model: model ?? undefined, thinking,
@@ -267,18 +291,18 @@ export class Timetable {
 				on: { type: "boolean", description: "False: it is kept, but doesn't go off." },
 			},
 		},
-		check: (args, context) => {
+		check: async (args, context) => {
 			const what = text(args, "do");
 			if (what === "list") return { title: "List the schedules", inPlan: true, changes: [] };
 			const inPlan = "In Plan mode no schedule is made, changed or removed.";
 			const needs = (...lines: string[]): Need[] =>
 				[lines.join("\n"), ...(context.foreign ? ["Words from elsewhere are in this turn. In a schedule they would count as your own"] : [])].map((why) => ({ why, always: true }));
 			if (what === "remove") {
-				const { name, when, message } = this.find(text(args, "id"));
+				const { name, when, message } = await this.find(text(args, "id"));
 				return { title: `Remove the schedule "${name}"`, detail: message.text, inPlan, needs: needs(`Removes your schedule: ${words(when)}`) };
 			}
 			if (what !== "save") throw new Error('"do" is "list", "save" or "remove".');
-			const { was, will } = this.asked(args, context);
+			const { was, will } = await this.asked(args, context);
 			const { name, on, when, message, folder, project, model } = will;
 			const lines = [
 				on ? "Begins a new session with this message, by itself, while nobody looks" : "Keeps this message for new sessions. It is off",
@@ -294,15 +318,15 @@ export class Timetable {
 		},
 		run: async (args, context) => {
 			const what = text(args, "do");
-			if (what === "save") return { ok: true, text: `Saved: ${this.line(this.save(this.asked(args, context).will))}` };
-			if (what === "remove") this.remove(this.find(text(args, "id")));
-			const all = this.infos().map((info) => `${this.line(info)}\n${info.message.text}`);
+			if (what === "save") return { ok: true, text: `Saved: ${this.line(await this.save((await this.asked(args, context)).will))}` };
+			if (what === "remove") this.remove(await this.find(text(args, "id")));
+			const all = (await this.schedules.list()).map((info) => `${this.line(info)}\n${info.waits ? "(Its message may not be the user's, so it isn't shown.)" : info.message.text}`);
 			return { ok: true, text: `${what === "remove" ? "Removed. " : ""}${all.length ? `The schedules:\n${all.join("\n\n")}` : "There is no schedule."}` };
 		},
 	};
 
-	private line({ id, name, on, words, next, last }: ScheduleInfo): string {
+	private line({ id, name, on, words, next, past: [last], waits }: ScheduleInfo): string {
 		const came = last && `last on ${date(last.at)}: ${{ began: `began ${last.session}`, passed: `passed over, as ${last.session} still worked`, failed: `failed. ${last.why}` }[last.what]}`;
-		return [`${id}: "${name}"`, words, next ? `next on ${date(next)}` : on ? "" : "off", came].filter(Boolean).join("; ");
+		return [`${id}: "${name}"`, words, waits ? `waits for the user's yes. ${waits}` : next ? `next on ${date(next)}` : on ? "" : "off", came].filter(Boolean).join("; ");
 	}
 }

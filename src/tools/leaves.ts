@@ -1,15 +1,17 @@
-/** What a command sends out of this computer, and to where. A place is asked about once in a session; what isn't known, each time. */
+/** What a command sends out of this computer, and to where. A place is asked about once in a session; what isn't known, each time. What asks is
+ * less than what goes out: a text that stands in the line is told to the user as sent, and needs no yes of its own. */
 
 import type { Need } from "../api";
 import { oneLine } from "./args";
 import { isFolder, leadsFar, pathOf, shown } from "./files";
-import { foldersOfGit, shownStep } from "./losses";
+import { foldersOfGit, sharesOf, shownStep } from "./losses";
 import type { Where } from "./places";
 import { pushOf, read } from "./push";
 import type { Step } from "./steps";
-import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
+import { deploys, has, hasLetter, lists, names, NOWHERE, ofGit, programName } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
+const SOMEWHERE = "a place only the shell knows";
 const isOpen = (place: string) => /[$%`]/.test(place);
 
 export function isThisComputer(server: string): boolean {
@@ -17,10 +19,14 @@ export function isThisComputer(server: string): boolean {
 	return /^(?:localhost|[^:]*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[?::1\]?)(?::\d+)?$/.test(name);
 }
 
-export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
+/** `to`: all places, as the user reads them, whether they ask or not. */
+export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Need[]; to: string[] }> {
 	const places = new Map<string, [to: string, why: string]>();
 	const unclear = new Set<string>();
-	const add = (place: string | null, why: string) => {
+	const to = new Set<string>();
+	const tell = (place: string | null) => to.add(place === null || isOpen(place) ? SOMEWHERE : oneLine(place, 120));
+	const add = (place: string | null, why: string, isTold = true) => {
+		if (isTold) tell(place);
 		if (place === null || isOpen(place)) unclear.add(`${why}: ${UNKNOWN}`);
 		else places.set(place, [place, `${why}, to ${place}`]);
 	};
@@ -30,9 +36,15 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 		if (place === undefined) return;
 		const read = "and everyone may be able to read what is there";
 		if (place === null) add(null, "Pushes");
-		else if (!branches) unclear.add(`Pushes to ${place}, ${read}: every branch or tag, or one that only git knows`);
-		else for (const branch of branches) places.set(`${place} ${branch}`, [`${branch} of ${place}`,
-			`Pushes to ${branch} of ${place}${own && own !== branch ? ` (the open branch here is ${own})` : ""}, ${read}`]);
+		else if (!branches) {
+			tell(place);
+			unclear.add(`Pushes to ${place}, ${read}: every branch or tag, or one that only git knows`);
+		}
+		else for (const branch of branches) {
+			tell(`${branch} of ${place}`);
+			places.set(`${place} ${branch}`, [`${branch} of ${place}`,
+				`Pushes to ${branch} of ${place}${own && own !== branch ? ` (the open branch here is ${own})` : ""}, ${read}`]);
+		}
 	};
 	const moved: string[] = []; // Addresses that remotes get in the same line: what is pushed may go there.
 	const pushed: [branches: string[] | null, own: string | null][] = [];
@@ -54,19 +66,32 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 				pushed.push([branches, own]);
 				for (const address of addresses ?? []) push(address, branches, own);
 			}
-		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
-		else {
-			const place = sentTo(name, args) ?? (sendsWhatIsRead(steps, at) ? (name === "gh" ? "api.github.com" : webPlace(args)) : undefined);
+		} else if (deploys(name, args)) {
+			const [what, folders] = deployed(step, where);
+			add(folders === null ? null : what + (folders && ` in ${folders}`), `\`${shownStep(step)}\` puts something where others use it`, false);
+			to.add(isOpen(what) ? SOMEWHERE : oneLine(`where \`${what}\` deploys${folders ? `, for ${folders}` : ""}`, 120));
+		} else {
+			let place = sentTo(name, args);
+			if (place === undefined) place = givenTo(steps, at);
+			if (place === undefined && sendsWhatIsRead(steps, at)) place = name === "gh" ? "api.github.com" : webPlace(args);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
+			else if ((place = published(name, args) ?? saidTo(steps, at)) !== undefined) tell(place);
 		}
+	}
+	// Bash's own way to do what `nc` does.
+	for (const step of steps) for (const share of sharesOf(step)) tell(share);
+	for (const step of steps) for (const { name } of step.command.writes) {
+		const [, server] = /^\/dev\/(?:tcp|udp)\/([^/]+)\//.exec(name.text) ?? [];
+		if (server && !isThisComputer(server)) tell(server.toLowerCase());
+		if (server && !isThisComputer(server) && isReading(step)) add(server.toLowerCase(), `\`${shownStep(step)} > ${name.text}\` sends something out`);
 	}
 	for (const [branches, own] of pushed) for (const address of moved) push(address, branches, own);
 	const again = (place: string, to: string): Need["again"] =>
 		({ keys: [`send:${place}`], label: `for ${oneLine(to, 60)}, until this session ends`, until: "session" });
-	return [
+	return { to: [...to], needs: [
 		...[...unclear].map((why): Need => ({ why, always: true })),
 		...[...places].map(([place, [to, why]]): Need => ({ why, always: true, once: true, again: again(place, to) })),
-	];
+	] };
 }
 
 /** `git subtree push -P web origin pages`, `git lfs push origin main`: as `git push` has it, where the name is always the one there. */
@@ -104,9 +129,10 @@ function webPlace(args: string[]): string | null | undefined {
 	return bare === undefined ? null : isThisComputer(of(bare)) ? undefined : of(bare);
 }
 
-/** Whether curl sends a file: `-T a`, `-F x=@a`, `-d @a`, `--json @a`. */
-function curlSends(args: string[]): boolean {
+/** Whether curl sends a file: `-T a`, `-F x=@a`, `-d @a`, `--json @a`. `isAny`: or a text. */
+function curlSends(args: string[], isAny = false): boolean {
 	const isFile = (flag: string, value: string) => {
+		if (isAny) return /^(?:--(?:data.*|json|form.*|upload-file|url-query)|[TFd])$/.test(flag);
 		if (flag === "--upload-file" || flag === "T") return true;
 		if (flag === "--form" || flag === "F") return /=[@<]/.test(value);
 		if (flag === "--data-urlencode") return /^[^=]*@/.test(value);
@@ -157,6 +183,65 @@ function sendsWhatIsRead(steps: Step[], at: number): boolean {
 	return false;
 }
 
+/** The options of these that take a value, by their letters. */
+const VALUED: Record<string, string> = { ssh: "BbcDEeFIiJLlmOopPQRSWw", nc: "eIiOPpqsTVwXx" };
+const wordOf = ({ command }: Step) => command.words[0]?.text ?? "";
+/** Whether what comes through a `|` was read, by any part before it: `cat a | gzip | ssh ...`, `echo "$(cat a)" | ssh ...`, `(cat a; ls) | ssh ...`. */
+function isPiped(steps: Step[], at: number): boolean {
+	const reads = (step: Step, n: number) => (isReading(step) && step.name !== "yes" && wordOf(step) !== "for")
+		|| step.pieces.some(({ open, text }) => open && isRead(steps, n, text, isReading));
+	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) {
+		// Where a loop or a `{` began isn't known here.
+		const from = /^(?:\}|done|fi|esac)$/.test(wordOf(steps[n - 1])) ? 0 : steps.findLastIndex(({ command }, k) => k < n && command.depth <= steps[n].command.depth) + 1;
+		if (steps.slice(Math.min(from, n - 1), n).some((step, k) => reads(step, Math.min(from, n - 1) + k))) return true;
+	}
+	return false;
+}
+
+/** The computer that `ssh` or `nc` gives a file to: from its input, or with `ssh` in the words of the command there. Undefined when it gives none. `isAny`: also what is no file, such as a script in the line. */
+function givenTo(steps: Step[], at: number, isAny = false): string | null | undefined {
+	const { name, args, pieces, command, before } = steps[at];
+	const kind = /^(?:ssh|plink)$/.test(name) ? "ssh" : /^(?:nc|ncat|netcat)$/.test(name) ? "nc" : "";
+	if (!kind) return undefined;
+	let to = 0;
+	let flags = "";
+	for (; /^-./.test(args[to] ?? ""); to++) {
+		const [, letters, value, rest] = new RegExp(`^-(?!-)([^${VALUED[kind]}]*)([${VALUED[kind]}]?)(.*)$`, "s").exec(args[to]) ?? [];
+		flags += letters ?? (args[to] === "--listen" ? "l" : "");
+		if (value && !rest) to++;
+	}
+	const isXargs = before.some(({ text }) => programName(text) === "xargs"); // It gets the input, and makes words of it.
+	const isGiven = !(kind === "ssh" && flags.includes("n")) && ((command.fromInner && isRead(steps, at, "()", isReading)) || command.reads.some(({ text }) => !NOWHERE.test(text)) || (!isXargs && isPiped(steps, at)));
+	const isFed = isAny && !flags.includes("n") && !isXargs && !command.reads.some(({ text }) => NOWHERE.test(text)) && (command.before === "|" || command.texts.length > 0 || command.fed);
+	if (!isGiven && !isFed && !(kind === "ssh" && pieces.slice(to + 1).some(({ open, text }) => open && isRead(steps, at, text, givesFile)))) return undefined;
+	if (kind === "nc" && /[lUz]/.test(flags)) return flags.includes("l") ? "whoever connects to this computer" : undefined;
+	const server = args[to];
+	return server === undefined || isThisComputer(server) ? undefined : isOpen(server) ? null : hostOf(server);
+}
+
+/** Where a program puts something for others to read or take, which asks for another reason or not at all: undefined when it doesn't. */
+function published(name: string, args: string[]): string | undefined {
+	const [one = "", two = ""] = names(args);
+	if (has(args, "--dry-run --help --version")) return undefined;
+	const isPublish = one === "publish" || (/^(?:run|run-script|npm)$/.test(one) && two === "publish");
+	if (/^(?:npm|pnpm|yarn|bun|lerna|changeset)$/.test(name) ? isPublish : /^(?:semantic-release|release-it|np)$/.test(name)) return "the registry of npm";
+	if (/^(?:poetry|uv|hatch|flit)$/.test(name) ? isPublish : name === "twine" && one === "upload") return "the registry of Python packages";
+	if (/^(?:cargo|vsce|ovsx)$/.test(name) && isPublish) return `the registry of ${name}`;
+	if (/^(?:gem|nuget)$/.test(name) ? one === "push" : name === "dotnet" && one === "nuget" && two === "push") return `the registry of ${name === "gem" ? "gem" : "nuget"}`;
+	if (name !== "gh") return undefined;
+	if (one === "release" && /^(?:create|edit|upload)$/.test(two)) return "the releases on GitHub";
+	return (/^(?:pr|issue)$/.test(one) && /^(?:create|new|comment|edit|review)$/.test(two)) || (one === "repo" && /^(?:create|new|edit)$/.test(two)) || (/^(?:secret|variable)$/.test(one) && two === "set")
+		|| (one === "api" && args.some((arg) => /^(?:-[fF]|--(?:raw-)?field|--input)/.test(arg))) ? "GitHub" : undefined;
+}
+
+/** Where a text goes that stands in the line itself, or what another command gives. */
+function saidTo(steps: Step[], at: number): string | null | undefined {
+	const { name, args, command } = steps[at];
+	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name) ? args.some((arg) => /^-(?:b(?:o(?:d|dy)?)?|form|inf\w*)(?::|$)/i.test(arg)) || command.fed && args.some((arg) => /^(?:post|put|patch)$/i.test(arg))
+		: name === "curl" ? curlSends(args, true) : name === "wget" && args.some((arg) => /^--(?:post|body)-(?:data|file)/.test(arg))) return webPlace(args);
+	return givenTo(steps, at, true);
+}
+
 const hostOf = (name: string) => name.replace(/^[a-z]+:\/\//i, "").split(/[:/]/)[0].replace(/^.*@/, "").toLowerCase();
 
 /** Where a program sends files: null when nobody knows, undefined when it sends none. */
@@ -198,15 +283,16 @@ function image(name: string): string | undefined {
 	return `docker.io/${whole}`;
 }
 
-/** `vercel --prod in web`: the program with the words that say to where, and the folder it does it for. */
-function deployed({ name, args, at }: Step, { session }: Where): string | null {
+/** `vercel --prod` and `web`: the program with the words that say to where, and the folder it does it for: "" for the session's, null when only the shell knows. */
+function deployed({ name, args, at }: Step, { session }: Where): [what: string, folder: string | null] {
 	const said = args.flatMap((arg, n) => {
 		if (/^deploy(?:$|[:-])/.test(arg)) return [arg];
 		if (!lists.TO.has(arg.split("=")[0])) return [];
 		const next = args[n + 1];
-		return arg.includes("=") || next === undefined || next.startsWith("-") ? [arg] : [arg, next];
+		const words = arg.includes("=") || next === undefined || next.startsWith("-") ? [arg] : [arg, next];
+		// `-e KEY=value`: what a variable holds is no place, and may be a secret.
+		return /^(?:-e|--env)\b/.test(arg) ? words.map((word) => word.replace(/^((?:--env=|-e=)?[a-z_]\w*)=.*$/is, "$1")) : words;
 	});
-	if (!at.length) return null;
 	const folders = at.map((folder) => shown(session.folder, folder)).join(" or ");
-	return [name, ...said].join(" ") + (folders === "." ? "" : ` in ${folders}`);
+	return [[name, ...said].join(" "), at.length ? (folders === "." ? "" : folders) : null];
 }

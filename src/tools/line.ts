@@ -150,6 +150,12 @@ class Reader {
 			return true;
 		}
 		while (SPACE.test(this.text[this.at] ?? "")) this.at++;
+		if (shell === "bash" && /^\d*<$/.test(sign) && this.text.startsWith("<(", this.at)) { // `done < <(find .)`.
+			this.at += 2;
+			this.code(")");
+			command.fed = command.fromInner = true;
+			return true;
+		}
 		const from = this.at;
 		const name = this.word(command);
 		if (this.at === from) throw new Unclear();

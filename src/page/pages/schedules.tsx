@@ -8,9 +8,11 @@ import { Choice } from "../parts/choice";
 import { Field, Segments, Switch, Tick } from "../parts/field";
 import { Empty, Mark } from "../parts/mark";
 import { FormDialog, Sheet, Sure } from "../parts/sheet";
+import { Waiting } from "../parts/waiting";
+import { nameOfRef } from "../models";
 import { arbor, begun, run, useAsked, useSession } from "../program";
-import { ahead, nameOf, since } from "../say";
-import { Choices, MODES } from "../session/box";
+import { ahead, nameOf, seen, since } from "../say";
+import { Choices, MODES, THINKING } from "../session/box";
 import { SessionLink, stateOf } from "../session/items";
 import { Attached } from "../session/media";
 import { useEffect, useId, useRef, useState } from "../view";
@@ -25,7 +27,7 @@ export function SchedulesScreen() {
 			title="Schedules" end={list?.length ? add : undefined}
 			about={<>Each begins a new session with your message, at its times. They only go off while Arbor runs: VS Code, or <span className="mono">arbor web</span>.</>}
 		>
-			{list?.map((one) => <One key={one.id} one={one} onChange={() => setForm(one)} onRemove={() => setGone(one)} />)}
+			{list?.map((one) => one.waits ? <Strange key={one.id} one={one} onRemove={() => setGone(one)} /> : <One key={one.id} one={one} onChange={() => setForm(one)} onRemove={() => setGone(one)} />)}
 			{list?.length === 0 && <Empty title="No schedule yet">What you would ask for again and again begins by itself: the tests each night, say, or what is due each morning. {add}</Empty>}
 			{form && <ScheduleForm schedule={form === "new" ? null : form} onClose={() => setForm(null)} />}
 			{gone && <Sure title={`Delete “${gone.name}”?`} does="Delete" onClose={() => setGone(null)} onYes={() => void run(arbor.schedules.remove(gone.id))}>It doesn't go off any more. The sessions it began stay.</Sure>}
@@ -34,7 +36,7 @@ export function SchedulesScreen() {
 }
 
 function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => void; onRemove: () => void }) {
-	const { words, next, last, ...schedule } = one;
+	const { words, next, past: [last], waits, fellBack, ...schedule } = one;
 	const begins = useRef(false);
 	// Pressed twice it is still one session.
 	const now = async () => {
@@ -60,8 +62,40 @@ function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => v
 	);
 }
 
+/** One whose file Arbor didn't write: all that it would begin. The yes is for what stands here, whatever the file says by then. */
+function Strange({ one, onRemove }: { one: ScheduleInfo; onRemove: () => void }) {
+	const { words, next, past: [last], waits, fellBack, ...schedule } = one;
+	const { message, project, folder, model, thinking, mode, asking } = schedule;
+	const [projects = []] = useAsked(() => arbor.backend.projects(), [], "projects");
+	const known = projects.find(({ id }) => id === project);
+	const facts: [name: string, value: string | null | undefined][] = [
+		["When", words],
+		["Files", message.files.join("\n")],
+		["Project", known ? `${known.name}, ${known.folder}` : project],
+		["Folder", folder],
+		["Model", model ? nameOfRef(model) : "The one for new sessions"],
+		["Thinking", THINKING[thinking ?? "default"]],
+		["Mode", MODES.find(({ value }) => value === (mode ?? "act"))?.label],
+		["Asking", asking === "bypass" ? "Bypass: only what has no copy, or leaves this computer, still asks" : null],
+	];
+	return (
+		<article className="schedule" aria-label={one.name}>
+			<div className="with-mark"><Mark state="waits" /><h2><bdi>{seen(one.name)}</bdi></h2></div>
+			<Waiting
+				why={waits} careful="Allow it only if you know where it comes from: at its times this message goes to a model as if you had sent it." text={message.text}
+				onAllow={() => void run(arbor.schedules.save({ ...schedule, on: true }))} onRemove={onRemove}
+			>
+				<table className="facts">
+					<tbody>{facts.map(([name, value]) => value && <tr key={name}><th scope="row">{name}</th><td>{seen(value)}</td></tr>)}</tbody>
+				</table>
+			</Waiting>
+			{last && <Last last={last} />}
+		</article>
+	);
+}
+
 /** What came of its last time, with the way to that session. */
-function Last({ last: { at, what, session, why } }: { last: NonNullable<ScheduleInfo["last"]> }) {
+function Last({ last: { at, what, session, why } }: { last: ScheduleInfo["past"][number] }) {
 	const state = stateOf(useSession(session)?.state ?? "");
 	return (
 		<p className="with-mark">

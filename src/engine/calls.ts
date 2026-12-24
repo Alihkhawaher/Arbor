@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Check, type ModelAnswer, type Need, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
+	type Args, type Ask, type Check, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
@@ -23,6 +23,7 @@ interface Call {
 	/** All of what the user is asked about, where the item holds only its start. */
 	detail: string;
 	since: number | null;
+	over?(): void; // It runs no more, for `Calls.now`.
 	free: boolean; // It was looked at while the user's yes to any command counted.
 	context: ToolContext;
 }
@@ -37,6 +38,9 @@ export class Calls {
 	/** The call made last, its result, and how often in a row. */
 	#same = { key: "", times: 0 };
 	readonly #details = new Map<number, string>();
+	/** What waits and what runs; and since when a call's question waits, also when it was looked at again meanwhile. */
+	readonly #going = new Set<Now>();
+	readonly #since = new Map<number, number>();
 
 	constructor(private readonly turn: Turn) {}
 
@@ -67,7 +71,7 @@ export class Calls {
 					await Promise.all(before.map(({ done }) => done));
 					continue;
 				}
-				const one = { way, done: this.#finish(made, check).finally(() => flying.delete(one)) };
+				const one = { way, done: this.#finish(made, check).finally(() => (flying.delete(one), made.over?.())) };
 				flying.add(one);
 				break;
 			}
@@ -138,6 +142,7 @@ export class Calls {
 			get foreign() {
 				return talk.foreign;
 			},
+			outside: true, // Not worked out yet: until then it asks too often, not too seldom.
 			signal,
 			host: core.host,
 			output: (text) => {
@@ -153,14 +158,46 @@ export class Calls {
 				await core.secrets.set(name, answer.value, "the user");
 				return true;
 			},
+			askUse: async (use) => {
+				const answer = await this.wait(item, { type: "use", ...use });
+				return answer?.type === "use" && answer.yes;
+			},
+			did() {}, // The history isn't written yet.
 		};
+	}
+
+	/** `SessionInfo.now`: the question that waits longest, else the call that began first. */
+	get now(): Now | undefined {
+		return [...this.#going].sort((a, b) => Number(!a.asks) - Number(!b.asks) || a.since - b.since)[0];
+	}
+
+	/** Of the vault's own question nothing but the label: who the user is on that site is for the chat alone. */
+	#nowOf(item: number, since: number, ask?: Ask): Now {
+		const words = ask?.type === "question" ? ask.question : ask?.type === "use" ? ask.label : (this.turn.talk.item(item) as ToolItem | null)?.title ?? "";
+		return { asks: ask?.type ?? null, title: words.replace(/\s+/g, " ").trim().slice(0, 200), since };
+	}
+
+	/** A call runs, until what this gives is called. The list hears of it when it isn't over at once, and shows another one by that. */
+	#running(item: number, since: number): () => void {
+		const now = this.#nowOf(item, since);
+		const tell = (how: "add" | "delete") => {
+			const was = this.now;
+			if (this.#going[how](now) && this.now !== was) this.turn.core.touch(this.turn.talk.id);
+		};
+		const soon = setTimeout(tell, 500, "add");
+		return () => (clearTimeout(soon), tell("delete"));
 	}
 
 	async wait(item: number, ask: Ask, signal = this.turn.signal) {
 		const { core, talk } = this.turn;
+		const now = this.#nowOf(item, this.#since.get(item) ?? Date.now(), ask);
+		this.#going.add(now);
+		this.#since.set(item, now.since);
 		const answer = talk.wait(item, ask, signal);
 		core.touch(talk.id);
 		const given = await answer;
+		this.#going.delete(now);
+		if (given) this.#since.delete(item);
 		core.touch(talk.id);
 		return given;
 	}
@@ -204,7 +241,7 @@ export class Calls {
 			if (signal.aborted) return;
 			if (refused !== null) return this.#end(call, { state: "refused", text: refused });
 			talk.change({ type: "set", id: call.item, fields: { state: "running" } });
-			call.since = Date.now();
+			call.over = this.#running(call.item, (call.since = Date.now()));
 			const run = () => Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
 			const result = await (this.#changesHooks(check) ? this.turn.core.gate.pass("change", run, signal) : run());
 			if (!result) return;
@@ -242,6 +279,7 @@ export class Calls {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
+				...(left.some((need) => need.always) && { warns: true as const }),
 				...(commands && { commands: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;

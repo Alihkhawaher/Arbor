@@ -91,6 +91,12 @@ export class Core {
 			(key) => this.setting(key),
 			() => this.changed("providers"),
 		);
+		// The simplest view is for who begins with Arbor. Who has sessions already keeps what they know.
+		try {
+			if (this.store.setting("look.shows") === undefined) this.store.set("look.shows", this.store.sessions().length ? ["steps", "changes", "numbers"] : []);
+		} catch {
+			// The file is broken or the disk full, which is told where it matters more.
+		}
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
@@ -201,11 +207,14 @@ export class Core {
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
 		const talk = this.#talks.get(id);
+		const kept = this.store.session(id);
 		return {
-			...this.store.session(id),
+			...kept,
+			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
+			now: talk?.turn ? (talk.turn.calls.now ?? { asks: null, title: "", since: talk.turn.began }) : null,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
 			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};
@@ -284,6 +293,7 @@ export class Core {
 			parent: parent?.id ?? null,
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
 			mode: given.mode ?? parent?.mode ?? "act",
 			created: now,
 			updated: now,
@@ -372,6 +382,7 @@ export class Core {
 		talk.stays.clear();
 		const turn = new Turn(this, talk, how, failed.delete(talk.id));
 		talk.turn = turn;
+		talk.clock = Date.now();
 		this.touch(talk.id);
 		turn.done = turn
 			.run()
@@ -461,6 +472,7 @@ export class Core {
 		} catch {
 			// They stay in the folder for the next turn.
 		}
+		if (!turn.isAside && turn.items.length) this.update(talk.id, { turn: Date.now() - talk.clock, ended: Date.now() });
 		this.touch(talk.id);
 		// What the crash of an earlier turn left open comes before the message, but not for them.
 		const first = turn.items.findIndex(({ type }) => type === "message");
@@ -574,9 +586,9 @@ export class Core {
 		for (const talk of this.#talks.values()) talk.again();
 	}
 
-	addJob(session: string, job: Job, stop: () => void): () => void {
+	addJob(session: string, job: Job, stop: () => void, allow?: () => Promise<void>): () => void {
 		const talk = this.talk(session);
-		talk.jobs.set(job.id, { job, stop });
+		talk.jobs.set(job.id, { job, stop, allow });
 		this.touch(session);
 		return () => {
 			if (talk.jobs.get(job.id)?.job !== job) return;
@@ -624,8 +636,9 @@ export class Core {
 			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
 			send: async (session, message, from) => core.send(session, message, from),
 			start: (session, message, from) => core.start(session, message, from),
-			addJob: (session, job, stop) => core.addJob(session, job, stop),
+			addJob: (session, job, stop, allow) => core.addJob(session, job, stop, allow),
 			note: (session, text) => core.note(session, text),
+			userDid() {}, // The history isn't written yet.
 			allowed: (session, key) => core.isAllowed(session, key),
 			attached: (session) => core.attached(session),
 			async complete(model, message, signal, session) {

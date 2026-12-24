@@ -83,6 +83,8 @@ export function makeBackend(core: Core): Backend {
 			if ((commands ?? false) !== false) throw new Error("Only your answer to a question allows all commands of a session.");
 			if (commands === false) talk.yes.delete(COMMANDS);
 			if (asking) talk.asking = asking;
+			// Too low or too high is no fault: what counts is worked out where it is used.
+			if (change.limit && !(change.limit > 0)) throw new Error("A limit is a number of tokens.");
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
 			const fields = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
@@ -135,6 +137,11 @@ export function makeBackend(core: Core): Backend {
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
 		},
+		async allowJob(id, job, whole) {
+			const one = core.talk(id).jobs.get(job);
+			if (!one?.allow || one.job.waits?.whole !== whole) throw new Error("It isn't as you saw it any more. Look at it again.");
+			await one.allow();
+		},
 		async answer(id, item, answer) {
 			const talk = core.talk(id);
 			if (!talk.turn && store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Answer it there.");
@@ -152,7 +159,7 @@ export function makeBackend(core: Core): Backend {
 			const stayed = await whileAtRest(id, async () => {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
-				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
+				const stayed = files ? ((await core.checkpoints.restore(core.info(id), item))?.stayed ?? []) : [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
 				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
@@ -181,7 +188,7 @@ export function makeBackend(core: Core): Backend {
 					throw new Error(
 						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
 					);
-				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
+				const stayed = last.files ? (await core.checkpoints.undo(core.info(id))).stayed : [];
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
@@ -226,7 +233,7 @@ export function makeBackend(core: Core): Backend {
 			const { model } = store.session(id);
 			const window = (model && store.model(model)?.info.context) || 0;
 			const log = talk.turn?.log ?? new Log(store.log(id));
-			return contextUse(log, talk.scale, window, (window * Number(core.setting("chat.compactAt"))) / 100);
+			return contextUse(core, talk, log, window);
 		},
 		totals: async (since) => store.totals(since),
 
@@ -275,13 +282,14 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		parent: info.parent ?? null,
 		model: info.model ?? null,
 		thinking: info.thinking ?? "default",
+		limit: info.limit ?? null,
 		mode: info.mode ?? "act",
 		created: info.created,
 		updated: info.updated,
 		usage: info.usage ?? null,
 		recorded: info.recorded,
 	};
-	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, jobs: [], queued: [] };
+	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(
 		core.sources
 			.flatMap((source) => source.tools(session))

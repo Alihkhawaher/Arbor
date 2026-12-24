@@ -8,7 +8,7 @@ import {
 } from "../api";
 import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
-import { chatSize, Compactor, isFull } from "./compact";
+import { chatSize, Compactor, isFull, roomForResults } from "./compact";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
 import { Hooks } from "./hooks";
@@ -70,6 +70,7 @@ export class Turn {
 	readonly items: Item[] = [];
 	tools: Tool[] = [];
 	readonly calls: Calls;
+	readonly began = Date.now();
 	readonly hooks: Hooks;
 	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
 	counted: { tokens: number; entries: number } | null = null;
@@ -140,9 +141,13 @@ export class Turn {
 		}
 	}
 
-	/** The most characters of one result: a quarter of the model's window. */
+	/** The most characters of the next result. Those of one answer share the room: what one doesn't need, the others get. */
 	get roomForResult(): number {
-		return this.#window ? Math.max(2_000, (this.#window / 4) * 3) : Number.POSITIVE_INFINITY;
+		const { chat } = this;
+		const all = roomForResults(this, this.#window);
+		const got = chat.entries.slice(chat.entries.findLastIndex(({ t }) => t === "answer"));
+		const taken = got.reduce((sum, entry) => sum + (entry.t === "result" ? entry.text.length : 0), 0);
+		return Math.max(2_000, (all - taken) / Math.max(1, chat.openCalls().length));
 	}
 
 	number(): number {

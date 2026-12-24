@@ -1,6 +1,6 @@
 /**
  * The icons Arbor uses. Their drawings are from Lucide (https://lucide.dev), ISC license, some of them from Feather, MIT
- * license: the texts are in LICENSE beside this file. The code around them is Arbor's.
+ * license: the texts are in LICENSE beside this file. `Vault`, `ChartColumn` and the code around them are Arbor's.
  */
 
 import { createElement, forwardRef } from "../element";
@@ -89,6 +89,7 @@ export const Brain = /* @__PURE__ */ icon(
 	"M6 18a4 4 0 0 1-2-7.464",
 	"M6.003 5.125a4 4 0 0 0-2.526 5.77",
 );
+export const ChartColumn = /* @__PURE__ */ icon("M4 21h16", "M6 17v-5", "M12 17V4", "M18 17V9");
 export const Check = /* @__PURE__ */ icon("M20 6 9 17l-5-5");
 export const CheckCheck = /* @__PURE__ */ icon("M18 6 7 17l-5-5", "m22 10-7.5 7.5L13 16");
 export const CheckCircle = /* @__PURE__ */ icon("M21.801 10A10 10 0 1 1 17 3.335", "m9 11 3 3L22 4");
@@ -207,6 +208,10 @@ export const FolderLock = /* @__PURE__ */ icon(
 	"M10 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v2.5",
 	"M20 17v-2a2 2 0 1 0-4 0v2",
 );
+export const FolderPlus = /* @__PURE__ */ icon(
+	"M12 10v6", "M9 13h6",
+	"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z",
+);
 export const FolderOpen = /* @__PURE__ */ icon(
 	"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2",
 );
@@ -245,6 +250,7 @@ export const HatGlasses = /* @__PURE__ */ icon(
 	["circle", { cx: 17, cy: 18, r: 3 }],
 	["circle", { cx: 7, cy: 18, r: 3 }],
 );
+export const History = /* @__PURE__ */ icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2");
 export const Home = /* @__PURE__ */ icon(
 	"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
 	"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
@@ -421,6 +427,10 @@ export const Users = /* @__PURE__ */ icon(
 	"M16 3.128a4 4 0 0 1 0 7.744",
 	"M22 21v-2a4 4 0 0 0-3-3.87",
 	["circle", { cx: 9, cy: 7, r: 4 }],
+);
+/** A safe on its two feet. */
+export const Vault = /* @__PURE__ */ icon(
+	["rect", { x: 3, y: 3, width: 18, height: 16, rx: 2 }], ["circle", { cx: 12, cy: 11, r: 3.5 }], "M12 11h5.5", "M7 19v2.5", "M17 19v2.5",
 );
 export const Video = /* @__PURE__ */ icon("m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5", [
 	"rect",

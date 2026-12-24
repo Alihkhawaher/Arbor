@@ -16,13 +16,21 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
   its tools end.
 - **Nothing starts from the file alone.** A server that is new in `mcp.json`, or was changed there, waits: it isn't started or asked
   anything, and it gets no secret. Its page in the settings shows the whole entry, and *Start* there is the user's yes, as is adding or
-  saving a server on that page. A chat says once that one waits. No tool, hook or session can give this yes. It is kept sealed with the
-  vault's key, for this name and this entry only: back as it was, it starts again. Switching a server on is no yes.
+  saving a server on that page. A chat says once that one waits, with its command or the site of its address. No tool, hook or session can
+  give this yes. It is kept sealed with the vault's key, for this name and this entry only: back as it was, it starts again. Switching a
+  server on is no yes to what it is, and one that the user switched off isn't switched on by the file.
+- **What decides is sealed too**: which tools only read or can't be taken back, which secrets an entry may read, and which lasting yes was
+  taken back. A list of tools in `mcp-kept.json` that Arbor didn't write is none, and the server is asked for it again.
+- **The yes holds against what is written into Arbor's files, and not against everything**: not against another program put in the
+  place of the one allowed, a newer package that `npx` fetches, an older state of a file put back whole, or a program of the user's that
+  opens the vault itself.
 - **`autoApprove`** names tools that run without a question. It counts as far as it stood in the entry when the user said yes, or was
   switched on the page. What is written into the file later is passed over.
-- **What was there before Arbor asked for this** counts as allowed, when it had been started. That is looked at once, at the first
-  start. What the first start brings over from the Arbor before this one counts too, for a quarter of an hour.
-- When the vault can't be opened, no server but Exa's starts, and the page says why.
+- **What was there before Arbor asked for this** counts as allowed, when it had been started, and what was kept before Arbor sealed it is
+  sealed as it is. That is looked at once in the life of a vault, at the first start, and never in a vault that is new. The servers of the
+  Arbor before this one count too when they are brought over: within a quarter of an hour, or later if its file is still as it was at the
+  first start.
+- When the vault can't be opened, no server but Exa's starts, and the page says so, with the reason.
 - **The list of tools is kept.** A chat has the same tools before a server is up, and a server starts when it is first called. One
   that has ended is started again.
 - A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan
@@ -30,7 +38,8 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
 - Pictures and other files that tools give are kept with the session, and go when it is deleted.
 - **Exa's web search** is there from the start, as it needs no key. Its server is asked for its tools at the very first start, before the
   user does anything (the owner, 2026-12-23), so that the first chat has a web search. It gets the program's name and version, no more.
-  Without a network that costs no time and shows no error. Whoever removes it doesn't get it again.
+  Without a network that costs no time and shows no error. Whoever removes it doesn't get it again, and an entry with its address that
+  comes into the file later waits like any other.
 
 ## Connectors
 

@@ -1,12 +1,12 @@
-import type { Event, Host, Item, Job, Message, NewSession, Origin, SessionInfo, SettingValue, ToolContext } from "../api";
+import type { Event, Host, Item, Job, Message, NewSession, Origin, Secrets, SessionInfo, SettingValue, ToolContext } from "../api";
 import { tempFolder } from "./folder";
 import { MODEL, PROVIDER } from "./models";
 
 export function madeUpSession(fields: Partial<SessionInfo> = {}): SessionInfo {
 	return {
 		id: "one", title: "One", folder: "", project: null, state: "working", origin: { by: "user" }, parent: null,
-		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", commands: false, created: 0, updated: 0,
-		usage: null, jobs: [], queued: [], recorded: false, ...fields,
+		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", limit: null, commands: false, created: 0, updated: 0,
+		usage: null, now: null, jobs: [], queued: [], recorded: false, ...fields,
 	};
 }
 
@@ -25,10 +25,41 @@ export interface MadeUpHost extends Host {
 	/** What was asked of it, in order. */
 	sent: { session: string; message: Message; from: Origin }[];
 	started: { session: NewSession; message: Message; from: Origin }[];
-	jobs: { session: string; job: Job; stop(): void }[];
+	jobs: { session: string; job: Job; stop(): void; allow?(): Promise<void> }[];
 	notes: string[];
 	told: Event[];
 }
+
+/** What a vault does besides its secrets: texts that open only by the name they were sealed with, and what is done once. */
+export function madeUpSeals(): Pick<Secrets, "sealed" | "unsealed" | "once"> {
+	const done = new Map<string, number>();
+	return {
+		sealed: async (name, value) => `sealed ${JSON.stringify([name, value])}`,
+		unsealed: async (name, sealed) => {
+			const [of, value] = sealed.startsWith("sealed ") ? JSON.parse(sealed.slice(7)) : [];
+			return of === name ? value : null;
+		},
+		async once(name, work) {
+			if (!done.has(name)) await work();
+			done.set(name, done.get(name) ?? Date.now());
+			return done.get(name)!;
+		},
+	};
+}
+
+/** A vault that asks nothing. A key stands under its name, another field as "name field". */
+export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
+	get: async (name) => vault.get(name) ?? null,
+	set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
+	names: async () => [...vault.keys()],
+	...madeUpSeals(),
+	fits: async () => [],
+	take: async (_context, { name, fields }) =>
+		Object.fromEntries(fields.flatMap((field) => {
+			const value = vault.get(field === "value" ? name : `${name} ${field}`);
+			return value === undefined ? [] : [[field, value]];
+		})),
+});
 
 /** An engine for tests of one part: it keeps what is asked of it and does nothing else. */
 export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" | "answers" | "data">> = {}): MadeUpHost {
@@ -47,11 +78,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 		jobs: [],
 		notes: [],
 		told: [],
-		secrets: {
-			get: async (name) => vault.get(name) ?? null,
-			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
-			names: async () => [...vault.keys()],
-		},
+		secrets: madeUpSecrets(vault),
 		setting(key) {
 			if (!(key in host.settings)) throw new Error(`The test gives no setting "${key}".`);
 			return host.settings[key];
@@ -66,12 +93,13 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			host.list.push(made);
 			return made;
 		},
-		addJob(session, job, stop) {
-			const entry = { session, job, stop };
+		addJob(session, job, stop, allow) {
+			const entry = { session, job, stop, allow };
 			host.jobs.push(entry);
 			return () => void (host.jobs = host.jobs.filter((other) => other !== entry));
 		},
 		note: (_session, text) => void host.notes.push(text),
+		userDid: () => {},
 		allowed: (session, key) => host.yes.has(`${session} ${key}`),
 		attached: () => host.files,
 		async complete() {
@@ -95,6 +123,8 @@ export interface MadeUpContext extends ToolContext {
 	asked: string[];
 	/** The user's answers, one after the other; none left: the turn was stopped. */
 	replies: string[];
+	/** What it told the history, in order. */
+	told: Parameters<ToolContext["did"]>[0][];
 	stop(): void;
 }
 
@@ -108,11 +138,13 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 	const context: MadeUpContext = {
 		session: madeUpSession({ ...session, folder: session.folder ?? tempFolder() }),
 		foreign: false,
+		outside: false,
 		signal: stopper.signal,
 		host,
 		shown: "",
 		asked: [],
 		replies: [],
+		told: [],
 		stop: () => stopper.abort(),
 		output: (text) => void (context.shown += text),
 		ask: async (question) => reply(question),
@@ -121,6 +153,8 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 			if (value !== null) host.vault.set(name, value);
 			return value !== null;
 		},
+		askUse: async ({ label }) => reply(label) === "yes",
+		did: (what) => void context.told.push(what),
 	};
 	return context;
 }

@@ -3,6 +3,9 @@ import { Float } from "./float";
 
 const WAIT = 500;
 
+/** Words that stand there already need a tip only where they are cut. */
+const isNeeded = (at: Element, text: string) => at.textContent !== text || [...at.querySelectorAll("*")].some((each) => each.clientWidth > 0 && each.scrollWidth > each.clientWidth);
+
 /**
  * Once on a page: shows the words in `data-tip` of what is pointed at, after a moment, or of what the keyboard reaches, at
  * once. Esc takes them away.
@@ -21,7 +24,7 @@ export function Tips() {
 			clearTimeout(timer);
 			setOn(null);
 			const text = at?.getAttribute("data-tip");
-			if (at && text) {
+			if (at && text && isNeeded(at, text)) {
 				timer = setTimeout(() => at.isConnected && setOn({ at, text }), wait);
 			}
 		};

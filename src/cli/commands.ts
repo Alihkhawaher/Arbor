@@ -6,7 +6,7 @@ import { type Core, modelNamed, rests } from "./follow";
 import { count } from "./items";
 import { sessionChoices } from "./lists";
 import { type Choice, choose, enter, type Terminal } from "./terminal";
-import { cut, oneLine } from "./text";
+import { cut, honest, oneLine } from "./text";
 
 interface Command { about: string; run(chat: ChatScreen, words: string): Promise<unknown> }
 
@@ -125,13 +125,20 @@ const COMMANDS: Record<string, Command> = {
 		},
 	},
 	jobs: {
-		about: "stops a command or a timer that runs beside it",
+		about: "stops a command or a timer beside it, or allows a timer that waits for your yes",
 		async run(chat) {
 			const id = session(chat);
 			const jobs = chat.info?.jobs ?? [];
 			if (!jobs.length) return chat.say("Nothing runs beside it.");
-			const job = await choose(chat.terminal, "Stop which?", jobs.map((one) => ({ label: one.title, about: one.log ?? "", value: one.id })));
-			if (job) await chat.program.backend.stopJob(id, job);
+			const isWaiting = jobs.some(({ waits }) => waits);
+			const job = await choose(chat.terminal, isWaiting ? "Which?" : "Stop which?", jobs.map((one) => ({ label: one.title, about: one.waits ? "waits for your yes" : one.log ?? "", value: one })));
+			if (!job?.waits) return job && chat.program.backend.stopJob(id, job.id);
+			const { why, whole } = job.waits;
+			chat.say(`${honest(why)}\n\n${honest(whole)}`);
+			// Enter alone allows nothing.
+			const does = await choose(chat.terminal, "Allow what stands above?", [{ label: "Leave it as it is", value: "" }, { label: "Allow it", value: "allow" }, { label: "Take it away", value: "stop" }]);
+			if (does === "allow") await chat.program.backend.allowJob(id, job.id, whole);
+			if (does === "stop") await chat.program.backend.stopJob(id, job.id);
 		},
 	},
 	provider: { about: "sets up a provider of models", run: (chat) => setUp(chat) },

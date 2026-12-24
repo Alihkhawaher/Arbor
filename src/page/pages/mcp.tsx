@@ -9,17 +9,17 @@ import { List, Row } from "../parts/row";
 import { FormDialog, Sure } from "../parts/sheet";
 import { formOf, useKept } from "../kept";
 import { arbor, run, useAsked } from "../program";
-import { many } from "../say";
+import { many, seen } from "../say";
 import { useId, useState } from "../view";
 
-const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, starting: "working", ready: "done", failed: "failed", signIn: "waits", waits: "waits" };
+const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, rests: null, starting: "working", ready: "done", failed: "failed", signIn: "waits", waits: "waits" };
 
 export function McpServers() {
 	const [servers] = useAsked(() => arbor.mcp.list(), [], "mcp");
 	const [open, setOpen] = useState("");
 	const [form, setForm] = useState<McpServer | "new" | null>(null);
 	const about = ({ state, problem, tools, on }: McpServer) =>
-		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "starting" ? "Starts" : many(tools.length, "tool");
+		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "rests" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
 	return (
 		<>
 			<div className="title-line">
@@ -53,7 +53,7 @@ function Opened({ server: { name, config, state, on, tools }, onEdit }: { server
 			{state === "waits" && (
 				<>
 					<p>It stands like this in the file mcp.json. Start it only if you know where it comes from: a program can do here whatever you can.</p>
-					<pre className="output">{shown(config)}</pre>
+					<pre className="output">{seen(JSON.stringify(config, null, 2))}</pre>
 				</>
 			)}
 			<div className="buttons">
@@ -90,10 +90,6 @@ function Opened({ server: { name, config, state, on, tools }, onEdit }: { server
 		</div>
 	);
 }
-
-/** The whole entry. Signs that nobody sees, or that turn the text around, stand there by their number. */
-const shown = (config: Config) =>
-	JSON.stringify(config, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, (one) => `\\u{${one.codePointAt(0)!.toString(16)}}`);
 
 type Config = Record<string, unknown>;
 const isObject = (value: unknown): value is Config => typeof value === "object" && value !== null && !Array.isArray(value);

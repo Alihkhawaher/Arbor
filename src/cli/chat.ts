@@ -27,7 +27,7 @@ export class ChatScreen implements View {
 	/** The items that still change. */
 	#open: Item[] = [];
 	/** What waits for the user and has been shown; `box`: for an answer in words. */
-	#ask: { key: string; what: Waiting; since: number; box: Box | null; why: boolean } | null = null;
+	#ask: { key: string; what: Waiting; since: number; box: Box | null; why: boolean; entered: boolean } | null = null;
 	/** The question itself: a step can ask more than once. */
 	#answered: Ask | null = null;
 	#full = "";
@@ -194,8 +194,8 @@ export class ChatScreen implements View {
 		}
 		const { ask } = what.item;
 		this.#ask = {
-			key: keyOf(what), what, since: Date.now(), why: false,
-			box: ask.type === "approval" ? null : new Box(ask.type === "secret"),
+			key: keyOf(what), what, since: Date.now(), why: false, entered: false,
+			box: ask.type === "approval" || ask.type === "use" ? null : new Box(ask.type === "secret"),
 		};
 		const { width } = this.terminal;
 		this.#gap("step");
@@ -211,6 +211,11 @@ export class ChatScreen implements View {
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));
+		} else if (ask.type === "use") {
+			const what = [ask.label, ask.about].filter(Boolean).join(", ");
+			print([["wait", `${MARKS.waits} `], ["strong", `Use "${honest(what)}" from the vault${ask.at ? ` on ${honest(ask.at)}` : ""}?`], ["quiet", of]]);
+			this.terminal.print(...block(honest(`For ${ask.who}: ${ask.fields.join(", ")}.`), width, "", 2));
+			this.terminal.print(...block(ask.each ? "You chose in the vault to be asked each time, in Bypass too." : "It is the first time on this site.", width, "quiet", 2));
 		} else {
 			print([["wait", `${MARKS.waits} `], ["strong", `A secret for the vault: ${honest(ask.name)}`], ["quiet", of]]);
 			this.terminal.print(...block(honest(ask.why), width, "", 2));
@@ -251,10 +256,19 @@ export class ChatScreen implements View {
 			return true;
 		}
 		// What is being written goes on being written: only with an empty box are the keys an answer.
-		if (ask.type !== "approval" || this.box.text) return false;
+		if ((ask.type !== "approval" && ask.type !== "use") || this.box.text) return false;
+		// A hand presses Enter by habit: where something may be lost or goes out, or the vault gives something, it says so, and only the letter is a yes.
+		if (key.name === "enter" && (ask.type === "use" || ask.warns)) {
+			asked.entered ||= !early;
+			return true;
+		}
 		const letter = key.name === "enter" ? "y" : key.name === "escape" ? "n" : key.name === "text" ? ARABIC[key.text] ?? key.text.toLowerCase() : "";
 		// Any other begins a message.
 		if (!["y", "n", "r", "v", "a"].includes(letter)) return false;
+		if (ask.type === "use") {
+			if (!early && (letter === "y" || letter === "n")) void this.#answer({ type: "use", yes: letter === "y" });
+			return true;
+		}
 		if (early || (letter === "a" && ask.again === null)) return true;
 		if (letter === "v") void this.show(asked.what);
 		else if (letter === "r") Object.assign(asked, { box: new Box(), why: true });
@@ -293,6 +307,7 @@ export class ChatScreen implements View {
 		const { info, following } = this;
 		if (!info || !following || rests(info)) return [];
 		if (info.state === "waitsForOthers") {
+			if (info.jobs.some(({ waits }) => waits)) return [["wait", `${MARKS.waits} a timer waits for your yes: /jobs · `]];
 			return [["wait", `${MARKS.waits} `], ["quiet", `waits for ${info.jobs.map(({ title }) => oneLine(title)).join(", ") || "its sub sessions"} · `]];
 		}
 		const { live } = following;
@@ -314,9 +329,9 @@ export class ChatScreen implements View {
 			const { ask } = asked.what.item;
 			const keys = (text: string) => fit([["wait", `${MARKS.waits} `], ["", text]], width);
 			if (ask.type === "approval" && !asked.why) {
-				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
+				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `${asked.entered ? "Enter is no yes to this: " : ""}y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
 			} else {
-				rows.push(keys(asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
+				rows.push(keys(ask.type === "use" ? `${asked.entered ? "Enter is no yes to this: " : ""}y use it this time · n no` : asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
 			}
 		}
 		rows.push(status);

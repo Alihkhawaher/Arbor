@@ -315,16 +315,16 @@ test("the parts together: a hook that turns what a tool wrote, and calls that do
 	expect(await workspace.changes("a")).toMatchObject([{ path: "a.ts", state: "changed" }]);
 	expect(await workspace.change("a", "a.ts")).toEqual({ before: "0", after: "formatted" });
 	await turn(2, "mcp", () => p.write("c.ts", "by a server's tool"));
-	expect(await checkpoints.restore(info, 1)).toEqual([]);
+	expect((await checkpoints.restore(info, 1))?.stayed).toEqual([]);
 	expect(p.texts("a.ts", "c.ts")).toEqual(["0", "0"]);
 	// What only reads changes nothing: the user did it.
 	await turn(3, "read", () => p.write("c.ts", "the user's"));
-	expect(await checkpoints.restore(info, 3)).toEqual([]);
+	expect((await checkpoints.restore(info, 3))?.stayed).toEqual([]);
 	expect(p.text("c.ts")).toBe("the user's");
 	// Nor does a hook count that ran before this turn.
 	await commands.run("true", { shell: await commands.shell(), session: info, input: "", seconds: 30, most: 1_000, signal: never });
 	await turn(4, "read", () => p.write("c.ts", "the user's own"));
-	expect(await checkpoints.restore(info, 4)).toEqual([]);
+	expect((await checkpoints.restore(info, 4))?.stayed).toEqual([]);
 	expect(p.text("c.ts")).toBe("the user's own");
 	await source.stop?.();
 });
