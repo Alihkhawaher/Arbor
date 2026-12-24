@@ -31,6 +31,10 @@ export const SETTINGS: Setting[] = [
 		help: "Simple: the answers, and one line for the work between them. Steps: a row for each step. Everything: commands and their output are open, too.",
 	},
 	{
+		key: "look.context", page: "Look", label: "Context: how full it is", kind: { type: "switch" }, default: true,
+		help: "Beside the button that sends. Switched off, a bar still comes once it is nearly full.",
+	},
+	{
 		key: "look.thinking", page: "Look", label: "Show what the model thinks", kind: { type: "switch" }, default: false,
 		help: "In every chat it is open while it is written, and stays open. The switch \"Thinking\" under a chat is the same one.",
 	},

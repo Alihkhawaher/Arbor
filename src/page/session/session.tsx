@@ -21,7 +21,7 @@ import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
 import { Marking, type Piece, point, unwritten } from "./pieces";
-import { partsOf, SHOWS, type Shows, ShowsMenu } from "./shows";
+import { partsOf, SHOWS, type Shows, ShowsMenu, showsContext } from "./shows";
 
 export function SessionScreen({ id }: { id: string }) {
 	const info = useSession(id);
@@ -59,6 +59,7 @@ export function SessionScreen({ id }: { id: string }) {
 	const [values = known] = useAsked(() => arbor.backend.settings().then(({ values }) => values, (error): Record<string, SettingValue> => (say(error), {})), [], "settings");
 	known = values;
 	const thinks = values?.[THINKS] === true;
+	const context = showsContext(values);
 	const wanted = JSON.stringify(values?.[SHOWS]);
 	const shows = useMemo<Shows>(() => ({ parts: partsOf(values?.[SHOWS]), thinks }), [wanted, thinks]);
 	/** Another item at the end, or more of it. Not that it ended or was opened. */
@@ -146,7 +147,7 @@ export function SessionScreen({ id }: { id: string }) {
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
-					<><Recorded /><div className="speeds"><span /><ShowsMenu parts={shows.parts} /><Thinking on={thinks} /></div></>
+					<><Recorded /><div className="speeds"><span /><ShowsMenu parts={shows.parts} context={context} /><Thinking on={thinks} /></div></>
 				) : (
 					<>
 						<MessageBox
@@ -158,9 +159,9 @@ export function SessionScreen({ id }: { id: string }) {
 								return went;
 							}} onWrites={onWrites}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
-							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
+							first={<FolderName folder={info.folder} />} fill={<Fill info={info} always={context} />}
 						/>
-						<Numbers info={info} live={followed.live} numbers={shows.parts.has("numbers")}><ShowsMenu parts={shows.parts} /><Thinking on={thinks} /></Numbers>
+						<Numbers info={info} live={followed.live} numbers={shows.parts.has("numbers")}><ShowsMenu parts={shows.parts} context={context} /><Thinking on={thinks} /></Numbers>
 					</>
 				)}
 			</div>
