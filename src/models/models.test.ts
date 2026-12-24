@@ -707,6 +707,21 @@ test("thinking that the chat template began ends where the model says so", async
 	expect((await run("vllm", "Qwen/QwQ-32B", ["Hm", "The tag is </think>"], "stop", "reasoning")).said).toEqual(["Hm",
 		"The tag is </think>"]);
 	expect((await run("vllm", "Qwen/QwQ-32B", ["Yes, ", "all of it."])).said).toEqual(["", "Yes, all of it."]);
+	// What was shown as thinking goes out again as text, before the call that follows, and goes back to the model as text.
+	const look = { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "look", arguments: "{}" } }] },
+		finish_reason: "tool_calls" }] };
+	const calls = serve("vllm", (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(events([
+		{ choices: [{ delta: { content: "I read " } }] }, { choices: [{ delta: { content: "it. <" } }] }, look])));
+	const given: Piece[] = [];
+	const answer = await models().send(calls.server, ask("Qwen/QwQ-32B"), never(), (piece) => given.push(piece));
+	expect([answer.thinking, answer.text, answer.end, answer.sealed]).toEqual(["", "I read it. <", "calls", null]);
+	expect(given.filter(({ type }) => type !== "live").map((piece) => [piece.type, "text" in piece ? piece.text : ""]))
+		.toEqual([["thinking", "I read "], ["thinking", "it. "], ["text", "I read it. "], ["text", "<"], ["call", ""], ["args", "{}"]]);
+	await models().send(calls.server, ask("Qwen/QwQ-32B", { messages: [{ role: "model", answer },
+		{ role: "results", results: [{ id: "c1", name: "look", ok: true, text: "", files: [] }] }] }), never(), () => {});
+	expect(calls.got[1].json.messages[1].content).toBe("I read it. <");
+	// The model's own tag is no guess.
+	expect((await run("vllm", "Qwen/QwQ-32B", ["<think>Hm"])).said).toEqual(["Hm", ""]);
 	// Any other model may say the word as it likes.
 	for (const [known, id] of [["vllm", "Qwen/Qwen3-32B"], ["deepseek", "qwq-32b"]]) {
 		expect((await run(known, id, ["It ends with\n</think>\n\nand no more"])).said).toEqual(["",

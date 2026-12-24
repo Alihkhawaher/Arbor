@@ -19,7 +19,8 @@ interface Run {
 const SPECIAL = /[\\`*_~![<\n]|\bhttps?:\/\//g;
 const WORD = /[\p{L}\p{N}]/u;
 const SIGN = /[\p{P}\p{S}]/u;
-const TO = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+// No two parts of it can take the same letters in turn: a text made for that would freeze the page.
+const TO = /^\(\s*(?!\s)(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 /** A link's text is not looked for further than this. */
 const FAR = 2000;
 
@@ -42,16 +43,17 @@ function closings(text: string): Map<number, number> {
 
 /** An address in plain text goes on to the next space, without the full stop or bracket that belongs to the sentence. */
 function bare(text: string, at: number): string {
-	let found = /^[^\s<>"`|]+/.exec(text.slice(at, at + FAR))?.[0] ?? "";
-	for (;;) {
-		const last = found.at(-1) ?? "";
-		const count = (sign: string) => found.split(sign).length;
-		if (/[.,;:!?'*_~]/.test(last) || (last === ")" && count(")") > count("(")) || (last === "]" && count("]") > count("["))) {
-			found = found.slice(0, -1);
-		} else {
-			return found;
-		}
+	const found = /^[^\s<>"`|]+/.exec(text.slice(at, at + FAR))?.[0] ?? "";
+	const count = (sign: string) => found.split(sign).length;
+	/** Closed more often than opened. */
+	const over: Record<string, number> = { ")": count(")") - count("("), "]": count("]") - count("[") };
+	let end = found.length;
+	for (; end; end--) {
+		const last = found[end - 1];
+		if (over[last] > 0) over[last]--;
+		else if (!/[.,;:!?'*_~]/.test(last)) break;
 	}
+	return found.slice(0, end);
 }
 
 /** A link's name has no links of its own: a press would go to another place than the tip says. */
@@ -268,8 +270,8 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 	return plain(done);
 }
 
-/** What looks like a host, by a name or by numbers, anywhere in a text. */
-const HOST = /(?:[\p{L}\p{N}-]+\.)+(?:xn--[a-z\d-]+|\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\d.])/giu;
+/** What looks like a host, by a name or by numbers, anywhere in a text. It is looked for only where a word begins, and has few parts, or a long word takes seconds. */
+const HOST = /(?<![\p{L}\p{N}-])(?:[\p{L}\p{N}-]+\.){1,30}(?:[xX][nN]--[a-zA-Z\d-]+|\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\d.])/gu;
 
 /**
  * What stands beside a link in whose name is an address, but not the one it leads to, and beside each address with a user's name before

@@ -35,6 +35,7 @@ interface Kept {
 	 * program.
 	 */
 	may: string[];
+	had?: string[]; // Those that it might read for the same address, before it was changed in the file. A save gives them back.
 	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
 }
 
@@ -83,7 +84,10 @@ export class Servers implements McpServers {
 		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
 		const now = identity(row);
 		const isSame = kept?.identity === now || (kept && kept.form !== FORM && kept.identity === identity(row, false));
-		if (!isSame) return { identity: now, at: 0, tools: [], may: [], round: kept?.round ?? {} };
+		if (!isSame) {
+			const had = kept?.place === placeOf(row) ? [...new Set([...kept.may, ...(kept.had ?? [])])] : [];
+			return { identity: now, at: 0, tools: [], may: [], had, round: kept?.round ?? {} };
+		}
 		return { ...kept, identity: now, ...((kept.form ?? 0) < 2 ? { at: 0, tools: [] } : {}) };
 	}
 
@@ -317,9 +321,8 @@ export class Servers implements McpServers {
 		if (clean !== was && this.rows()[clean]) throw new Error(`There is a server named ${clean} already.`);
 		// A key belongs to the address that it was typed in for. Names without an owner are the user's, for whatever they like.
 		const { [was ?? clean]: kept } = this.kept.read() as Record<string, Kept | undefined>;
-		const foreign = namesIn(config).filter(
-			(secret) => !isOpenName(secret) && !(kept?.place === placeOf(config) && kept.may.includes(secret))
-		);
+		const own = kept?.place === placeOf(config) ? [...kept.may, ...(kept.had ?? [])] : [];
+		const foreign = namesIn(config).filter((secret) => !isOpenName(secret) && !own.includes(secret));
 		if (foreign.length)
 			throw new Error(`Not saved: ${foreign.join(" and ")} in the vault ${foreign.length > 1 ? "were" : "was"} given for `
 				+ `${kept?.place || "something else"}, not for this. Type the key itself in the place of \${vault:...}.`);
@@ -345,10 +348,10 @@ export class Servers implements McpServers {
 			Object.assign(rows, Object.fromEntries(all));
 		});
 		if (was && was !== clean) await this.forget(was);
-		const own = `${vaultPlace(clean)}/`;
-		this.keep(clean, row, { may: namesIn(row) });
+		const place = `${vaultPlace(clean)}/`;
+		this.keep(clean, row, { may: namesIn(row), had: [] });
 		for (const secret of await this.vault.names()) {
-			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
+			if (secret.startsWith(place) && secret !== `${place}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");
 		}
 		this.changed();

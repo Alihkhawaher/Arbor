@@ -35,10 +35,11 @@ export function realOf(path: string, links = 40): string {
 /** The file of an address, and the other computer that it leads to; "": none. */
 export function fileOf(url: string): { path: string; real: string; server: string } {
 	const { hostname, pathname } = new URL(url);
-	// "file:////server/…" leads there too.
-	const path = hostname || isFar(pathname) ? decodeURIComponent(hostname ? `//${hostname}${pathname}` : pathname).replaceAll("/", sep) : fileURLToPath(url);
+	// "file:////server/…" leads there too, with any number of strokes.
+	const path = hostname || isFar(pathname) ? decodeURIComponent(hostname ? `//${hostname}${pathname}` : pathname.replace(/^\/+/, "//")).replaceAll("/", sep) : fileURLToPath(url);
 	const real = realOf(path);
-	return { path, real, server: isFar(real) ? real.split(/[\\/]/)[2].toLowerCase() : "" };
+	const server = /^[\\/]+(?:[?.][\\/]+UNC[\\/]+)?([^\\/?.][^\\/]*)/i.exec(real)?.[1] ?? real;
+	return { path, real, server: isFar(real) ? server.toLowerCase() : "" };
 }
 
 /** Surely the user's own: a file, a page of this computer, or Arbor's empty one. */

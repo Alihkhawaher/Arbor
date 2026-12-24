@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Host } from "../api";
+import type { CommandRunner, Host } from "../api";
 import { PROVIDER, tempFolder } from "../testing";
 import { Programs } from "./disk";
 import { always, end, fails, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
@@ -146,6 +146,41 @@ test("what still waits when Arbor ends is there for the next one", async () => {
 	await two.backend.send(id, { text: "Two", files: [] });
 	await two.rests(id);
 	expect(JSON.stringify(two.models.requests[0].messages)).toContain("last");
+}, 20_000);
+
+test("what waited when Arbor ended is shown as waiting after the next start, can be taken back, and goes in first", async () => {
+	const commands: CommandRunner = { shell: async () => "bash", run: () => new Promise(() => {}) };
+	const one = await kit([{ text: "a" }], [], { commands });
+	const id = await one.start("One");
+	await one.rests(id);
+	const hooks = { UserPromptSubmit: [{ hooks: [{ type: "command", command: "guard" }] }] };
+	mkdirSync(join(one.folder, ".arbor"));
+	writeFileSync(join(one.folder, ".arbor", "hooks.json"), JSON.stringify({ hooks }));
+	await one.backend.send(id, { text: "Two", files: [] });
+	await one.backend.answer(id, (await one.waits(id)).id, { type: "question", text: "Run them" });
+	for (const text of ["Three", "Four"]) {
+		await sleep(5);
+		await one.backend.send(id, { text, files: [] });
+	}
+	const texts = async (it: Kit) => (await it.info(id)).queued.map(({ text }) => text);
+	await one.engine.close();
+	rmSync(join(one.folder, ".arbor"), { recursive: true });
+	const two = await kit([{ text: "b" }], [], { data: one.data });
+	const other = await kit([], [], { data: one.data });
+	await Promise.all([two.backend.open(id), other.backend.open(id)]);
+	expect([await texts(two), await texts(other)]).toEqual(Array(2).fill(["Two", "Three", "Four"]));
+	// The page hears of it, nothing begins by itself, and of two windows one gets it back.
+	expect(two.events.some((event) => event.type === "session" && event.info.id === id && event.info.queued.length === 3)).toBe(true);
+	expect(two.models.requests).toHaveLength(0);
+	const three = (await two.info(id)).queued[1].id;
+	expect(await other.backend.unqueue(id, three)).toEqual({ text: "Three", files: [] });
+	expect(await two.backend.unqueue(id, three)).toBeNull();
+	expect(await texts(two)).toEqual(["Two", "Four"]);
+	await two.backend.send(id, { text: "Five", files: [] });
+	await two.rests(id);
+	expect((await two.rows(id)).filter((row) => row.startsWith("message"))).toEqual(["message: One", "message: Two", "message: Four", "message: Five"]);
+	expect(await texts(two)).toEqual([]);
+	await until(async () => !(await texts(other)).length, 5_000);
 }, 20_000);
 
 test("a long list of sessions is read without asking the disk for each line", () => {

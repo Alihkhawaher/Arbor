@@ -50,5 +50,12 @@ export const money = (dollars: number): string => `$${dollars.toFixed(dollars < 
 /** 1 file, 3 files */
 export const many = (count: number, one: string, more = `${one}s`): string => `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
 
+/** file:///C:/a%20b.png is C:/a b.png, and file://server/a.png is //server/a.png. */
+export function pathOf(url: string): string {
+	const { host, pathname } = new URL(url);
+	const path = decodeURIComponent(pathname);
+	return host && host !== "localhost" ? `//${host}${path}` : /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
+}
+
 /** The last part of a path. */
 export const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

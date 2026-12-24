@@ -16,6 +16,11 @@ the user is at it, the model waits.
 - **Whose a page is:** a page without an address of its own (`about:blank`, a frame or window that a page wrote itself) is of the site
   that made it, as the browser itself says. Where it doesn't say (`data:`, a frame in a sandbox), it counts as a strange site, also in the
   user's own page, and no yes to it lasts. If the page goes elsewhere between the question and the click, nothing is done.
+- **Where a press lands:** a click reaches only what was judged, in its own frame. What lies over it counts as covering it, however faint
+  it is, and the browser itself is asked through all frames. While the model presses, every frame stops what wasn't meant for it, before
+  the page hears of it: also a frame that comes between the look and the press or before the second press of a double click. Keys go only
+  to the field that was meant. When something takes the focus away, typing stops after the letter that caused it. The model hears why.
+  The user's own clicks and keys go on as they are.
 - **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go

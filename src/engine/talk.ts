@@ -15,10 +15,13 @@ import {
 	type Origin,
 	type ToolItem,
 } from "../api";
+import type { LogFile } from "./log";
 import type { Turn } from "./turn";
 
 /** A streamed piece waits so long for the next ones, in ms. */
 const GATHER = 30;
+/** From one such note's number to the next. */
+const BETWEEN = 1e-6;
 
 export interface Queued {
 	id: string; message: Message; from: Origin;
@@ -58,7 +61,12 @@ export class Talk {
 	wrote: (() => void) | null = null;
 	/** Messages that came into the chat at the end of a turn: the files aren't kept for them yet. */
 	readonly uncopied: number[] = [];
-	/** The highest number of an item that a page may have. */
+	/** Those that lie in the session's folder, from another window or from before a start. They go in with the next turn. */
+	left: Queued[] = [];
+	/** How many requests began, and the latest of them whose numbers the session shows. */
+	asked = 0;
+	shown = 0;
+	/** The highest number of an item that a page may have, also of one that couldn't be saved. */
 	last = 0;
 	readonly #waiting = new Map<number, (answer: Answer) => void>();
 	#more: { id: number; text: string } | null = null;
@@ -85,6 +93,16 @@ export class Talk {
 	}
 
 	// ---- Items
+
+	/** The chat's file is open. Its next numbers come after all that a page may have. */
+	goesOn(log: LogFile) {
+		log.next = Math.max(log.next, Math.floor(this.last) + 1);
+	}
+
+	/** An error that the chat's file can't take. Its number is one that no other item ever gets, and the next whole one stays free. */
+	unsaved(text: string) {
+		this.change({ type: "add", item: { type: "note", id: this.last + BETWEEN, at: Date.now(), level: "error", text } });
+	}
 
 	#say(change: Change) {
 		if (change.type === "add") this.last = Math.max(this.last, change.item.id);

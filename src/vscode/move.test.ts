@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, st
 import { dirname, join, resolve } from "node:path";
 import { openArbor } from "../program";
 import { tempFolder } from "../testing";
-import { documentFolders, home, madeUpProgram, pause } from "./made-up.test";
+import { documentFolders, home, madeUpProgram, pause, until } from "./made-up.test";
 import { moveOver } from "./move";
-import { copyWhole, replace } from "./moving";
+import { alone, copyWhole, replace } from "./moving";
 import { conversation } from "./old";
 
 type Files = Record<string, unknown>;
@@ -452,27 +452,58 @@ test("of two windows at once one moves; one that broke off is done again", async
 	expect((await lock(String(process.ppid)).move()).busy).toBe(true);
 	expect((await lock(`${process.ppid} x`).move()).busy).toBe(true);
 	expect((await lock("").move()).busy).toBe(true);
-	// Its number belongs to a program that lives, but nothing has been heard of it for a while.
-	const silent = lock(String(process.ppid));
-	utimesSync(join(silent.data, "moving"), LONG_AGO, LONG_AGO);
-	const alive = lock(String(process.ppid));
-	utimesSync(join(alive.data, "moving"), LONG_AGO, LONG_AGO);
-	const signs = setInterval(() => existsSync(join(alive.data, "moving")) && utimesSync(join(alive.data, "moving"), new Date(), new Date()), 1000);
-	expect((await Promise.all([silent.move(), alive.move()])).map(({ busy }) => busy)).toEqual([false, true]);
-	clearInterval(signs);
-	// One that moves shows that it lives.
-	const slow = old(session("a", [user("Hello")]));
-	const { adopt } = slow.program;
-	slow.program.adopt = async (past) => (await pause(2500), adopt(past));
-	const moving = slow.move();
-	await pause(300);
-	utimesSync(join(slow.data, "moving"), LONG_AGO, LONG_AGO);
-	await pause(1500);
-	expect(Date.now() - statSync(join(slow.data, "moving")).mtimeMs).toBeLessThan(3000);
-	await moving;
 	const crashed = lock("2147483646");
 	await Promise.all([crashed.move(), crashed.move(), crashed.move()]);
 	expect(crashed.made.adopted).toHaveLength(1);
+});
+
+test("a lock counts as long as its window shows that it lives, and a busy one gets more than some seconds", async () => {
+	const signs = { beat: 20, silent: 150 };
+	/** The lock of a window whose last sign was so long ago, in ms. The number is that of a program that lives. */
+	const locked = (age: number) => {
+		const folder = tempFolder();
+		const lock = join(folder, "moving");
+		const sign = (ago = 0) => utimesSync(lock, new Date(Date.now() - ago), new Date(Date.now() - ago));
+		writeFileSync(lock, String(process.ppid));
+		sign(age);
+		return { folder, lock, sign };
+	};
+	const work = async () => "moved";
+	// Its number was given to another program: nothing is heard of it, and in the end it is taken.
+	const silent = locked(1e6);
+	expect(await alone(silent.folder, work, signs)).toBe("moved");
+	expect(existsSync(silent.lock)).toBe(false);
+	// It was only busy, and its next sign comes while the other one waits.
+	const busy = locked(1e6);
+	const going = alone(busy.folder, work, signs);
+	await pause(60);
+	busy.sign();
+	expect(await going).toBeNull();
+	expect(readFileSync(busy.lock, "utf8")).toBe(String(process.ppid));
+	// As it is set for the user: ten seconds without a sign are nothing yet.
+	expect(await alone(locked(10_000).folder, work)).toBeNull();
+
+	// One that moves gives signs by itself.
+	const folder = tempFolder();
+	const lock = join(folder, "moving");
+	await alone(folder, async () => {
+		utimesSync(lock, LONG_AGO, LONG_AGO);
+		await pause(200);
+		expect(Date.now() - statSync(lock).mtimeMs).toBeLessThan(1000);
+		expect(await alone(folder, work, signs)).toBeNull();
+	}, signs);
+	expect(existsSync(lock)).toBe(false);
+	// Taken for gone all the same, it leaves the lock to the one that has it now.
+	let end = () => {};
+	const first = alone(folder, () => new Promise<void>((done) => (end = done)), { beat: 1e6, silent: 1e6 });
+	await until(() => existsSync(lock) && readFileSync(lock, "utf8"));
+	utimesSync(lock, LONG_AGO, LONG_AGO);
+	await alone(folder, async () => {
+		end();
+		await first;
+		expect(existsSync(lock)).toBe(true);
+	}, signs);
+	expect(readdirSync(folder)).toEqual([]);
 });
 
 test("a window that waited for the lock finds the move done", async () => {
@@ -505,6 +536,23 @@ test("what failed is tried again, and only that: what the user deleted meanwhile
 	it.made.providers.splice(0);
 	await it.move();
 	expect(it.made.providers).toEqual([]);
+});
+
+test("while this Arbor's own projects or providers can't be read, the sessions wait for them and come later with both", async () => {
+	const it = old({
+		"settings/providers.json": PROVIDERS, ...session("a", [user("Hello")]),
+		"arbor/projects.json": { projects: [{ id: "x", name: "Shop", folder: "/shop" }], members: { a: "x" } },
+	});
+	const { projects, providers } = it.program.backend;
+	const fails = async () => Promise.reject(new Error("Arbor can't read it"));
+	Object.assign(it.program.backend, { projects: fails });
+	expect((await it.move()).failed.map(({ what }) => what)).toEqual(["The projects", "The sessions"]);
+	Object.assign(it.program.backend, { projects, providers: fails });
+	expect((await it.move()).failed.map(({ what }) => what)).toContain("The sessions");
+	expect(it.made.adopted).toEqual([]);
+	Object.assign(it.program.backend, { providers });
+	expect((await it.move()).failed).toEqual([]);
+	expect(it.made.adopted.map(({ info }) => [info.id, info.project])).toEqual([["a", "x"]]);
 });
 
 test("where the list can't be written, nothing is begun", async () => {
@@ -862,9 +910,10 @@ test("a broken list of schedules is named, and the move goes on; without the sch
 	it.program.schedules.list = list;
 	const { moved, failed, left } = await it.move();
 	expect([moved, failed]).toEqual([["1 schedule"], []]);
-	expect(left.map(({ what }) => what)).toEqual(["the list of schedules", 'something of the schedule "daily"']);
-	// Nobody knows any more whether it only planned.
-	expect(left[1].why).toBe("Which mode and which model it had can't be told. It is in Plan mode here. It takes the model for new sessions.");
+	const lost = 'something of the schedule "daily"';
+	expect(left.map(({ what }) => what)).toEqual(["the list of schedules", lost, lost]);
+	// What nobody said isn't taken for a yes to changing files.
+	expect(left[1].why).toBe("It names no mode that Arbor knows, so it is in Plan mode here.");
 	expect(it.made.schedules[0].mode).toBe("plan");
 });
 
@@ -888,7 +937,7 @@ test("what a schedule's file says in its head counts, however it is written ther
 	expect(left.filter(({ what }) => what.startsWith("something")).map(({ what, why }) => [what.at(-2), why])).toEqual([
 		["c", "It had a system prompt of its own, and here all sessions have the same."],
 		["c", "It ran on nobody/m-1, which isn't set up here. It takes the model for new sessions."],
-		["d", "Which model it had can't be told. It takes the model for new sessions."],
+		["d", "It names no model, so it takes the one for new sessions."],
 	]);
 });
 

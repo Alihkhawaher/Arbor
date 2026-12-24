@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
-	type Backend, fits, type Item, type Message, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
+	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
 } from "../api";
 import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
@@ -107,14 +107,7 @@ export function makeBackend(core: Core): Backend {
 			if (!message.text.trim() && !message.files.length) throw new Error("The message is empty.");
 			core.send(id, message, { by: "user" });
 		},
-		async unqueue(id, queued): Promise<Message | null> {
-			const { queue } = core.talk(id);
-			const at = queue.findIndex((one) => one.id === queued);
-			if (at < 0) return null;
-			const [{ message }] = queue.splice(at, 1);
-			core.touch(id);
-			return message;
-		},
+		unqueue: async (id, queued) => core.unqueue(id, queued),
 		async carryOut(id, message) {
 			const talk = core.talk(id);
 			const plans = store.session(id).mode === "plan" && !talk.turn && !talk.held && new Log(store.log(id)).restsOnPlan();

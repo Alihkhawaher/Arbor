@@ -21,7 +21,8 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 - **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
   level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
   came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose
-  template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there.
+  template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there. When
+  that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
 - **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
   its server finds what it has read. What a request took from there stands in its numbers.
 - **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for

@@ -182,7 +182,7 @@ function ServerForm({ server, onClose, onSaved }: { server: McpServer | null; on
 					<label htmlFor={`${id}-pairs`}>{site ? "Headers" : "Environment"}</label>
 					<Field id={`${id}-pairs`} value={pairs} onChange={setPairs} mono lines={2} placeholder="NAME=value, one on a line" />
 					<p className="quiet">Keys and passwords go into the vault when you save, as far as Arbor can tell them by their names. Anything else stays in the file mcp.json as you type it.</p>
-					{kept && <p role="status">The page was loaded again meanwhile. The command, and what you had typed behind the names, wasn't kept, as a secret may be in it.</p>}
+					{kept && <p role="status">The page was loaded again meanwhile. The command or address, and what you had typed behind the names, weren't kept, as a secret may be in them.</p>}
 				</div>
 				{problem && <p className="field-wrong" role="alert">{problem}</p>}
 			</div>
