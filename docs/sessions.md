@@ -36,7 +36,11 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Reply to a piece:** mark text in the chat and press *Reply* beside it, in the menu of the right mouse button, or by the key R. The
   piece goes above the message box with a line of its own for your reply. Several can be collected, changed and taken out; Enter in the
   box sends them all as one message, each as a quotation (`> ...`) with your reply under it, then what stands in the box. They are kept
-  with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat.
+  with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat; of
+  a long one a few parts are looked through at each press. A piece counts as your own words, also one of a web page or of a command's
+  output: read it before you send it.
+- **While a command or a step waits for your yes**, what you send rejects it and goes along as the reason. As soon as you type or have
+  marked a piece, the message box says so.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.

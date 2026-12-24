@@ -72,7 +72,7 @@ export function SessionScreen({ id }: { id: string }) {
 		};
 		const lead = async (item: MessageItem, quote: string) => {
 			const key = await followed.holder(quote, item.id);
-			if (!key) return notice.set({ text: "This piece isn't in the chat any more.", bad: false });
+			if (!key) return notice.set({ text: key === false ? "This piece wasn't found yet. Press it again to look further up." : "This piece isn't in the chat any more.", bad: false });
 			list.current?.show(key);
 			// Rows that come into sight are measured first.
 			for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
@@ -124,6 +124,9 @@ export function SessionScreen({ id }: { id: string }) {
 		}
 	};
 	const placeholder = asked?.ask?.type === "question" ? "Or type your own answer" : asked?.ask?.type === "approval" ? "Or say what to do instead" : working ? "Say more: it is read at the next step" : "Say what to do next";
+	// What was begun while something waited is the answer to it.
+	const answers = asked?.ask && draftOf(id).asked === asked.id ? asked.ask.type : null;
+	const effect = answers === "approval" ? `Enter rejects the ${asked?.kind === "command" ? "command" : "step"} and sends this.` : answers === "question" ? "Enter sends this as your answer." : undefined;
 	return (
 		<div className="screen narrow-aware">
 			<Head info={info} />
@@ -140,7 +143,7 @@ export function SessionScreen({ id }: { id: string }) {
 				) : (
 					<>
 						<MessageBox
-							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
+							draft={id} folder={info.folder} placeholder={placeholder} effect={effect} chosen={info} again={again}
 							onChange={(next, message) => void change(next, message)} onSend={async (message) => {
 								const went = await send(message);
 								// Who read further up, as one does for a reply, sees it arrive.
