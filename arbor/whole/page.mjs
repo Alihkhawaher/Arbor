@@ -228,11 +228,14 @@ export class Page {
 
 	/** Puts text into a field in place of what is in it. */
 	async fill(name, text) {
+		await this.run("window.arborTypes = true")
 		await this.click("textbox", name)
 		await this.key("Control+a")
 		if (text) await this.send("Input.insertText", { text })
 		else await this.key("Backspace")
 		await this.drawn()
+		const { same, ...where } = await this.run(`({ same: !!window.arborTypes, at: document.activeElement?.tagName, value: document.activeElement?.value, window: document.hasFocus(), places: [...document.querySelectorAll("textarea, input")].map((one) => Math.round(one.getBoundingClientRect().top)) })`)
+		if (where.value !== text) throw new Error(`What was typed isn't in the field: ${same ? "" : "the page was loaded anew meanwhile; "}${JSON.stringify(where)}`)
 	}
 
 	/** Takes one of a `Choice`, by its words. */

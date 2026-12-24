@@ -5,9 +5,10 @@ import { edit, run, write } from "../calls.mjs"
 import { until, wait } from "../world.mjs"
 
 const [GREET, NAMES] = ["src/greet.js", "src/names.js"]
-/** What the first session changes, and what the second one and the user do. */
+/** What the first session changes, and what the second one and the user do. The user goes on with one of its files: that stays, and is named. */
 const OWN = [GREET, "note.txt", "made.txt"]
-const OTHERS = [NAMES, "shoes.txt", "test.js", "mine.txt"]
+const SHARED = "list.txt"
+const OTHERS = [NAMES, "shoes.txt", "test.js", "mine.txt", SHARED]
 const FIRST = "Write a note and say Hallo"
 
 const files = (w, names = [...OWN, ...OTHERS]) => Object.fromEntries(names.map((name) => [name, w.read(name)]))
@@ -23,7 +24,7 @@ async function together(w, h) {
 	const before = files(w)
 	await h.begin()
 	await h.bypass()
-	w.server.script(FIRST, [{ calls: [write("note.txt", "One\n"), edit(GREET, '"Hello, "', '"Hallo, "')] }, { say: "The note is there." }])
+	w.server.script(FIRST, [{ calls: [write("note.txt", "One\n"), write(SHARED, "Caps\n"), edit(GREET, '"Hello, "', '"Hallo, "')] }, { say: "The note is there." }])
 	await h.say(FIRST)
 	await h.sees("The note is there.")
 	await h.rests()
@@ -37,6 +38,7 @@ async function together(w, h) {
 	await other.rests()
 	w.write("test.js", `${w.read("test.js")}// By hand\n`)
 	w.write("mine.txt", "By hand\n")
+	w.write(SHARED, "Caps\nBy hand\n")
 	w.git("add", NAMES)
 	w.git("-c", "user.name=Made Up", "-c", "user.email=made-up@example.invalid", "commit", "-qm", "Lina")
 
@@ -60,7 +62,8 @@ async function goOn(w, other) {
 	w.write("test.js", `${w.read("test.js")}// By hand, later\n`)
 	return files(w, [...OTHERS, "late.txt"])
 }
-const isNamed = (text) => OTHERS.every((name) => text.includes(name))
+/** Its own that stayed, and nothing else: what it never touched needs no word. */
+const isNamed = (text) => text.includes(SHARED) && ![...OWN, ...OTHERS].some((name) => name !== SHARED && text.includes(name))
 const notes = (h) => h.all("note").map(({ text }) => text).join("\n")
 
 export default {
@@ -74,7 +77,7 @@ export default {
 				await w.comes(`${how}: the chat is back`, () => !h.items.some(({ text }) => text === "Two lines now."))
 				same(w, `${how}: the session's own files are as before it`, pick(before, OWN))
 				same(w, `${how}: what the others changed stays`, theirs)
-				await w.comes(`${how}: the chat names what stays`, () => isNamed(notes(h)), 3000)
+				await w.comes(`${how}: the chat names what stays of its own`, () => isNamed(notes(h)), 3000).then((ok) => ok || w.check(`It says: ${notes(h) || "nothing"}`, false))
 				await h.picture(w.shot(how === "Restore both" ? "back" : "again"))
 				theirs = await goOn(w, other)
 				await h.undo()
@@ -82,8 +85,8 @@ export default {
 				same(w, `${how}, undone: the session's files are there again`, pick(all, OWN))
 				same(w, `${how}, undone: no later work is lost`, theirs)
 				w.write("shoes.txt", "Red\n")
+				theirs["shoes.txt"] = "Red\n"
 			}
-			theirs = { ...theirs, "shoes.txt": "Red\n" }
 			await h.back(h.items.find(({ text }) => text === FIRST), "Change and send again")
 			w.server.script("Write no note", { say: "No note, then." })
 			await h.say("Write no note")
@@ -113,7 +116,7 @@ export default {
 				await terminal.sees("/redo takes this back")
 				same(w, "/undo: the session's own files are as before it", pick(before, OWN))
 				same(w, "/undo: what the others changed stays", pick(all, OTHERS))
-				await w.comes("/undo: the terminal names what stays", () => isNamed(terminal.since("Files and chat")), 3000)
+				await w.comes("/undo: the terminal names what stays of its own", () => isNamed(/Left as .*/.exec(terminal.since("Files and chat"))?.[0] ?? ""), 3000)
 				const theirs = await goOn(w)
 				terminal.type("\x7f".repeat(FIRST.length))
 				await terminal.enter("/redo")

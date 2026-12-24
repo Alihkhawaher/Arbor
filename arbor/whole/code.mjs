@@ -25,6 +25,15 @@ class TabPage extends Page {
 		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
 		return result.value
 	}
+	/** Where it stands still: what is still being loaded pushes it about, and nobody clicks that fast. */
+	async place(role, name) {
+		for (let [before, tries] = [null, 0]; ; tries++) {
+			const now = await super.place(role, name)
+			if (!now || (before && (tries > 40 || (now.x === before.x && now.y === before.y)))) return now
+			before = now
+			await wait(50)
+		}
+	}
 	async shift({ x, y }) {
 		const corner = await this.window.run(`(() => { const at = document.querySelector('iframe[name="${this.id}"]').getBoundingClientRect(); return { x: at.left, y: at.top } })()`)
 		return { x: x + corner.x, y: y + corner.y }
@@ -39,6 +48,7 @@ class TabPage extends Page {
 
 export const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
 
+const powershell = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 24 })
 const QUIET = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
 
 /** The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings. */
@@ -52,7 +62,9 @@ export class Code {
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
-			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden", ...settings,
+			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
+			// It would fetch types from npm.
+			"typescript.disableAutomaticTypeAcquisition": true, "js/ts.tsserver.automaticTypeAcquisition.enabled": false, ...settings,
 		}))
 		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
 		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
@@ -122,6 +134,7 @@ export class Code {
 	}
 
 	async reload() {
+		this.look()
 		await this.window.run("window.arborOld = true")
 		await this.command("Developer: Reload Window")
 		await until("the window loaded again", () => this.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
@@ -203,16 +216,31 @@ export class Code {
 	}
 
 	async quit() {
+		this.look()
 		const gone = new Promise((done) => this.child.once("exit", done))
 		this.devtools.send("Browser.close").catch(() => {})
 		await Promise.race([gone, wait(15_000)])
 		this.end()
 	}
 
-	/** Ends what is left of it: programs begun since, with this try-out's own folder in their command line. Nothing else is touched. */
+	/** The process ids of this window and all that it began. A window that is loaded again leaves some of its own behind. */
+	known = new Set()
+	look() {
+		const all = powershell("Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }").trim().split(/\s*\n/).map((line) => line.split(" ").map(Number))
+		const found = new Set([this.child.pid])
+		for (let size = 0; size !== found.size;) {
+			size = found.size
+			for (const [one, parent] of all) if (found.has(parent)) found.add(one)
+		}
+		for (const one of found) this.known.add(one)
+	}
+
+	/**
+	 * Ends what is left of it, all begun since: programs with this try-out's own folder in their command line, and what VS Code
+	 * asked git as it went, which then may wait for ever. Nothing else is touched.
+	 */
 	end() {
-		const script = `Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\') -and ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() -ge ${this.begun} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
-		execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { windowsHide: true })
+		powershell(`$family = @(${[...this.known].join(",")}); Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe' or Name = 'git.exe' or Name = 'cmd.exe'" | Where-Object { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() -ge ${this.begun} -and (($_.Name -notin 'git.exe', 'cmd.exe' -and $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\')) -or ($_.Name -in 'git.exe', 'cmd.exe' -and $family -contains $_.ParentProcessId)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`)
 	}
 
 	/** What VS Code's messages say right now. */
