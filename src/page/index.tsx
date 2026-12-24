@@ -9,6 +9,7 @@ import { Tips } from "./parts/tip";
 import { BrowserScreen } from "./pages/browser";
 import { ConnectorsScreen } from "./pages/connectors";
 import { FilesScreen } from "./pages/files";
+import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
 import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
@@ -24,7 +25,7 @@ import { type Child, createRoot, Guard } from "./view";
 function Screen({ at }: { at: Place }): Child {
 	switch (at.page) {
 		case "chat":
-			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen key={JSON.stringify(at.under)} under={at.under ?? {}} />;
+			return at.session ? <SessionScreen key={at.session} id={at.session} item={at.item} /> : <NewSessionScreen key={JSON.stringify(at.under)} under={at.under ?? {}} />;
 		case "settings":
 			return <SettingsScreen at={at.at} />;
 		case "stats":
@@ -42,7 +43,7 @@ function Screen({ at }: { at: Place }): Child {
 		case "files":
 			return <FilesScreen folder={at.folder} />;
 		case "history":
-			return <Empty title="History">This page isn't drawn yet.</Empty>;
+			return <HistoryScreen session={at.session} />;
 		case "schedules":
 			return <SchedulesScreen />;
 	}

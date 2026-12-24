@@ -3042,6 +3042,80 @@ describe("the page", () => {
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
+	inPage("the history: a line opens to before and after, is brought back, is found by words and two filters, and leads to its session", async () => {
+		const lines = () => run<string[]>("[...document.querySelectorAll('[role=group] > .done > button')].map((each) => each.querySelector('.cut').textContent)");
+		const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes(${JSON.stringify(words)}))`;
+		const choose = async (label: string, option: string) => {
+			await run(`document.querySelector('.look-for [aria-label^="${label}"]').click()`);
+			await browser.until("document.querySelector(':popover-open')");
+			await run(`[...document.querySelectorAll(':popover-open [role=option]')].find((each) => each.textContent.trim() === ${JSON.stringify(option)}).click()`);
+			await browser.rest();
+		};
+		const asked = () => made.calls.filter(([call]) => call === "history.list").at(-1)?.[1];
+		await openAt({ page: "history" });
+		await browser.until("document.querySelector('.done')");
+		expect(await lines()).toHaveLength(200);
+		expect(await run("[...document.querySelectorAll('.history h2')].slice(0, 2).map((each) => each.textContent)")).toEqual(["Today", "Yesterday"]);
+		expect(await run(`${line("npm install --save-dev vitest")}.textContent`)).toContain("→ registry.example.org");
+		await press("Older ones");
+		await browser.rest();
+		expect(await lines()).toHaveLength(400);
+		await run(`${line("Edit src/due.ts")}.click()`);
+		await browser.until("document.querySelector('.done .buttons button')");
+		expect(await run("document.querySelector('.done .change, .done .code, .done .lines')?.textContent ?? document.querySelector('.done .opened-row').textContent")).toContain("months, 1");
+		await press("Bring it back");
+		await browser.until(line("Brought back src/due.ts"));
+		// What is open and what was fetched stay.
+		expect([(await lines()).length, (await lines())[0], lastCall(made, "history.bringBack")]).toEqual([401, "Brought back src/due.ts", ["h3", 0]]);
+		await run(`${line("Files that this turn's commands")}.click()`);
+		await run(`${line("package-lock.json")}.click()`);
+		await browser.until("document.body.textContent.includes('Something else has changed this file')");
+		await choose("What", "Skills");
+		expect([asked(), await lines()]).toEqual([{ kind: "skill" }, ["Edit SKILL.md"]]);
+		await choose("What", "Everything");
+		await choose("Who", "You");
+		expect([asked(), (await lines()).slice(0, 3)]).toEqual([{ who: "user" }, ["Brought back src/due.ts", "Brought back src/search.ts", "Changed the server tides"]]);
+		await choose("Who", "Anyone");
+		await run("document.querySelector('.look-for input').focus()");
+		await browser.type("harbour admin nowhere");
+		await browser.until("document.body.textContent.includes('Nothing here fits this.')");
+		await openAt({ page: "history", session: "late" });
+		await browser.until("document.querySelector('.done')");
+		await run(`${line("Edit test/due.test.ts")}.click()`);
+		await browser.until("document.querySelector('.done .buttons')");
+		await press("Show it in its session");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "chat", session: "late", item: 8 }]);
+	});
+
+	inPage("the history of one session is forgotten only after a question, and the letters that hide are seen", async () => {
+		await openAt({ page: "history", session: "late" }, (program) => {
+			const { list } = program.history;
+			program.history = { ...program.history, list: async (about, before) => {
+				const page = await list(about, before);
+				return { ...page, rows: page.rows.map((row, at) => (at ? row : { ...row, what: "rm notes\u202etxt.md" })) };
+			} };
+		});
+		await browser.until("document.querySelector('.done')");
+		expect(await run("document.querySelector('.done').textContent")).toContain("rm notes\\u{202e}txt.md");
+		await run("document.querySelector('.sheet > .title-line [aria-label=More]').click()");
+		await browser.until("document.querySelector(':popover-open')");
+		await run("[...document.querySelectorAll(':popover-open .item')].find((each) => each.textContent.startsWith('Forget')).click()");
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "history.forget")).toBeUndefined();
+		await press("Forget", "document.querySelector('dialog')");
+		await browser.until("document.body.textContent.includes('Nothing yet.')");
+		expect(lastCall(made, "history.forget")).toEqual(["late"]);
+	});
+
+	inPage("a place in a chat is shown first, also one that isn't fetched yet", async () => {
+		await openAt({ page: "chat", session: "late", item: 40 }, (program) => void (program.chats.late = longChat(10_300)));
+		await browser.until("document.querySelector('.long-rows')");
+		await wait(1500);
+		const [top, height] = await run<number[]>("(({ scrollTop, scrollHeight }) => [scrollTop, scrollHeight])(document.querySelector('.long-list > [tabindex]'))");
+		expect(top).toBeGreaterThan(0);
+		expect(top).toBeLessThan(height / 20);
+	});
+
 	inPage("a sign-in typed in the browser is offered for the vault: keep it, not now, or never for this site", async () => {
 		const offer = (more: object = {}) => async (program: MadeUpLibrary) => {
 			const [page] = await program.browser.pages();
@@ -3322,7 +3396,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));

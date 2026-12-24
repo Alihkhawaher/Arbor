@@ -133,3 +133,17 @@ as a list with its date, kind and size, the way there to press or to type, and a
   stays as it was, and the page says why.
 - **Cut and copy** hold here only: files that were copied in another program can't be pasted, nor the other way.
 - **It is looked at again** after each of these, when a session's turn ends, and when the user comes back to the page. Nobody watches a folder.
+
+## History
+
+The page *History* has what was done in all sessions, the newest first: files changed, commands run, what left this computer, what changed in skills, rules,
+connectors, servers, memory, schedules and settings. What only reads isn't in it.
+
+- **To find something:** words, one filter for the kind of change, commands, or what left this computer, one for who did it (the sessions, or the user on
+  Arbor's pages), and one for the project.
+- **A line** says when, what, where something was sent, how many lines came and went, and who let it: the user just then, an earlier "Don't ask again", a
+  setting, or Bypass. Nothing stands there when nobody had to be asked.
+- **Opened,** it shows the changes, each with before and after, and *Bring it back* where that can be done; else it says why it can't. Bringing back is a line of its own,
+  which can be brought back in turn. *Show it in its session* leads to the step in the chat.
+- **Signs that nobody sees** stand there by their number, as the lines have words of commands and models.
+- **Forget** takes the lines of one session, or all, for good. Files, sessions and what was changed stay.

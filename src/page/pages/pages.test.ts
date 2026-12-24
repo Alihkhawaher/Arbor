@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { round } from "../parts/bars";
-import { familiesOf, type FileEntry, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
+import { familiesOf, type FileEntry, type HistoryRow, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
 import { nameFor, titlesOf } from "../models";
 import { ahead, since, soon } from "../say";
 import { below, entryRows, folderRows, isIn, isSame, parentOf, placeIn, sorted, wayTo } from "./folders";
+import { groupsOf, joined } from "./history";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
 import { foundRows, iconOf, rowsOf, sameRows } from "./rows";
@@ -209,4 +210,14 @@ test("the tree of folders shows one below the nearest root, with all over it ope
 	const inside = new Map([["C:\\work", [file("C:\\work\\a", { folder: true }), file("C:\\work\\e", { folder: true })]], ["C:\\work\\e", []]]);
 	const rows = folderRows(roots, inside, new Set(["C:\\work\nC:\\work", "C:\\\nC:\\"]));
 	expect(rows.map(({ name, level, at, of, open }) => [name, level, at, of, open])).toEqual([["Disk", 1, 1, 2, false], ["Work", 1, 2, 2, true], ["a", 2, 1, 2, false], ["e", 2, 2, 2, undefined]]);
+});
+
+test("the history by days and sessions, and what is new stands before what was fetched already", () => {
+	const row = (id: string, at: number, session: string | null = "a") => ({ id, at, session }) as HistoryRow;
+	const now = new Date(2027, 0, 2, 0, 30).getTime();
+	const at = (month: number, day: number, year = 2027) => new Date(year, month, day, 0, 10).getTime();
+	const days = groupsOf([row("1", at(0, 2)), row("2", at(0, 2)), row("3", at(0, 2), "b"), row("4", at(0, 2)), row("5", at(0, 1), null), row("6", at(11, 30, 2026))], now);
+	expect(days.map(({ day, parts }) => [day, parts.map((part) => part.map(({ id }) => id).join())])).toEqual([["Today", ["1,2", "3", "4"]], ["Yesterday", ["5"]], ["Wednesday, 30 December 2026", ["6"]]]);
+	const ids = (before: string, fresh: string) => joined([...before].map((id) => row(id, 0)), [...fresh].map((id) => row(id, 0))).map(({ id }) => id).join("");
+	expect([ids("cba", "edcb"), ids("cba", "cb"), ids("cba", "zyx"), ids("", "ab"), ids("ab", "")]).toEqual(["edcba", "cba", "zyx", "ab", ""]);
 });

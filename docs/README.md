@@ -17,7 +17,7 @@ These pages say how Arbor behaves and why, for people and models that work on it
 | [hooks.md](hooks.md) | The user's own commands before and after a call, with a message and at the end. Written for users, with two examples |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |
 | [media-api.md](media-api.md) | What a server for pictures, speech and video has to do, and what Arbor asks of it |
-| [beside.md](beside.md) | The browser, session memory, timers, schedules, files |
+| [beside.md](beside.md) | The browser, session memory, timers, schedules, files, history |
 | [models.md](models.md) | Providers, formats, thinking, speeds, the server's cache |
 | [programs.md](programs.md) | The extension, `arbor web` and the terminal |
 | [open.md](open.md) | Settled but not built, known limits, questions for the owner |

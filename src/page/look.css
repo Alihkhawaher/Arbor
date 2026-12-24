@@ -847,6 +847,27 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.files-columns, .files-list .tree > .row { grid-template-columns: 16px minmax(60px, 1fr) 16px 60px; }
 	.files-columns > button:nth-child(2), .files-list .tree > .row > .number:not(.size) { display: none; }
 }
+/* What was done: a line for each, all of it under the line. */
+.history h2 { margin-bottom: 4px; }
+.history [role="group"] + [role="group"] { margin-top: 12px; }
+.history [role="group"] > .line-row { font: 600 13px/20px var(--head); }
+.history [role="group"] > .line-row > .quiet { font-weight: 400; }
+.history [role="group"] > .line-row > .icon-button { margin-inline-start: auto; }
+.done .line-row { text-align: start; }
+.sheet .done > .line-row { padding-inline: 8px; margin-inline: -8px; width: calc(100% + 16px); }
+.done > .line-row > :is(.number, .lead, .quiet:not(.cut), .bad) { flex: none; }
+.done > .line-row > .number, .done > .line-row > .quiet { font-size: 12px; color: var(--quiet); }
+.done > .line-row > .number { width: 36px; }
+.done > .line-row > .lead { display: grid; color: var(--faint); }
+.done > .line-row > .cut:not(.to) { flex: 0 1 auto; }
+.done > .line-row > .to { flex: 0 2 auto; min-width: 60px; }
+.done > .line-row > .bad { color: var(--fail); }
+.done > .line-row > .by { width: 104px; }
+.done > .opened-row { padding: 4px 0 12px 44px; }
+.done .done > .opened-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-inline-start: 24px; }
+.done dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 16px; margin: 0 0 8px; font-size: 12px; }
+.done dt { color: var(--quiet); }
+.done dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
 .offer > span { flex: 1 1 240px; overflow-wrap: anywhere; }
 .offer > .buttons { margin: 0; }
@@ -896,6 +917,8 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.session-head { padding-left: 10px; }
 	.queued { flex-wrap: wrap; row-gap: 2px; }
 	.queued > .cut { order: 1; flex: 0 0 100%; }
+	.done > .line-row > .by { display: none; }
+	.done > .opened-row { padding-inline-start: 8px; }
 	.folders { display: none; }
 	.files-head { flex-wrap: wrap; }
 	.files-head > :is(.address, .field, .field:last-child) { flex: 1 1 100%; order: 1; margin-inline: 0; }
