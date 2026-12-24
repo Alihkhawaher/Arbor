@@ -3066,7 +3066,7 @@ describe("the page", () => {
 		let results = 37_100;
 		await open("done", (program) => {
 			program.values["look.shows"] = [];
-			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
+			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
 		});
 		const fill = () => run<string | null>("(() => { const fill = document.querySelector('.composer .fill'); return fill && (fill.querySelector('[role=progressbar]') ? 'bar ' : '') + fill.textContent; })()");
 		const pick = async (words: string) => {
@@ -3089,6 +3089,49 @@ describe("the page", () => {
 		}
 		await openAt({ page: "settings", at: "Look" });
 		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
+	});
+
+	inPage("a session gets a limit of its own by a press or typed, and loses it by a press", async () => {
+		await open("done");
+		const card = () => run<string>("document.querySelector('.uses').textContent");
+		const type = async (text: string) => {
+			await browser.click(".uses input");
+			await browser.type(text);
+			await browser.key("Enter");
+			await browser.rest();
+		};
+		const picked = () => run<string[]>("[...document.querySelectorAll('.uses [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		await browser.click(".fill");
+		expect(await picked()).toEqual(["+Default", "50k", "100k", "150k"]);
+		expect(await card()).toContain("At 180k the older part is made shorter.");
+		await press("100k", "document.querySelector('.uses')");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { limit: 100_000 }]);
+		expect([await picked(), (await card()).includes("At 100k the older part is made shorter, as you chose for this session.")]).toEqual([["Default", "50k", "+100k", "150k"], true]);
+		// A share of the window; the field is empty again for the next one.
+		await type("25%");
+		expect([lastCall(made, "backend.change"), await run("document.querySelector('.uses input').value")]).toEqual([["done", { limit: 50_000 }], ""]);
+		// It holds 66k by now, and nothing goes by the change alone.
+		expect(await card()).toContain("The older part leaves with your next message.");
+		await type("20");
+		expect(await card()).toContain("At 44k the older part is made shorter. The 20k that you chose is too little to work with here.");
+		await type("many");
+		expect([lastCall(made, "backend.change"), (await card()).includes("A number of tokens, such as 120k")]).toEqual([["done", { limit: 20_000 }], true]);
+		await press("Default", "document.querySelector('.uses')");
+		await browser.rest();
+		expect([lastCall(made, "backend.change"), await picked()]).toEqual([["done", { limit: null }], ["+Default", "50k", "100k", "150k"]]);
+
+		// A window that is too small for one: nothing to choose, but one from before can be taken away.
+		const small = (limit: number | null) => open("done", (program) => {
+			program.update("done", { limit });
+			program.backend.context = async () => ({ window: 32_000, compactAt: 27_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 } });
+		});
+		await small(null);
+		await browser.click(".fill");
+		expect(await run("document.querySelector('.own-limit')")).toBeNull();
+		await small(60_000);
+		await browser.click(".fill");
+		expect([await picked(), (await card()).includes("The limit of 60k doesn't count now"), await run("document.querySelector('.uses input')")]).toEqual([["Default"], true, null]);
 	});
 
 	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {

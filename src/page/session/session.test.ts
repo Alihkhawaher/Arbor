@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Item, ToolItem } from "../../api";
-import { ago, lasted, many, money, nameOf, pathOf, short, size, speed } from "../say";
+import { ago, lasted, many, money, nameOf, pathOf, short, size, speed, tokensOf } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
@@ -165,6 +165,13 @@ test("numbers and times are short", () => {
 	const back = (hours: number) => ago(now - hours * 3_600_000, now);
 	expect([back(0), back(0.1), back(5), back(48), back(400), back(9000)]).toEqual(["now", "6 min", "5 h", "Mon", "31 May", "7 Jun 2025"]);
 	expect([nameOf("C:\\a\\b\\"), nameOf("/a/b.ts"), nameOf("b")]).toEqual(["b", "b.ts", "b"]);
+});
+
+test("a number of tokens as one types it", () => {
+	const typed = ["120k", "120", "120,000", "120000", " 1.2 M ", "60%", "60 %", "44K"];
+	expect(typed.map((text) => tokensOf(text, 200_000))).toEqual([120_000, 120_000, 120_000, 120_000, 1_200_000, 120_000, 120_000, 44_000]);
+	expect(["", "0", "many", "-5k", "120%", "12,5", "1.2.3k"].map((text) => tokensOf(text, 200_000))).toEqual(Array(7).fill(null));
+	expect(tokensOf("60%", 0)).toBeNull();
 });
 
 test("the failure at the end of a chat is the last one, with nothing but notes after it", () => {

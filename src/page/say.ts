@@ -6,6 +6,13 @@ export function short(count: number): string {
 	return `${unit && value < 9.95 ? value.toFixed(1).replace(/\.0$/, "") : Math.round(value)}${unit}`;
 }
 
+/** What the user typed for a number of tokens: 120k, 120 (nobody means less than a thousand), 120,000, 1.2M, or a share of the window: 60%. Null: none of these. */
+export function tokensOf(text: string, window: number): number | null {
+	const [, digits, unit] = /^(\d+(?:\.\d+)?)\s*([km%]?)$/i.exec(text.trim().replace(/,(?=\d{3}(?!\d))/g, "")) ?? [];
+	const count = Number(digits) * (unit === "%" ? window / 100 : /m/i.test(unit) ? 1e6 : unit || Number(digits) < 1000 ? 1000 : 1);
+	return count > 0 && !(unit === "%" && Number(digits) > 100) ? Math.round(count) : null;
+}
+
 /** 0.1 s, 14 s, 1:10, 2:03:00 */
 export function lasted(ms: number): string {
 	const seconds = Math.round(ms / 1000);

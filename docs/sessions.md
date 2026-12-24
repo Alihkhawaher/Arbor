@@ -62,6 +62,10 @@ A session without a project works in the folder that is open in VS Code, or wher
   - *Context: how full it is* is a switch of its own, on from the start, which no view changes: the bar and the number beside the
     button that sends. Switched off, a bar without the number still comes when only 5 % of the window are left before the older part is
     made shorter.
+  - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
+    own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
+    change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
+    or too high to count as it stands. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
 - **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
