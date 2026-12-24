@@ -54,6 +54,7 @@ export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
 	names: async () => [...vault.keys()],
 	...madeUpSeals(),
 	fits: async () => [],
+	signIn: async () => "new",
 	take: async (_context, { name, fields }) =>
 		Object.fromEntries(fields.flatMap((field) => {
 			const value = vault.get(field === "value" ? name : `${name} ${field}`);

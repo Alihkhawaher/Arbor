@@ -66,8 +66,31 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 
 ## The vault
 
-Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
+What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
 
+| Kind | Stands open on its page | Hidden | Who gets it |
+| --- | --- | --- | --- |
+| Sign-in | site, user | password, key of the one-time codes | Arbor's browser, on this site only: user and password |
+| Card | holder, valid until, the last four digits | number, code | nobody but the user |
+| Key | nothing | its value | connectors, MCP servers and Arbor itself |
+| Note | nothing | its text | nobody but the user |
+
+- **Four kinds:** *Sign-in* (site, user, password), *Card* (number, holder, until when, code), *Key* for connectors, MCP servers and Arbor
+  itself, and *Note* for yourself. What was in the vault before there were kinds is a key. The page finds an entry by its words and by its
+  kind. A row shows what may be seen: the site and the user, a card's last four digits. All else is dots until you press the eye, and
+  again after half a minute or when you leave the page.
+- **A site is a whole address**, `https://shop.example`: type `shop.example` or paste the address of its sign-in page.
+- **To change one**, only what you type is replaced: a password that you leave empty stays. A note's words are shown for it.
+- **A sign-in goes to its own site and nowhere else.** A site is a whole origin: not `www.shop.example`, no other port. There it is filled in
+  without a question. Anywhere else it is refused, and that stands in the log. One for an `http://` address is kept, and filled in only when
+  that is this computer. The site is sealed with the password, so nobody can point it to another one from outside.
+- **A sign-in typed by hand** in Arbor's browser is compared with those in the vault: new, the same, or with another password. It is kept
+  only when the user says so. Comparing alone isn't logged.
+- An entry keeps its name and its kind. A key made for connectors is asked for by its name; a sign-in has never the name of a key.
+- Nothing in the vault asks before each use.
+- The first start of an Arbor that knows these kinds makes a copy of the vault as it was, `vault-before-kinds.db` beside it, sealed with
+  the same key. All that was in the vault is a key and keeps its name. The copy stays until the user deletes it, with what is removed from
+  the vault later.
 - **No model sees a value.** It sees names, and can ask the user to type one in (`vault_ask`). Connectors, MCP servers and providers
   read them in the program. If a connector gives one back, it is cut out of the answer, in base64 and in an address too. One of
   fewer than eight characters is cut out only as a whole word, and one of fewer than four not at all.
@@ -80,7 +103,7 @@ Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.
-- On its page a value shows only while the user wants to see it, and that is logged.
+- To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video
 

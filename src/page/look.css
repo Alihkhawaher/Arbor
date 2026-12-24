@@ -692,6 +692,12 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .facts :is(th, td) { padding: 2px 16px 2px 0; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
 .facts th { font-weight: inherit; color: var(--quiet); white-space: nowrap; }
 .opened .strange { padding-inline: 26px 6px; }
+.secret-fields { width: 100%; border-collapse: collapse; }
+.secret-fields :is(th, td) { height: 34px; padding: 3px 16px 3px 0; text-align: start; }
+.secret-fields th { width: 1%; font-weight: inherit; white-space: nowrap; color: var(--quiet); }
+.secret-fields td:last-child { width: 1%; padding: 0; text-align: end; white-space: nowrap; }
+.secret-fields code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.secret-fields ~ p { margin-top: 8px; }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .when > .choice { width: auto; }
 .when > .field { flex: 0 1 auto; }
@@ -790,6 +796,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .browser-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .browser-head > .field { flex: 1; min-width: 60px; margin-inline: 4px; }
 .browser-head > .choice { min-width: 0; max-width: 180px; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.offer > span { flex: 1 1 240px; overflow-wrap: anywhere; }
+.offer > .buttons { margin: 0; }
 .browser-by { padding: 4px 12px; border-bottom: 1px solid var(--line); }
 .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage > img { display: block; width: 100%; height: auto; }

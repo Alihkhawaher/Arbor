@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Item, ToolItem } from "../../api";
-import { ago, lasted, many, money, nameOf, pathOf, short, size, speed, tokensOf } from "../say";
+import { ago, isSafe, lasted, many, money, nameOf, pathOf, short, siteOf, size, speed, tokensOf } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
@@ -157,6 +157,13 @@ test("a model's name keeps the slashes that are its own", () => {
 	const ref = { provider: "harbour", model: "lighthouse/large" };
 	expect(refOf(nameOfRef(ref))).toEqual(ref);
 	expect([refOf(""), refOf("large"), nameOfRef(null)]).toEqual([null, null, ""]);
+});
+
+test("a site is the whole origin of what one types", () => {
+	const typed = ["shop.example", "https://shop.example/login?a=b", " Shop.Example:8443/x ", "http://old.example", "localhost:8080", "127.0.0.1", "https://localhost"];
+	expect(typed.map(siteOf)).toEqual(["https://shop.example", "https://shop.example", "https://shop.example:8443", "http://old.example", "http://localhost:8080", "http://127.0.0.1", "https://localhost"]);
+	expect(["", "a b", "ftp://shop.example", "mira@shop.example", "javascript:alert(1)"].map(siteOf)).toEqual(Array(5).fill(null));
+	expect(typed.map(isSafe)).toEqual([true, true, true, false, true, true, true]);
 });
 
 test("numbers and times are short", () => {

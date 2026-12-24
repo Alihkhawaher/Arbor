@@ -449,6 +449,10 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["memory"],
 		browser: {
 			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
+			async offered(id) {
+				for (const page of pages) if (page.id === id) delete page.offer;
+				made.tell({ type: "changed", what: "browser" });
+			},
 			frame: async (_id, after) => (after < 1 ? { version: 1, width: 1280, height: 800, jpeg: SHOT } : null),
 		} as Program["browser"],
 		schedules: {
