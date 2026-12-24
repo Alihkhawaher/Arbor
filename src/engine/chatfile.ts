@@ -42,7 +42,7 @@ function partOf(form: Form, item: Item, titleOf: (session: string) => string): P
 		case "note":
 			return { who: "", at, text: form.note(item.text) };
 		case "compacted":
-			return { who: "", at, text: form.note("From here on the model has a summary in place of the older part.") };
+			return { who: "", at, text: form.note(item.way ? "From here on the model can only look the older part up." : "From here on the model has a summary in place of the older part.") };
 		case "thinking":
 			return null;
 	}

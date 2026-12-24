@@ -4009,7 +4009,7 @@ describe("the page", () => {
 			await browser.key("Enter");
 			await browser.rest();
 		};
-		const picked = () => run<string[]>("[...document.querySelectorAll('.uses [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		const picked = () => run<string[]>("[...document.querySelectorAll('.own-limit [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
 		await browser.click(".fill");
 		expect(await picked()).toEqual(["+Default", "50k", "100k", "150k"]);
 		expect(await card()).toContain("At 180k the older part is made shorter.");
@@ -4029,6 +4029,14 @@ describe("the page", () => {
 		await press("Default", "document.querySelector('.uses')");
 		await browser.rest();
 		expect([lastCall(made, "backend.change"), await picked()]).toEqual([["done", { limit: null }], ["+Default", "50k", "100k", "150k"]]);
+
+		// What becomes of the older part is a choice of its own, and this session's alone.
+		const ways = () => run<string[]>("[...document.querySelectorAll('.own-way [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		expect([await ways(), (await card()).includes("The model writes a summary of it")]).toEqual([["+Summary", "Slide"], true]);
+		await press("Slide", "document.querySelector('.uses')");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { whenFull: "slide" }]);
+		expect([await ways(), (await card()).includes("the model can look it up")]).toEqual([["Summary", "+Slide"], true]);
 
 		// A window that is too small for one: nothing to choose, but one from before can be taken away.
 		const small = (limit: number | null) => open("done", (program) => {

@@ -348,7 +348,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 			);
 		case "compacted":
 			return (
-				<Step {...ends} {...folds()} state="done" verb="Made shorter" end={numbers && item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
+				<Step {...ends} {...folds()} state="done" verb={item.way ? "Took the older part out" : "Made shorter"} end={numbers && item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
 					<div className="thinking"><Text text={item.summary} /></div>
 				</Step>
 			);
