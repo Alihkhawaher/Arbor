@@ -80,6 +80,12 @@ Only the session's own folder is free, when it is on such a computer itself. A n
 **Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
 back. When only the shell knows the folder, what deletes by a plain name there asks.
 
+**The folder for temporary files** is free to delete in, and only as long as the line can't have moved it: a line that sets `TMPDIR`, `TEMP`
+or `HOME`, takes names of variables from elsewhere (`export $(cat .env)`, `Set-Item "env:$k" $v`) or runs a script in the same shell asks
+before a delete by such a variable. A `TEMP` that is a whole drive, the user's own folder or `Documents` isn't taken for one. `mount` asks
+each time, as later commands may see it. A delete by a name that the line itself gave a folder (`ln -s ~/Documents x; rm -rf x/*`,
+`subst`, a junction) asks, too.
+
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells.
 
@@ -109,7 +115,8 @@ the system's folders and the session's own folder are never deleted.
   the session's folder it asks as any folder does.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
 - Bypass stops mistakes, not a model that hides what it does. Not seen: a new alias (`Set-Alias r Remove-Item; r a`), a program's name out
-  of a variable that wasn't given in the same line, `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
+  of a variable that wasn't given in the same line, a `TEMP` that a function of a module moves, or a line that puts
+  that name together outside of the ways above (`Set-Item "en$('v'):TE$x"`), `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
   (`awk '{print > "a"}'`), and code for a language from a pipe (`... | python`).
 - A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
   the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at

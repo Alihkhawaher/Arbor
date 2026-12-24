@@ -59,6 +59,9 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	const started = steps.flatMap(withStarted);
 	const losses = await lossesOf(started, line, where, copies);
 	needs.push(...losses.needs, ...(await leavesOf(started, where)));
+	for (const step of steps) if (/^u?mount$/.test(step.name) && step.args.some((arg) => !arg.startsWith("-"))) {
+		needs.push({ why: `Puts another folder in the place of one, for later commands, too: ${shownStep(step)}`, always: true });
+	}
 	for (const step of steps) if (step.blind) needs.push({ why: `Gives a shell code that can't be read here: ${shownStep(step)}`, always: true });
 	if (!sure) {
 		const word = line.split(/[\s;|&(){}"'`<>,[\]]+/)

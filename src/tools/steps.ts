@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { readdirSync, statSync } from "node:fs";
 import { join, parse, resolve } from "node:path";
 import { entryAt, isFar, leadsFar, onWindows, pathFor, realPath } from "./files";
+import { ofGitBash } from "./shells";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
@@ -286,14 +287,22 @@ export function isFolder(path: string): boolean {
 
 /** Variables whose value is known before the command runs. */
 const KNOWN = ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "PWD", "CD"];
-const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!\\s*(?:[-+*/%]|\\?\\?)?=(?!=))"
+const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!(?:\\s*,\\s*\\$[\\w:]+){0,5}\\s*(?:[-+*/%]|\\?\\?)?=(?!=)|\\s+in\\b)"
 	.replaceAll("<>", `(?:${KNOWN.join("|")})`), "gi");
 
-/** Those of them that a line may change: it names them where it doesn't read them, or runs a file in the same shell. */
+/** What may give any variable a value: a file that runs in the same shell, and a name that isn't written out, as when `.env` is read. */
+const SETS_ANY = [
+	/(?:^|[;&|({\n])[ \t]*(?:source|\.|call)[ \t]/i, /\.(?:ps1|psm1|bat|cmd)\b/i, /\benv[ \t]+-i\b/,
+	/\b(?:export|declare|typeset|readonly|local|read|unset|eval|mapfile|readarray|printf[ \t]+-v)\b(?:[ \t]+[^\s;&|=$`"']+(?:=(?:"[^"]*"|'[^']*'|[^\s"';&|]*))?){0,50}[ \t]+["']?[^\s=;&|]*[$`]/,
+	/(?<!\$\{?)\benv:[\\/]?(?=["'\s;)]|$|\w*[$*?`({])/i, /SetEnvironmentVariable\(\s*(?!["']\w+["']\s*,)/i, /\bset\s+"?[^\s=&|]*[%!]/i,
+];
+
+/** Those of them that a line may change: it names them where it doesn't read them, also in quotes or with signs that say nothing there. */
 function changedIn(line: string, shell: Shell): Set<string> {
-	if (/(?:^|[;&|({\n])[ \t]*(?:source|\.|call)[ \t]/i.test(line)) return new Set(KNOWN);
+	if (SETS_ANY.some((sets) => sets.test(line))) return new Set(KNOWN);
 	const rest = line.replace(USED, " ");
-	return new Set(KNOWN.filter((name) => new RegExp(`\\b${name}\\b`, shell === "bash" ? "" : "i").test(rest)));
+	const bare = rest.replace(/[\\`^]\r?\n|[\\`^'"]/g, "");
+	return new Set(KNOWN.filter((name) => [rest, bare].some((text) => new RegExp(`\\b${name}\\b`, shell === "bash" ? "" : "i").test(text))));
 }
 
 /** What a variable at a word's beginning stands for. Null: only the shell knows, or it is empty. */
@@ -327,6 +336,7 @@ export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | 
 		name = value + rest;
 	}
 	name = name.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, "");
+	if (shell === "bash") name = ofGitBash(name);
 	if (/^~(?=$|[\\/])/.test(name)) {
 		if (step.changed.has("HOME")) return null;
 		name = homedir() + name.slice(1);

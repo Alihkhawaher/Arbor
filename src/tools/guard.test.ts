@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
 import { onWindows, slashes } from "./files";
 import { lookAt, type Look } from "./guard";
@@ -477,3 +477,71 @@ test("a line of a megabyte", async () => {
 	}
 	expect(process.cpuUsage().user - start).toBeLessThan(40_000_000);
 }, 120_000);
+
+test("a delete in the folder for temporary files asks when that may be another one by then", async () => {
+	const { TMPDIR, TEMP, TMP } = process.env;
+	const passes = async (line: string, shell: Shell) => !(await lookAt(line, shell, context, copies)).needs.some((need) => need.always);
+	process.env.TMPDIR = process.env.TEMP = tmpdir();
+	const ends: Partial<Record<Shell, string>> = { bash: 'rm -rf "$TMPDIR/Ana"', powershell: "Remove-Item -Recurse $env:TEMP/Ana", cmd: "rd /s /q %TEMP%\\Ana" };
+	const moves: Partial<Record<Shell, string[]>> = {
+		bash: ["export TMPDIR=/x", "TMPDIR=/x", "export TMP'DIR'=/x", "export TMP\\DIR=/x", "export TMP\\\nDIR=/x", "read TMPDIR < a", "for TMPDIR in /x; do a; done",
+			"printf -v TMPDIR %s /x", "declare -n x=TMPDIR; x=/x", "eval TMPDIR=/x", "source a.sh", ". a.sh", "unset TMPDIR", ": ${TMPDIR:=/x}", "export $(cat .env)",
+			"while read -r l; do export \"$l\"; done < .env", "n=DIR; export A=b TMP$n=/x", "eval \"$(cat a)\"", "printf -v TMP$x /x", "mount C:/x /tmp"],
+		powershell: ["$env:TEMP='x'", "${env:TEMP} = 'x'", "$env:TEMP, $env:TMP = 'x', 'x'", "Set-Item Env:TEMP x", "$n='TEMP'; Set-Item Env:$n x", "Set-Location env:; Remove-Item TEMP",
+			"Remove-Item Env:T*MP", "Set-Item \"env:$k\" $v", "[Environment]::SetEnvironmentVariable('TEMP','x')", "[Environment]::SetEnvironmentVariable($k,$v)",
+			"[Environment]::SetEnvironmentVariable('TE'+'MP','x')", ".\\a.ps1", "Import-Module ./a.psm1"],
+		cmd: ["set TEMP=x", "set \"TEMP=x\"", "set TE^MP=x", "for /f %a in (.env) do set %a", "a.bat", "call a.bat"],
+	};
+	const stays: Partial<Record<Shell, string[]>> = {
+		bash: ["npm run build", "export PATH=$PATH:/x", "export A=\"$(date)\" B=$x", "echo $TMPDIR", "./a.sh", "local x=$1", "mount", "ln -s a b", "mkdir -p $TMPDIR/Ana"],
+		powershell: ["npm run build", "$env:A = $env:TEMP", "$env:Path += ';x'", "[Environment]::SetEnvironmentVariable('A', $x)", "gci $env:TEMP"],
+		cmd: ["npm run build", "set A=%TEMP%\\x"],
+	};
+	try {
+		for (const [shell, lines] of Object.entries(moves) as [Shell, string[]][]) for (const line of lines) {
+			expect(await passes(`${line}${shell === "cmd" ? "&" : ";"} ${ends[shell]}`, shell), `${shell}: ${line}`).toBe(false);
+		}
+		for (const [shell, lines] of Object.entries(stays) as [Shell, string[]][]) for (const line of lines) {
+			expect(await passes(`${line}${shell === "cmd" ? "&" : ";"} ${ends[shell]}`, shell), `${shell}: ${line}`).toBe(true);
+		}
+		const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
+		for (const part of ["$TEMP,", "read ", "export a=b ", "env:a"]) for (const shell of ["bash", "powershell"] as const) stepsOf(part.repeat(10_000), shell, folder);
+		expect(process.cpuUsage().user - start).toBeLessThan(4_000_000);
+		// It was set for good, before Arbor started.
+		const made = tempFolder();
+		writeFileSync(join(made, "a"), "");
+		const line = `rm ${slashes(join(made, "a"))}`;
+		expect(await passes(line, "bash")).toBe(true);
+		process.env.TMPDIR = process.env.TEMP = process.env.TMP = dirname(homedir());
+		expect(await passes(line, "bash")).toBe(false);
+	} finally {
+		for (const [name, value] of Object.entries({ TMPDIR, TEMP, TMP })) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+	}
+});
+
+test("a folder that the line itself gives another name is no new one", async () => {
+	const why = async (line: string, shell: Shell) => (await lookAt(line, shell, context, copies)).needs.filter(({ always }) => always).map(({ why }) => why).join();
+	const own = slashes(homedir());
+	for (const line of [`ln -s ${own} new; rm -rf new/a`, `ln -s ${own} new; rm -rf new/*`, `ln -s ${own} new && cd new && rm -r a`, `ln -s ${own}/made; rm -r made/a`]) {
+		expect(await why(line, "bash"), line).toContain("gives that folder its name first");
+	}
+	for (const line of [`New-Item -ItemType Junction new -Target ${own}; Remove-Item -Recurse new/a`, `New-PSDrive T FileSystem ${own}; Remove-Item T:/a`]) {
+		if (onWindows || !line.includes("T:")) expect(await why(line, "powershell"), line).toContain("gives that folder its name first");
+	}
+	for (const line of ["mkdir new; rm -rf new", "ln -s a new; rm -rf old", "git clone https://example.com/a.git new; rm -rf new"]) expect(await why(line, "bash"), line).toBe("");
+	expect(await why(`mount ${own} /tmp`, "bash")).toContain("for later commands, too");
+});
+
+test.if(onWindows)("the folders of Git Bash itself", async () => {
+	const made = tempFolder();
+	symlinkSync(import.meta.dirname, join(made, "link"), "junction"); // No temporary folder. The lines are only looked at.
+	const under = slashes(made).slice(slashes(tmpdir()).length);
+	const gone = async (line: string) => (await lookAt(line, "bash", context, copies)).needs.filter(({ always }) => always).map(({ why }) => slashes(why)).join();
+	expect(await gone(`rm -r /tmp${under}`)).toBe("");
+	expect(await gone(`rm /tmp${under}/link/guard.ts`)).toContain(`${slashes(made)}/link/guard.ts`);
+	expect(await gone("rm /usr/bin/bash.exe")).toMatch(/[a-z]:\/.*\/usr\/bin\/bash\.exe/i);
+	expect(await gone(`rm /proc/cygdrive/${slashes(import.meta.dirname).replace(":", "")}/guard.ts`)).toContain("tools/guard.ts");
+});

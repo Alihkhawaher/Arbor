@@ -58,7 +58,10 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 		result.needs.push({ why, always: true, ...(plain
 			? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) });
 	let added = ""; // What `git add` before it in the line makes git know, a `reset` after it takes away: -f also what it ignores.
+	const made: string[] = [];
 	for (const [at, step] of steps.entries()) {
+		if (made.length && isIn(step, made)) found.push([step, { unseen: "the line itself gives that folder its name first", plain: true }]);
+		made.push(...namesMadeBy(step));
 		for (const loss of await lossesIn(step, steps[at - 1], text, where, added)) found.push([step, loss]);
 		const [sub, args] = step.name === "git" ? words.ofGit(step.args) : ["", []];
 		if (/^(?:add|stage)$/.test(sub)) added = added === "--ignored" || hasLetter(args, "f") || args.includes("--force") ? "--ignored" : "-uall";
@@ -98,6 +101,19 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 	}
 	return result;
 }
+
+/** New names for folders that are elsewhere: links and drives. What is by them isn't there yet at the look. */
+function namesMadeBy(step: Step): string[] {
+	const { name, args, pieces, at } = step;
+	const isLink = /^(?:new-item|ni)$/.test(name) && args.some((arg) => /^(?:junction|symboliclink)$/i.test(arg));
+	if (!isLink && !/^(?:ln|mklink|subst|new-psdrive|ndr|mount)$/.test(name) && !(name === "net" && args[0] === "use")) return [];
+	const paths = pieces.flatMap((piece) => [...(filesOf(piece, step) ?? []), ...at.map((folder) => join(folder, basename(piece.text)))]);
+	const drives = args.flatMap((arg) => /^([a-z]):?$/i.exec(arg)?.[1] ?? []).map((letter) => `${letter}:\\`);
+	return [...drives, ...paths.filter((path) => entryAt(path)?.isSymbolicLink() !== false)];
+}
+const isIn = (step: Step, made: string[]) => (words.DELETERS.has(step.name) || words.EMPTIERS.has(step.name))
+	&& step.pieces.filter(({ text }) => !text.startsWith("-")).flatMap((piece) => filesOf({ ...piece, text: piece.text.replace(/[*?[].*/s, "") || "." }, step) ?? [])
+		.some((path) => made.some((one) => isInside(one, path)));
 
 type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
 
