@@ -1,11 +1,11 @@
 /** The screen of one session. */
 
 import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
-import { MoreHorizontal } from "../../view/icons";
+import { Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
-import { Field } from "../parts/field";
+import { Field, Switch } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
 import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
@@ -47,6 +47,8 @@ export function SessionScreen({ id }: { id: string }) {
 		setAgain((count) => count + 1);
 	};
 	const list = useRef<LongListHold | null>(null);
+	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
+	const thinks = settings?.values[THINKS] === true;
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
 			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
@@ -58,9 +60,9 @@ export function SessionScreen({ id }: { id: string }) {
 			const { state, recorded } = latest.current ?? {};
 			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
-		const hand: Hand = { followed, leads, menu };
+		const hand: Hand = { followed, leads, thinks, menu };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
-	}, [followed, leads]);
+	}, [followed, leads, thinks]);
 
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
@@ -113,7 +115,7 @@ export function SessionScreen({ id }: { id: string }) {
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
-					<Recorded />
+					<><Recorded /><div className="speeds"><span /><Thinking on={thinks} /></div></>
 				) : (
 					<>
 						<MessageBox
@@ -122,13 +124,21 @@ export function SessionScreen({ id }: { id: string }) {
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>
-						<Numbers info={info} live={followed.live} />
+						<Numbers info={info} live={followed.live}><Thinking on={thinks} /></Numbers>
 					</>
 				)}
 			</div>
 		</div>
 	);
 }
+
+const THINKS = "look.thinking";
+/** For all chats at once. How much the model thinks is chosen with it, in the message box. */
+const Thinking = ({ on }: { on: boolean }) => (
+	<span className="shows" data-tip="Show what the model thinks">
+		<Lightbulb size={14} /><span aria-hidden="true">Thinking</span><Switch label="Show what the model thinks" on={on} onChange={(next) => void run(arbor.backend.set(THINKS, next))} />
+	</span>
+);
 
 const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed" };
 
