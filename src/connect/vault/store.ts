@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Secrets, Vault } from "../../api";
+import { hider } from "../util";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -34,6 +35,9 @@ function open(key: Buffer, name: string, sealed: Uint8Array): string {
 	decipher.setAAD(Buffer.from(name)).setAuthTag(sealed.subarray(12, 28));
 	return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8");
 }
+
+/** The long words of a longer value, as the tokens of a sign-in or the lines of a private key. Plain addresses are no secret. */
+const inside = (value: string) => value.split(/\\n|[\s"',;=]+/).filter((one) => one.length >= 16 && !/^\w+:\/\/[^@]*$/.test(one));
 
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
@@ -85,6 +89,15 @@ export class VaultStore implements Secrets {
 
 	async names(): Promise<string[]> {
 		return (await this.list()).map(({ name }) => name);
+	}
+
+	/** One that is damaged makes it fail as well: nobody knows whether it stands in the text. */
+	async hide(text: string): Promise<string> {
+		const { db, key } = await this.ready();
+		const rows = db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[];
+		return hider(
+			rows.map((row) => this.unseal(key, String(row.name), row)).flatMap((value) => [value, ...inside(value)])
+		)(text);
 	}
 
 	async list(): Promise<{ name: string; label: string; changed: number; used: number | null }[]> {
