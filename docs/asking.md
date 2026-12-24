@@ -76,6 +76,11 @@ shell. Two readers look at it.
   whatever the program does with them. `cargo --version`, `pytest --version` and their kin ask once, as a file of the project may say which
   program answers; the yes is for that line alone. What only reads in another folder (`cd ../other; ls`) asks for that folder. Git and a
   program that is asked for its version ask as commands there, as they go by that folder's settings, which may name programs.
+  In Bash a longer line is taken apart first (`src/tools/unfold.ts`), and passes when each command in it only reads: `if`, `for f in src/*.ts`
+  with `"$f"` in quotes, `[ -f a ]`, `! a`, `( )` and `{ }`, `<( )`, `< a`, `{ts,tsx}`, `time`, `timeout 20`, `x=$( )` and `"$( )"` where `echo` only
+  shows them, `find . -type f … -exec grep x {} +` and `find . -type f … -print0 | xargs -0 grep x`. Without `-type f` a link may lead out
+  of the project, and without the zeros a name with a space is two. These go on asking, as do `while read`, `$( )` as a program's word,
+  functions, `case`, other variables, and `env | grep PATH`, which reads what may be secret.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 

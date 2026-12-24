@@ -137,7 +137,7 @@ function programOf(name: string, shell: Shell): Program | undefined {
 const quoted = (word: string) => `\`${word.length > 60 ? `${word.slice(0, 59)}…` : word}\``;
 
 // PowerShell takes some of the others for quotes and dashes, and Windows turns some into them on the way to a program.
-const STRANGE = /[^\t\n -~\p{L}\p{M}\p{N}]|[\u02B0-\u036F\uFF00-\uFFEF]/u;
+export const STRANGE = /[^\t\n -~\p{L}\p{M}\p{N}]|[\u02B0-\u036F\uFF00-\uFFEF]/u;
 const NOWHERE = { powershell: /(?:2>&1|[2*]?> *\$null)(?=$|[ \t\n;|&])/iy, bash: /(?:2>&1|[2&]?> *\/dev\/null)(?=$|[ \t\n;|&])/y };
 const BARE = { powershell: /(?:[\w\-./\\:=+^%~@#*?[\]]|[^\0-\x7F])+/y, bash: /(?:[\w\-./:=+^%~@#*?[\],]|[^\0-\x7F])+/y };
 const NAME_OF_VALUE = /^(?:--[A-Za-z][A-Za-z-]*=(?:[A-Za-z]+:)?|\/[A-Za-z]:)$/;
@@ -146,7 +146,7 @@ const NOT_FOR_CMD = /[\0-\x1F!"#$%&'()+;<>^`{|}\x7F]/;
 const STARS = /[*?[]/;
 
 /** What `echo` may show of where it runs, up to a sign that ends it or begins something else. Another variable may hold a secret. */
-const SHOWS = {
+export const SHOWS = {
 	bash: { by: /^(?:echo|printf)$/, upTo: /^[^;&|<>\n'`\\]*/,
 		all: /\$(?:\?|(?:PATH|HOME|PWD|SHELL|USER|OSTYPE|LANG)(?!\w)|\{(?:PATH|HOME|PWD|SHELL|USER|OSTYPE|LANG|PIPESTATUS\[[\d@*]\])\})/g },
 	powershell: { by: /^(?:echo|write-output|write-host)$/i, upTo: /^[^;&|\n'`(){}]*/,

@@ -12,6 +12,7 @@ import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
+import { readUnfolded } from "./unfold";
 import { DELETERS, EMPTIERS, GOES, lists, LOSING, ofGit, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
@@ -28,13 +29,16 @@ const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-
 export async function lookAt(line: string, shell: Shell, where: Asker, copies: Copies): Promise<Look> {
 	const { folder } = where.session;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
+	const disk = { isFolder, isOwn: (path: string) => isOwn(folder, path) };
 	let known: Known | null = null;
 	let unknown = "";
-	try {
-		known = shell !== "cmd" ? readLine(line, shell, folder, { isFolder, isOwn: (path) => isOwn(folder, path) }) : null;
-	} catch (error) {
-		if (!(error instanceof Unknown)) throw error;
-		unknown = error.message;
+	for (const read of [shell !== "cmd" && (() => readLine(line, shell, folder, disk)), shell === "bash" && (() => readUnfolded(line, folder, disk))]) {
+		try {
+			known ??= read ? read() : null;
+		} catch (error) {
+			if (!(error instanceof Unknown)) throw error;
+			unknown ||= error.message;
+		}
 	}
 	if (known) {
 		const reads = asksOf(known.paths, shell, where);
