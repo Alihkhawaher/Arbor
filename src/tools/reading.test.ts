@@ -59,6 +59,17 @@ test("a word that stands for many files is never the one file that a program tak
 	expect(answer("sed -n '1,5 p' a.txt", "bash")).toBe("reads");
 });
 
+test("curl that asks this computer only, and what is counted", () => {
+	for (const line of ["curl http://LOCALHOST:80/a", "curl http://app.localhost/a", "curl -s -m 5 http://127.0.0.1/a http://localhost/b"]) expect(answer(line, "bash"), line).toBe("reads");
+	for (const line of ["curl -Ls http://localhost/a", "curl --location http://localhost", "curl -s -L http://localhost", "curl http://localhost.", "curl http://127.0.0.1.x.test",
+		"curl -H 'Referer: https://x.test/a' http://localhost/a"]) expect(answer(line, "bash"), line).not.toBe("reads");
+	expect(["(ls).count", " (ls src).Length\n", "(npm test).Count"].map((line) => answer(line, "powershell"))).toEqual(["reads", "reads", "runs"]);
+	for (const line of ["().Count", "((ls)).Count", "(ls\n).Count", "(ls).Count.Delete()", "(ls > a.txt).Count", "(ls).Count; (ls).Count", "x (ls).Count"]) {
+		expect(answer(line, "powershell"), line).toBe("no");
+	}
+	expect(answer("(ls).Count", "bash")).toBe("no");
+});
+
 test("the list is whole", () => {
 	const keys = `name also shell is does flags attached values optional alone joined numbers slash words instead named needs after block
 		starts commands with`.split(/\s+/);
