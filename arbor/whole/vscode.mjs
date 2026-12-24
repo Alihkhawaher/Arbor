@@ -109,7 +109,7 @@ try {
 		const { finished, failed, left } = JSON.parse(record())
 		must(finished && !failed.length, failed)
 		must(!schedulesWrong(left), ["the schedules", schedulesWrong(left)])
-		must(/don't run here: .*"daily".*"By command"/.test(await code.told()), await code.told())
+		must(/3 schedules/.test(await code.told()) && /switched off/i.test(await code.told()), await code.told())
 	}
 	let movedOnce
 	if (options.old) await step("What the old Arbor really left comes over, the user is told, and its files stay as they were", async () => {
