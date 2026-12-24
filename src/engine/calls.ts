@@ -238,6 +238,7 @@ export class Calls {
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
+				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;
 			if (answer?.type !== "approval") continue;

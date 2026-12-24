@@ -27,8 +27,10 @@ work are stopped.
 - **`arbor`** is a session in the current folder: text, steps, questions with keys to answer them, and commands that begin with `/`
   (`/help` names them). It writes line by line, so scrolling, selecting and copying stay the terminal's own.
 - **`arbor -p "..."`** is one turn for scripts: the answer on the standard output, everything else on the error output. A pipe is
-  added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`. The number
-  it ends with says how it went; `--json` gives every step.
+  added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`; one whose
+  guard is held back ([hooks](hooks.md)) is refused all the same. The number it ends with says how it went; `--json` gives every step.
 - **`arbor sessions`**, **`arbor providers`** list them.
+- **`arbor save <session> [file]`** writes a session's chat as Markdown: into this folder under the session's name, or where you say. It
+  never takes the place of a file that is there.
 
 `arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22 or later.

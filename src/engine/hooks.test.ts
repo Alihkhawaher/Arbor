@@ -450,6 +450,7 @@ test("a guard that had a yes and is held back: each call it is for asks, in Bypa
 		await until(async () => (item = await it.waits(id)).ask?.type === "approval");
 		expect(whyOf(item)).toContain(HELD);
 		expect(whyOf(item)).toContain(".arbor/check.cjs");
+		expect(item.ask).toMatchObject({ inPerson: true });
 		return item.id;
 	};
 	await it.backend.answer(id, await approval(id), yes);

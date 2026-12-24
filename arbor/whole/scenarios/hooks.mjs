@@ -127,6 +127,17 @@ export default {
 			w.server.script("In a script", { say: "Said in a script." })
 			const { code, beside, out } = await arbor(w, ["-p", "In a script"])
 			w.check("`arbor -p` ends, runs none and says so", seen().length === lines && /hook/i.test(beside), { code, beside, out, ran: seen().slice(lines) })
+
+			// The file with the yes is back, but not its script.
+			w.write(FILE, JSON.stringify(HOOKS, null, "\t"))
+			w.write(SCRIPT, script("fourth"))
+			w.server.script("Greet anew", [{ calls: [edit(GREET, "Hallo", "Servus")] }, { say: "Tried." }])
+			const held = await arbor(w, ["-p", "Greet anew", "--allow", `Edit ${GREET}`])
+			w.check("--allow is no yes to a call whose guard is held back, and it says which", held.code === 3 && w.read(GREET).includes("Hallo") && held.beside.includes(COMMAND), held)
+			w.write(SCRIPT, script("third"))
+			w.server.script("Greet again", [{ calls: [edit(GREET, "Hallo", "Servus")] }, { say: "Greeted." }])
+			const back = await arbor(w, ["-p", "Greet again", "--allow", `Edit ${GREET}`])
+			w.check("With the guard as it was, --allow counts", back.code === 0 && w.read(GREET).includes("Servus"), back)
 		},
 	},
 }
