@@ -75,21 +75,25 @@ than that:
 The question names the files that it covers. Don't name a file in the command that changes all the time, such as the hook's own log, or
 Arbor asks each time. Writing to one with `> file` is fine.
 
+It counts for the shell that was set then, too: the same line can do something else in another shell, or nothing at all, and a guard would
+let everything through. When you choose another shell for commands, Arbor asks again before the hooks run in it. With the old shell back,
+the old yes counts. A hook that names its own `shell` always runs in that one, whatever is set.
+
 So look at the scripts of a project that isn't yours before you say yes.
 
-*Not now* counts for this session and those it starts, until one of the files changes. What it does depends on whether you had said yes
-before:
+*Not now* counts for this session and those it starts, until one of the files or the shell changes. What it does depends on whether
+you had said yes before:
 
 - **Never a yes:** the work goes on without these hooks.
-- **A yes before, and changed since:** a `PreToolUse` hook isn't switched off by the change. Until you say yes to it again, Arbor asks you
-  about each call that it is for, in Bypass too. The other hooks don't run.
+- **A yes before, and the files or the shell changed since:** a `PreToolUse` hook isn't switched off by that. Until you say yes to
+  it again, Arbor asks you about each call that it is for, in Bypass too. The other hooks don't run.
 
 When a `hooks.json` that you said yes to is gone, can't be read or has no hooks any more, nothing of it runs, and the chat says so once.
 The same goes for a single hook that is taken out of the file, but the chat doesn't name it: Arbor shows you the file as it is now.
 
 `arbor -p` has nobody to ask. There only those run that you said yes to before, as they were then. When a `PreToolUse` hook with a yes was
-changed since, the calls that it is for are refused, also those that `--allow` names, and Arbor says which hook it is. Say yes to it in
-a session where you can be asked, and the script goes as before.
+changed since, or can't do its work, the calls that it is for are refused, also those that `--allow` names, and Arbor says which hook it
+is and why. Say yes to it in a session where you can be asked, or mend it, and the script goes as before.
 
 ## The four moments
 
@@ -111,6 +115,9 @@ Other names that a tool answers to fit as well, such as `write` or `bash`. Small
 
 `timeout` is in seconds. Without it a hook has 60. When its time is up, or when you stop the turn, it ends with all it started.
 
+`shell` is `"bash"` or `"powershell"`: the shell that the command is written for. Without it a hook runs in the one that is set for the
+agents' commands. Name it for a command that only one of them understands. On Windows `"bash"` is Git Bash.
+
 ## What a hook gets
 
 One JSON object on its standard input:
@@ -131,8 +138,10 @@ A `file_path` may count from the session's folder on. As the hook runs there, it
 
 - **Exit code 0:** go on. What a `UserPromptSubmit` hook prints goes to the model with the message, up to 10,000 characters.
 - **Exit code 2:** no, as in the table above. The reason is what it writes to its error output.
-- **Any other code**, or its time is up: the chat says so once, and **the work goes on as if the hook weren't there**. So a hook that is
-  broken refuses nothing.
+- **Anything else:** another code, its time is up, or its shell isn't there. Then the hook did not do its work.
+  - A `PreToolUse` hook did not look at the call, so **Arbor asks you about it**, in Bypass too, and says what went wrong. In that question
+    you can also say yes for this guard while it fails in the same way, until the session ends. In Claude Code such a call goes through.
+  - With the other hooks the chat says so once, and the work goes on as if the hook weren't there.
 
 A `PreToolUse` hook can also end with 0 and print JSON. `deny` refuses the call; `ask` has Arbor ask you, in Bypass too. `allow` does
 nothing.
@@ -143,11 +152,11 @@ nothing.
 
 ## Good to know
 
-- The form is Claude Code's, but not all of it. What Arbor doesn't know it leaves out and names in the chat. A hook with `args`, `if` or
-  `shell` doesn't run at all, as it would do something else than was meant. Tools have other names here, so matchers and scripts need a
-  look.
-- Commands run in the shell that is set for the agents' commands: PowerShell on Windows, unless you chose another one. PowerShell only
-  prints a program's path in quotes; to run it, write `&` before it. A hook written in PowerShell itself reads its input with
+- The form is Claude Code's, but not all of it. What Arbor doesn't know it leaves out and names in the chat. A hook with `args`,
+  `if` or another `shell` than the two doesn't run at all, as it would do something else than was meant. Tools have other names
+  here, so matchers and scripts need a look.
+- The shell that is set is PowerShell on Windows, unless you chose another one, and Bash elsewhere. PowerShell only prints a
+  program's path in quotes; to run it, write `&` before it. A hook written in PowerShell itself reads its input with
   `[Console]::In.ReadToEnd()`, as `$input` is empty.
 - Each hook starts a shell of its own. On Windows that alone takes from a third of a second (Git Bash) to one or two (PowerShell 5.1),
   before every call that its matcher fits. So give a matcher where you can. Hooks for the same moment run side by side.

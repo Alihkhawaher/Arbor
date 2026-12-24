@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ShellKind } from "../api";
 import { madeUpHost, madeUpSession, tempFolder } from "../testing";
 import { onWindows } from "./files";
 import { openTools } from "./index";
@@ -11,7 +12,10 @@ const until = async (is: () => boolean) => {
 	expect(is()).toBe(true);
 };
 
-function made(shell: string) {
+/** The setting names the other one: a command runs in the shell that it was given. */
+const other = (shell: ShellKind): ShellKind => (shell === "bash" ? "powershell" : "bash");
+
+function made(shell: ShellKind) {
 	const folder = tempFolder();
 	const at = (name: string) => join(folder, name);
 	writeFileSync(at("input.cjs"), "const { readFileSync, writeFileSync } = require('fs'); writeFileSync('got', readFileSync(0)); console.log('read');");
@@ -19,16 +23,16 @@ function made(shell: string) {
 	writeFileSync(at("loud.cjs"), "for (let n = 0; n < 3000; n++) { console.log('o'.repeat(1000)); console.error('e'.repeat(1000)); }");
 	writeFileSync(at("child.cjs"), "require('fs').writeFileSync(process.argv[2], String(process.pid)); setInterval(() => console.log('on'), 200);");
 	const session = madeUpSession({ id: "one", folder });
-	const host = madeUpHost({ list: [session], settings: { "commands.shell": shell, "skills.off": [], "checkpoints.on": false } });
+	const host = madeUpHost({ list: [session], settings: { "commands.shell": other(shell), "skills.off": [], "checkpoints.on": false } });
 	const { source, commands } = openTools({ data: host.data, files: tempFolder() });
 	source.start?.(host);
 	const run = (command: string, { input = "", seconds = 60, most = 100_000, signal = new AbortController().signal } = {}) =>
-		commands.run(command, { session, input, seconds, most, signal });
+		commands.run(command, { shell, session, input, seconds, most, signal });
 	const pid = (name: string) => (existsSync(at(name)) ? Number(readFileSync(at(name), "utf8")) : 0);
-	return { host, at, run, pid };
+	return { host, at, run, pid, commands };
 }
 
-for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
+for (const shell of (onWindows ? ["powershell", "bash"] : ["bash"]) as ShellKind[]) {
 	const isPower = shell === "powershell";
 
 	/** Side by side: most of the time goes by with the starts of shells. */
@@ -40,6 +44,12 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 			expect(out.replaceAll("\r", "")).toBe("يوم \"a\" $x `b` %PATH%\nread\nit's 世界\n");
 			expect({ code, error, late }).toEqual({ code: 0, error: "", late: false });
 			expect(readFileSync(at("got"), "utf8") === input).toBe(true);
+		},
+
+		"the setting says which shell is meant": async () => {
+			const { host, commands } = made(shell);
+			host.settings["commands.shell"] = shell;
+			expect(await commands.shell()).toBe(shell);
 		},
 
 		"one that never reads its input": async () => {

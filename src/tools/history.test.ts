@@ -310,7 +310,7 @@ test("the parts together: a hook that turns what a tool wrote, and calls that do
 	};
 	await turn(1, "edit", async () => {
 		await write.run({ file_path: "a.ts", old_string: "0", new_string: "a" }, context);
-		await commands.run("printf formatted > a.ts", { session: info, input: "", seconds: 30, most: 1_000, signal: never });
+		await commands.run("printf formatted > a.ts", { shell: await commands.shell(), session: info, input: "", seconds: 30, most: 1_000, signal: never });
 	});
 	expect(await workspace.changes("a")).toMatchObject([{ path: "a.ts", state: "changed" }]);
 	expect(await workspace.change("a", "a.ts")).toEqual({ before: "0", after: "formatted" });

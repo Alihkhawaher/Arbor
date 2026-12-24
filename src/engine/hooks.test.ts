@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test as plainTest } from "bun:t
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { CommandRunner, ModelRequest, ToolItem } from "../api";
+import type { CommandRunner, ModelRequest, ShellKind, ToolItem } from "../api";
 import { type madeUpModels, tempFolder } from "../testing";
 import { filesOf, parseHooks } from "./hooks";
 import { end, kit, type Kit, limit, sleep, tool, until, yes } from "./kit.test";
@@ -21,15 +21,19 @@ const said = (request: ModelRequest) => JSON.stringify(request.messages.at(-1));
 function runner() {
 	const running = new Set<ChildProcess>();
 	const ran: string[] = [];
+	/** The one that is set, null where there is none, and those that the hooks were given. */
+	const shells = { now: "powershell" as ShellKind | null, given: [] as ShellKind[] };
 	const kill = ({ pid }: ChildProcess) => {
 		if (!pid) return;
 		if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore" });
 		else process.kill(-pid, "SIGKILL");
 	};
 	const commands: CommandRunner = {
-		run: (command, { session, input, seconds, most, signal }) =>
+		shell: async () => shells.now ?? Promise.reject(new Error("there is no shell here")),
+		run: (command, { shell, session, input, seconds, most, signal }) =>
 			new Promise((finish, fail) => {
 				ran.push(command);
+				shells.given.push(shell);
 				const detached = process.platform !== "win32";
 				const child = spawn(command, { shell: true, cwd: session.folder, windowsHide: true, detached });
 				running.add(child);
@@ -50,7 +54,7 @@ function runner() {
 				});
 			}),
 	};
-	return { commands, running, ran };
+	return { commands, running, ran, shells };
 }
 
 /** One program for all hooks here: it notes its input, then does what its arguments say. */
@@ -233,7 +237,7 @@ test("a hook that hangs, fails, isn't there or prints much holds nothing up, and
 	const missing = { type: "command", command: "there-is-no-such-program-here" };
 	const { it, go, running, tools } = await withHooks(
 		{
-			PreToolUse: [
+			PostToolUse: [
 				{ hooks: [{ ...hook(newLog(), "hang"), timeout: 0.6 }, hook(newLog(), "fail", "Broken."), missing, hook(newLog(), "flood")] },
 			],
 			UserPromptSubmit: [{ hooks: [hook(newLog(), "flood")] }],
@@ -372,6 +376,147 @@ test("a no counts for the sessions it starts as well", async () => {
 	await it.rests(child);
 	expect(await it.tools(child)).toEqual([]);
 	expect(ran).toEqual([]);
+});
+
+/** The reasons of the approval that a call waits for. */
+async function approval(it: Kit, id: string): Promise<{ item: number; why: string[]; again: string | null }> {
+	let item = await it.waits(id);
+	await until(async () => (item = await it.waits(id)).ask?.type === "approval");
+	if (item.ask?.type !== "approval") throw new Error("It asks something else.");
+	expect(item.ask.inPerson).toBe(true);
+	return { item: item.id, why: item.ask.why, again: item.ask.again };
+}
+
+test("a guard that can't do its work: the user is asked about the call, in Bypass too, until they have seen enough of this fault", async () => {
+	const slow = { ...hook(newLog(), "hang"), timeout: 0.6 };
+	const broken = hook(newLog(), "fail", "Cannot find module x");
+	const edit = tool("edit");
+	const { commands, shells, ran } = runner();
+	const both = { calls: [...call("edit", { path: "b" }).calls, ...call("edit", { path: "c" }).calls] };
+	const it = await kit([call("edit"), call("edit"), both, call("edit"), done, call("edit"), done], [edit], { commands });
+	put(ofProject(it.folder), { PreToolUse: [{ hooks: [slow, broken, hook(newLog())] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	// One question for both, with what went wrong.
+	const first = await approval(it, id);
+	expect(first.why).toEqual([
+		`A guard could not do its work: it took longer than 0.6 s.\n${slow.command}`,
+		`A guard could not do its work: it ended with 1.\n${broken.command}\nCannot find module x`,
+	]);
+	expect(first.again).toBe("for this guard, while it fails like this");
+	expect(edit.ran).toHaveLength(0);
+	await it.backend.answer(id, first.item, { ...yes, yes: false });
+	const second = await approval(it, id);
+	expect(edit.ran).toHaveLength(0);
+	await it.backend.answer(id, second.item, { ...yes, again: true });
+	// The same faults ask no more in this session, whatever the call.
+	await until(() => edit.ran.length === 3);
+	expect((await it.tools(id)).filter(({ state }) => state === "refused")).toHaveLength(1);
+	await it.rests(id);
+	expect(edit.ran).toHaveLength(4);
+	expect(await notes(it, id)).toEqual([]);
+	// Another fault of the same guard does.
+	writeFileSync(join(place, "hook.cjs"), PROGRAM.replace("process.exitCode = 1", "process.exitCode = 3"));
+	await it.backend.send(id, { text: "Go", files: [] });
+	const third = await approval(it, id);
+	writeFileSync(join(place, "hook.cjs"), PROGRAM);
+	expect(third.why.join()).toMatch(/^A guard could not do its work: it ended with 3\./);
+	await it.backend.answer(id, third.item, yes);
+	await it.rests(id);
+	expect(edit.ran).toHaveLength(5);
+	// No shell at all: nothing of the hooks can run, and none passes unseen.
+	shells.now = null;
+	const count = ran.length;
+	const next = await kit([call("edit"), done], [edit], { data: it.data, commands });
+	const other = await next.start("Go", { folder: it.folder, asking: "bypass" });
+	const none = await approval(next, other);
+	expect(none.why).toHaveLength(3);
+	expect(none.why[2]).toContain("it could not be started: there is no shell here");
+	expect([ran.length, edit.ran.length]).toEqual([count, 5]);
+	await next.backend.stop(other);
+});
+
+test("a yes counts for the shell it was given in: after a change of it Arbor asks again, and a guard is held back until then", async () => {
+	const { commands, shells, ran } = runner();
+	const edit = tool("edit");
+	const it = await kit([call("edit"), done, call("edit"), done, call("edit"), done, call("edit"), done], [edit], { commands });
+	put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog())] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	await it.rests(id);
+	const go = () => it.backend.send(id, { text: "Go", files: [] });
+	shells.now = "bash";
+	await go();
+	const { id: item, ask } = await it.waits(id);
+	expect(ask?.type === "question" && ask.question).toMatch(/^This project's hooks would run in Bash now, the shell for commands, and your yes was for PowerShell: .*Without a yes.* Run them\?\n\n/);
+	await it.backend.answer(id, item, { type: "question", text: "Not now" });
+	const held = await approval(it, id);
+	expect(held.why[0]).toContain(HELD);
+	expect(held.again).toBeNull();
+	await it.backend.answer(id, held.item, { ...yes, yes: false });
+	await it.rests(id);
+	expect([ran.length, edit.ran.length]).toEqual([1, 1]);
+	// The one it was given for is back: no question.
+	shells.now = "powershell";
+	await go();
+	await it.rests(id);
+	expect([shells.given, edit.ran.length]).toEqual([["powershell", "powershell"], 2]);
+	// Another session, and a yes: then it counts for both.
+	shells.now = "bash";
+	const other = await it.start("Go", { asking: "bypass" });
+	await it.backend.answer(other, (await it.waits(other)).id, { type: "question", text: "Run them" });
+	await it.rests(other);
+	expect(shells.given).toEqual(["powershell", "powershell", "bash"]);
+});
+
+test("the shell changes in the middle of a turn: the next call waits for a yes", async () => {
+	const { commands, shells } = runner();
+	const edit = tool("edit", { run: async () => ((shells.now = "bash"), { ok: true, text: "" }) });
+	const it = await kit([call("edit"), call("edit", { path: "b" }), done], [edit], { commands });
+	put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog())] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	const { id: first } = await it.waits(id);
+	await it.backend.answer(id, first, { type: "question", text: "Run them" });
+	await until(() => edit.ran.length === 1);
+	await until(async () => (await it.tools(id)).some(({ id, ask }) => id !== first && ask?.type === "question"));
+	expect([shells.given, edit.ran.length]).toEqual([["powershell"], 1]);
+});
+
+test("a hook that names its shell runs in that one, whatever is set, and a yes from before that was known isn't to it", async () => {
+	const { commands, shells } = runner();
+	const it = await kit(Array(5).fill(done), [], { commands });
+	const file = ofProject(it.folder);
+	const allowed = join(it.data, "hooks-allowed.json");
+	const kept = () => JSON.parse(readFileSync(allowed, "utf8")) as Record<string, string>;
+	/** As an earlier Arbor kept the yes: without a shell. */
+	const older = () => writeFileSync(allowed, JSON.stringify(Object.fromEntries(Object.entries(kept()).filter(([path]) => !path.endsWith(")")))));
+	const go = async (answers: number) => {
+		const next = await kit(Array(3).fill(done), [], { data: it.data, commands });
+		const id = await next.start("Go", { folder: it.folder });
+		if (answers) {
+			const { id: item, ask } = await next.waits(id);
+			await next.backend.answer(id, item, { type: "question", text: "Run them" });
+			await next.rests(id);
+			return ask?.type === "question" ? ask.question : "";
+		}
+		await next.rests(id);
+		return "";
+	};
+	put(file, { Stop: [{ hooks: [{ ...hook(newLog()), shell: "bash" }] }] });
+	expect(await go(1)).toContain("\n\nStop in Bash: ");
+	shells.now = "bash";
+	await go(0);
+	shells.now = "powershell";
+	await go(0);
+	expect(shells.given.splice(0)).toEqual(["bash", "bash", "bash"]);
+	older();
+	await go(1);
+	put(file, { Stop: [{ hooks: [hook(newLog())] }] });
+	await go(1);
+	older();
+	await go(0);
+	shells.now = "bash";
+	expect(await go(1)).toContain("your yes was for PowerShell");
 });
 
 /** A project whose hook runs a script of its own, and a tool that changes that script. */
@@ -532,6 +677,7 @@ test("a call that changes a script of the hooks runs while no hook does, here an
 	const order: string[] = [];
 	// A shell takes a while before it reads the script.
 	const slow: CommandRunner = {
+		...commands,
 		async run(...given) {
 			order.push("hook");
 			await sleep(300);
@@ -683,7 +829,7 @@ test("a file: what Arbor doesn't know is named and passed over, and commands are
 		model: "x",
 		hooks: {
 			SessionStart: [{ hooks: [one] }],
-			Stop: [{ hooks: [{ ...one, timeout: 5, async: true }, { type: "prompt", prompt: "x" }, { ...one, args: ["a"] }, { type: "command" }] }],
+			Stop: [{ hooks: [{ ...one, timeout: 5, async: true }, { ...one, shell: "cmd" }, { type: "prompt", prompt: "x" }, { ...one, args: ["a"] }, { type: "command" }] }],
 			PreToolUse: [{ matcher: "(", hooks: [one] }, { matcher: "mcp__.*", hooks: [one] }, { matcher: "Edit, Write", hooks: [one] }],
 		},
 	}));
@@ -693,7 +839,7 @@ test("a file: what Arbor doesn't know is named and passed over, and commands are
 	expect([["mcp__a__b"], ["NotebookEdit"], ["edit_invoice"], ["write"], ["change", "edit"]].map((tool) => names.fits(tool)))
 		.toEqual([false, false, false, true, true]);
 	const all = odd.join("; ");
-	for (const part of ['the field "model"', 'the event "SessionStart"', 'the field "async"', 'the type "prompt"', 'its field "args"', "without a command", 'the matcher "("'])
+	for (const part of ['the field "model"', 'the event "SessionStart"', 'the field "async"', 'the type "prompt"', 'its field "args"', 'its shell "cmd"', "without a command", 'the matcher "("'])
 		expect(all).toContain(part);
 	expect(parseHooks("{").odd[0]).toContain("isn't valid JSON");
 	expect(parseHooks("[]").odd[0]).toContain("all of it");

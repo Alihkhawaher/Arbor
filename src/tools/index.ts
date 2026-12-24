@@ -75,7 +75,7 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 		},
 	};
 	const runner = runnerWith(shell);
-	return { source, workspace, checkpoints, commands: { run(command, how) {
+	return { source, workspace, checkpoints, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };
