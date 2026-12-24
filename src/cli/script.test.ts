@@ -26,6 +26,9 @@ const asks: Played = async ({ ask, text }) => {
 	await text(answer.type === "approval" && answer.yes ? "It ran." : "It did not run.");
 };
 
+/** Before that the script answers nothing. */
+const messageIsIn = () => new Promise((done) => setTimeout(done, 5));
+
 describe("arbor -p", () => {
 	test("prints the answer after the last step only, the way beside it", async () => {
 		const program = madeUpProgram([async ({ text, tool }) => {
@@ -91,6 +94,7 @@ describe("arbor -p", () => {
 		let taken: (() => void) | null = null;
 		const program = (wrong = "") => madeUpProgram([async ({ tool, text }) => {
 			const approval = { type: "approval" as const, why: [], again: null };
+			await messageIsIn();
 			const step = tool({ title: "gone", state: "waits", ask: approval });
 			step.set({ state: "running", ask: null });
 			await new Promise((done) => setImmediate(done));
@@ -113,6 +117,24 @@ describe("arbor -p", () => {
 		expect(beside).not.toContain("gone");
 		const failed = await run(program("The disk is full."), ["-p", "go"]);
 		expect([failed.code, failed.beside.includes("The disk is full.")]).toEqual([1, true]);
+	});
+
+	test("a stop in the step between a question and its answer ends the run as stopped", async () => {
+		const stop = new AbortController();
+		const program = madeUpProgram([async ({ tool, stopped }) => {
+			const step = tool({ title: "npm test" });
+			await messageIsIn();
+			// As in the engine: a stop takes the question back at once.
+			stopped.addEventListener("abort", () => step.set({ state: "stopped", ask: null }));
+			step.set({ state: "waits", ask: { type: "approval", why: [], again: null } });
+			stop.abort();
+			await new Promise((done) => setTimeout(done, 20));
+		}]);
+		const { code, out, beside } = await run(program, ["-p", "--json", "go"], { stop });
+		expect(code).toBe(130);
+		expect(JSON.parse(out.trim().split("\n").at(-1)!)).toMatchObject({ type: "end", state: "stopped", refused: [] });
+		expect(beside).not.toContain("Nothing waits");
+		expect(program.calls.map(([name]) => name)).toEqual(["create", "send", "stop"]);
 	});
 
 	test("Bypass is the option's alone: not the environment's, not an earlier run's, not another session's", async () => {
