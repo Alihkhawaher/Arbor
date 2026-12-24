@@ -150,7 +150,7 @@ as a list with its date, kind and size, the way there to press or to type, and a
 ## History
 
 The page *History* has what was done in all sessions, the newest first: files changed, commands run, what left this computer, what changed in skills, rules,
-connectors, servers, memory, schedules and settings. What only reads isn't in it.
+connectors, servers, memory, schedules and settings. What only reads isn't in it. What it knows, and what can be brought back: [sessions.md](sessions.md).
 
 - **To find something:** words, one filter for the kind of change, commands, or what left this computer, one for who did it (the sessions, or the user on
   Arbor's pages), and one for the project.

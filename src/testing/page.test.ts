@@ -3221,6 +3221,51 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "chat", session: "late", item: 8 }]);
 	});
 
+	inPage("with the real engine: what a turn wrote stands in the history with before and after, and is brought back from there", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		writeFileSync(join(folder, "a.txt"), "the first words\n");
+		const call = (name: string, args: object) => ({ calls: [{ name, args }] });
+		const models = madeUpModels([call("read", { file_path: "a.txt" }), call("write", { file_path: "a.txt", content: "other words\n" }), { text: "Done." }]);
+		const arbor = await openArbor({ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} }, { models: () => models, openConnect, openTools, openExtras, openEngine });
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+		try {
+			await arbor.backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await arbor.backend.models(PROVIDER.id, true);
+			const { id } = await arbor.backend.create({ folder, title: "Try it", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			await arbor.backend.send(id, { text: "Write it", files: [] });
+			await browser.open(web.address, "document.querySelector('.tree > .row')");
+			await browser.until("document.querySelector('.tree').textContent.includes('Try it')");
+			await run("[...document.querySelectorAll('.top button')].find((each) => each.textContent === 'History').click()");
+			const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes('${words}'))`;
+			await browser.until(line("a.txt"), 10_000);
+			await run(`${line("a.txt")}.click()`);
+			await browser.until("document.querySelector('.done .buttons')");
+			expect(await run("document.querySelector('.done .opened-row').textContent")).toMatch(/the first words[^]*other words/);
+			// One of the user's own, which goes back.
+			await arbor.backend.set("rules.own", "Be brief.");
+			await browser.until("document.querySelector('[role=group] > .done:not(:has(.opened-row))')?.textContent.includes('ules')");
+			await run("document.querySelector('[role=group] > .done > button').click()");
+			await browser.until("[...document.querySelectorAll('.done .buttons button')].some((each) => each.textContent === 'Bring it back')");
+			expect(await run("document.querySelector('.done .opened-row').textContent")).toContain("Be brief.");
+			await press("Bring it back");
+			await browser.until("document.querySelectorAll('[role=group] > .done').length > 3 || document.querySelector('.notice')");
+			expect([(await arbor.backend.settings()).values["rules.own"], await run("document.querySelector('.notice')?.textContent ?? null")]).toEqual(["", null]);
+			await press("Show it in its session");
+			await browser.until("document.querySelector('.long-list')?.textContent.includes('Done.')");
+			// The files of the project, by the real program.
+			await run("[...document.querySelectorAll('.top button')].find((each) => each.textContent === 'Files').click()");
+			await browser.until("document.querySelector('.files-list')?.textContent.includes('a.txt')", 10_000);
+		} finally {
+			await browser.open("about:blank", "true");
+			await web.close().catch(() => {});
+			await arbor.close();
+		}
+	}, 60_000);
+
 	inPage("the history of one session is forgotten only after a question, and the letters that hide are seen", async () => {
 		await openAt({ page: "history", session: "late" }, (program) => {
 			const { list } = program.history;
