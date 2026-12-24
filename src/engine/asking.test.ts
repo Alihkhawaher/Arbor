@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Need, SessionChange } from "../api";
 import { always, end, fails, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
@@ -212,9 +212,19 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	expect(act.ran).toHaveLength(4);
 });
 
+test("the button of a yes to any command stays short beside another reason, and says that it is one", async () => {
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
+	const there: Need = { why: "Reads there", again: { keys: ["read:there"], label: "in /there, until this session ends", until: "session" } };
+	expect((await asks([every])).item.ask).toEqual({ type: "approval", why: ["Runs a command"], again: "in this session", commands: true });
+	expect((await asks([every, there])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "Reads there"], again: "in this session and in /there", commands: true });
+	expect((await asks([there])).item.ask).toEqual({ type: "approval", why: ["Reads there"], again: "in /there, until this session ends" });
+	// Where there is no such button, nothing says what it would do.
+	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null });
+});
+
 /** As a command without a name asks: `lost` is what always asks. */
 function shell() {
-	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "for any command in this session", until: "session" } };
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
 	return tool("sh", {
 		kind: "command",
 		check: ({ path }, { host, foreign, session }) => ({
@@ -263,6 +273,45 @@ test("a yes to any command counts in this session, shows, can be taken back, and
 	expect((await later.info(id)).commands).toBe(false);
 	await later.backend.send(id, { text: "Again", files: [] });
 	expect((await later.waits(id)).title).toBe("four");
+});
+
+test("a yes to any command that stands in the file of lasting answers is none, and none gets there", async () => {
+	const kept = [{ key: "commands", label: "for any command", folder: null }, { key: "do", label: "for do", folder: null }];
+	const it = await kit();
+	writeFileSync(join(it.data, "allowed.json"), JSON.stringify(kept));
+	const late = tool("late", { check: { needs: [{ why: "It must", again: again("commands", "ever") }] } });
+	const later = await kit([line("one"), done, { calls: [{ name: "late", args: {} }] }, done], [shell(), late], { data: it.data });
+	const id = await later.start("Go");
+	expect((await later.waits(id)).title).toBe("one");
+	expect([later.host.allowed(id, "commands"), later.host.allowed(id, "do"), (await later.info(id)).commands]).toEqual([false, true, false]);
+	await later.backend.answer(id, (await later.waits(id)).id, yes);
+	await later.rests(id);
+	// Not even when a tool asks for a yes that lasts.
+	writeFileSync(join(it.data, "allowed.json"), "[]");
+	await sleep(600);
+	await later.backend.send(id, { text: "More", files: [] });
+	await later.backend.answer(id, (await later.waits(id)).id, always);
+	await later.rests(id);
+	expect(await later.backend.allowed()).toEqual([]);
+});
+
+test("taken back while a call waits for another answer, the call asks for both", async () => {
+	for (const how of ["yes", "no", "plan"]) {
+		const sh = shell();
+		const it = await kit([line("one"), line("lost"), done], [sh]);
+		const id = await it.start("Go");
+		await it.backend.answer(id, (await it.waits(id)).id, always);
+		await until(async () => (await it.tools(id)).at(-1)?.ask?.type === "approval" && (await it.tools(id)).length === 2);
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["No copy"] });
+		await it.backend.change(id, { commands: false });
+		await until(async () => JSON.stringify((await it.tools(id)).at(-1)?.ask).includes("Runs a command"));
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null });
+		expect(sh.ran).toHaveLength(1);
+		if (how === "plan") await it.backend.change(id, { mode: "plan" });
+		else await it.backend.answer(id, (await it.waits(id)).id, { ...yes, yes: how === "yes" });
+		await it.rests(id);
+		expect([how, sh.ran.length, (await it.tools(id)).at(-1)!.state]).toEqual([how, how === "yes" ? 2 : 1, how === "yes" ? "done" : "refused"]);
+	}
 });
 
 test("taken back while a turn runs, the next command asks again; one that waits already is answered by no yes to another", async () => {

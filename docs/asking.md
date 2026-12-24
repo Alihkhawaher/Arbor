@@ -50,7 +50,9 @@ all connectors through, but for what destroys.
 
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
 session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
-leaves this computer. Reading outside of the session's folder still asks, for that folder, and so do file tools and all others. Only the
+leaves this computer. Reading outside of the session's folder still asks, for that folder, where Arbor can read the path in the command:
+`foo < ~/notes.txt`, a loop over `~/.ssh/*`. Where only the shell or a program knows the path, it doesn't ask, as in Bypass: `cat $(...)`,
+`f=~/notes.txt; cat $f`, `python -c "open(...)"`; nor before it writes a new file there. File tools and all others ask as before. Only the
 answer to such a question gives it. A session that this one starts begins without it, it changes nothing in Plan mode, and a turn with words
 from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time: while it is on, *Commands allowed*
 stands under the message box, and a press on it ends it. Another window doesn't have it.

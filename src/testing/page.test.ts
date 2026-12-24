@@ -974,6 +974,18 @@ describe("the page", () => {
 		await browser.until("document.body.textContent.includes('Nothing was copied')");
 	});
 
+	inPage("what a yes to any command means stands under its question, and only there", async () => {
+		const asks = (more: object) => open("late", (program) => {
+			program.chats.late = numbered([command("for f in *; do echo $f; done", { state: "waits", ask: { ...ALLOW, again: "in this session", ...more } })]);
+		});
+		const told = () => run<string | undefined>("[...document.querySelectorAll('.ask button')].map((each) => document.getElementById(each.getAttribute('aria-describedby'))?.textContent).find(Boolean)");
+		await asks({ commands: true });
+		expect(await run("[...document.querySelectorAll('.ask button .cut')].map((each) => each.textContent)")).toEqual(["Allow", "Allow, and don't ask again in this session", "Reject"]);
+		expect(await told()).toBe("“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.");
+		await asks({});
+		expect(await told()).toBeUndefined();
+	});
+
 	inPage("a yes to any command stands under the message box, and a press takes it back", async () => {
 		await open("done");
 		const there = () => run<string | undefined>("document.querySelector('.allowed')?.textContent");
