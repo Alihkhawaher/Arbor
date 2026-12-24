@@ -66,7 +66,7 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 
 ## The vault
 
-Sign-ins, cards, keys and notes, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
+What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
 
 | Kind | Stands open on its page | Hidden | Who gets it |
 | --- | --- | --- | --- |
@@ -75,9 +75,15 @@ Sign-ins, cards, keys and notes, each one sealed by itself (AES-256-GCM) and tie
 | Key | nothing | its value | connectors, MCP servers and Arbor itself |
 | Note | nothing | its text | nobody but the user |
 
-- **A sign-in goes to its own site and nowhere else.** A site is a whole origin, `https://shop.example`: not `www.shop.example`, no other
-  port, and no `http://` except on this computer. There it is filled in without a question. Anywhere else it is refused, and that stands in
-  the log. The site is sealed with the password, so nobody can point it to another one from outside.
+- **Four kinds:** *Sign-in* (site, user, password), *Card* (number, holder, until when, code), *Key* for connectors, MCP servers and Arbor
+  itself, and *Note* for yourself. What was in the vault before there were kinds is a key. The page finds an entry by its words and by its
+  kind. A row shows what may be seen: the site and the user, a card's last four digits. All else is dots until you press the eye, and
+  again after half a minute or when you leave the page.
+- **A site is a whole address**, `https://shop.example`: type `shop.example` or paste the address of its sign-in page.
+- **To change one**, only what you type is replaced: a password that you leave empty stays. A note's words are shown for it.
+- **A sign-in goes to its own site and nowhere else.** A site is a whole origin: not `www.shop.example`, no other port. There it is filled in
+  without a question. Anywhere else it is refused, and that stands in the log. One for an `http://` address is kept, and filled in only when
+  that is this computer. The site is sealed with the password, so nobody can point it to another one from outside.
 - **A sign-in typed by hand** in Arbor's browser is compared with those in the vault: new, the same, or with another password. It is kept
   only when the user says so. Comparing alone isn't logged.
 - An entry keeps its name and its kind. A key made for connectors is asked for by its name; a sign-in has never the name of a key.
@@ -97,7 +103,7 @@ Sign-ins, cards, keys and notes, each one sealed by itself (AES-256-GCM) and tie
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.
-- On its page a value shows only while the user wants to see it, and that is logged.
+- To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video
 

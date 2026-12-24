@@ -53,6 +53,8 @@ the user is at it, the model waits.
   - **Typed by hand:** Arbor offers to keep a sign-in only when the user's own hand wrote the password, on the page's own site, and the page
     asks for none any more some seconds after it was sent. What the model types is never offered. Until the user answers, the password is
     only in the program's memory, and it is gone with the page.
+- **A sign-in that you type into a page** is offered for the vault, in a line over the page *Browser*: *Keep*, *Not now* or *Never for this
+  site*, which the settings keep as a list. For another password than the vault has, *Update*. The model hears nothing of the offer.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the

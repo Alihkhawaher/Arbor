@@ -424,8 +424,7 @@ test("each kind keeps its fields: the open ones stand on the page, the hidden on
 	expect(await screen.reveal(name, "password")).toBe(SECRET);
 	expect(await screen.reveal(card, "code")).toBe("987");
 	expect(await screen.reveal(note, "text")).toBe("made-up words");
-	await expect(screen.reveal(name, "user")).rejects.toThrow("nothing to show");
-	await expect(screen.reveal(card, "password")).rejects.toThrow("nothing to show");
+	expect([await screen.reveal(name, "user"), await screen.reveal(card, "password")]).toEqual(["", ""]);
 	expect((await screen.log(null, card)).map(({ did, who }) => [did, who])).toEqual([["shown", "you"], ["added", "you"]]);
 });
 
@@ -433,7 +432,7 @@ test("what doesn't fit is refused, and nothing is kept of it", async () => {
 	const store = vault(folder());
 	const screen = store.screen();
 	for (const [entry, why] of [
-		[login({ site: "http://shop.example" }), "only to a site with https"], [login({ site: "" }), "no address of a site"],
+		[login({ site: "shop example" }), "no address of a site"], [login({ site: "" }), "no address of a site"],
 		[login({ site: "file:///etc" }), "no address of a site"], [login({ password: "" }), "nothing secret"],
 		[login({ number: "1" }), "no such field in a sign-in"], [{ ...login(), ask: true }, "can't ask each time"],
 		[{ ...login(), name: "mcp/one/key" }, "Arbor's own"], [{ ...login(), name: "with a blank" }, "A name in the vault has"],
@@ -466,7 +465,7 @@ test("a change touches only what it names", async () => {
 	await screen.change("a/key", { fields: { value: "another" } });
 	expect(await seen(name)).toMatchObject({ label: "Another", open: { site: "https://other.example:8443" } });
 	expect(Math.min((await seen(name)).changed, (await seen("a/key")).changed)).toBeGreaterThan(5);
-	await expect(screen.reveal(name, "otp")).rejects.toThrow("nothing to show");
+	expect(await screen.reveal(name, "otp")).toBe("");
 	await screen.remove(name);
 	await screen.remove("a/key");
 	expect(await store.names()).toEqual([]);
@@ -503,6 +502,16 @@ test("a sign-in goes to its own site and nowhere else, a card and a note to nobo
 	const [last, ...log] = await screen.log(null, name);
 	expect([last.did, last.to, last.who, last.session]).toEqual(["refused", "", "the browser", "s1"]);
 	expect(log.filter(({ did }) => did === "read").map(({ to }) => to)).toEqual([SHOP]);
+
+	const old = await screen.add({ ...login({ site: "http://shop.example" }), name: "old" });
+	expect(await store.fits("http://shop.example")).toEqual([]);
+	await expect(take(old, "http://shop.example")).rejects.toThrow("only over https");
+	for (const at of ["http://localhost.evil.example", "http://127.0.0.1.evil.example"]) {
+		await screen.change(old, { fields: { site: at } });
+		await expect(take(old, at)).rejects.toThrow("only over https");
+	}
+	await screen.change(old, { fields: { site: "http://127.0.0.1:81" } });
+	expect(await take(old, "http://127.0.0.1:81", ["user"])).toEqual({ user: "sam" });
 
 	// Neither another entry's seal nor a key's counts here, whatever stands beside it.
 	await screen.add({ ...login({ site: "evil.example", password: "x" }), name: "evil" });

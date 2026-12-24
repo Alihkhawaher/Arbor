@@ -10,16 +10,17 @@ export const KINDS: Record<SecretKind, string> = { login: "a sign-in", card: "a 
 const hiddenOf = (kind: SecretKind): readonly string[] => SECRET_FIELDS[kind].hidden;
 export const isHidden = (kind: SecretKind, field: string) => hiddenOf(kind).includes(field);
 
-/** The origin that a sign-in is for: only https, or this computer. "shop.example" is taken for https. */
+/** The origin that a sign-in is for. "shop.example" is taken for https. */
 export function siteOf(typed: string): string {
-	const text = typed.trim();
-	const whole = /^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+	const whole = typed.trim().replace(/^(?![a-z][a-z\d+.-]*:\/\/)/i, "https://");
 	const { protocol = "", hostname = "", origin = "" } = URL.canParse(whole) ? new URL(whole) : {};
-	const isHere = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(hostname);
-	if (hostname && (protocol === "https:" || (protocol === "http:" && isHere))) return origin;
-	throw new Error(protocol === "http:" ? "A password goes only to a site with https://, or to this computer."
-		: "That is no address of a site. Type it like shop.example.");
+	if (hostname && /^https?:$/.test(protocol)) return origin;
+	throw new Error("That is no address of a site. Type it like shop.example.");
 }
+
+/** Whether a password may go there: over https, or on this computer. */
+export const isSafe = (origin: string) =>
+	/^(https:\/\/|http:\/\/(localhost|[^/:]+\.localhost|127(\.\d+){3}|\[::1\])(:\d+)?$)/.test(origin);
 
 /** The fields as they are kept, after a change of some. Fails when one doesn't belong to the kind, or nothing secret is left. */
 export function fieldsAfter(kind: SecretKind, before: Record<string, string>, change: Record<string, string>): Record<string, string> {

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
-import { type Entry, fieldsAfter, isHidden, KINDS, labelOf, nameFor, openOf, ownerOf, siteOf } from "./entries";
+import { type Entry, fieldsAfter, isHidden, isSafe, KINDS, labelOf, nameFor, openOf, ownerOf, siteOf } from "./entries";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -173,14 +173,14 @@ export class VaultStore implements Secrets {
 		this.changed();
 	}
 
-	/** The sign-ins for just this origin. */
+	/** The sign-ins for just this origin, when a password may go there. */
 	private async signIns(at: string): Promise<{ name: string; entry: Entry }[]> {
 		const { db, key } = await this.ready();
 		return db.prepare("SELECT name FROM entries WHERE kind = 'login' ORDER BY name").all().flatMap((row) => {
 			const name = String(row.name);
 			try {
 				const entry = this.entry(db, key, name)!;
-				return entry.kind === "login" && entry.fields.site === at ? [{ name, entry }] : [];
+				return entry.kind === "login" && entry.fields.site === at && isSafe(at) ? [{ name, entry }] : [];
 			} catch {
 				return []; // Its page says that it is damaged.
 			}
@@ -207,6 +207,7 @@ export class VaultStore implements Secrets {
 		if (sure === "note") no(`"${label}" is a note of the user's, and for nobody else.`);
 		if (sure === "card") no(`"${label}" is a card. Arbor can't fill in cards yet: the user does that.`);
 		if (all.site !== at) no(`"${label}" is the sign-in for ${all.site}, and goes nowhere else${at ? `, so not to ${at}` : ""}.`);
+		if (!isSafe(at!)) no(`"${label}" can't be filled in on ${at}: a password goes only over https, or to this computer.`);
 		this.write(db, name, "read", who, context.session.id, at!);
 		db.prepare("UPDATE entries SET used = ? WHERE name = ?").run(Date.now(), name);
 		context.did({ secret: label });
@@ -215,6 +216,7 @@ export class VaultStore implements Secrets {
 
 	async signIn(at: string, user: string, password: string, keep: boolean): Promise<"new" | "changed" | "same"> {
 		const site = siteOf(at);
+		if (!isSafe(site)) throw new Error("A password is kept from a page only over https, or on this computer.");
 		const there = await this.signIns(site);
 		const own = there.filter(({ entry }) => (entry.fields.user ?? "") === user);
 		if (own.some(({ entry }) => entry.fields.password === password)) return "same";
@@ -283,7 +285,7 @@ export class VaultStore implements Secrets {
 	private async show(name: string, field: string): Promise<string> {
 		const { db, key, kind } = await this.there(name);
 		const value = kind === "key" ? this.unseal(key, name, this.row(db, name)!) : this.entry(db, key, name)!.fields[field];
-		if (!isHidden(kind, field) || !value) throw new Error("There is nothing to show in that field.");
+		if (!isHidden(kind, field) || !value) return "";
 		this.write(db, name, "shown", "you", null);
 		return value;
 	}
