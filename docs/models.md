@@ -1,0 +1,31 @@
+# Models
+
+A provider is a line in one table (`src/models/table.ts`): its name, its address, which of five formats it speaks, and what it wants
+to have differently. No code elsewhere asks for a provider's name. Whatever speaks one of the formats and isn't in the table is
+added as *Another server*.
+
+| Format | Who |
+|---|---|
+| Chat completions | llama.cpp, LM Studio, Ollama, vLLM and most others |
+| Responses | OpenAI |
+| Messages | Anthropic, Claude at Amazon and Google, others that offer it |
+| `generateContent` | Google |
+| Amazon's frames | Messages in Bedrock's stream |
+
+- **An address** may be typed as people type it: `localhost:8080` is enough. A key goes into the vault.
+- **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
+  table of the big families, or stays unknown and shows as such.
+- **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
+  level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
+  came, as long as the chat before it hasn't changed.
+- **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
+  its server finds what it has read. What a request took from there stands in its numbers.
+- **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for
+  that and shows it. For other servers the speeds are measured and marked with "about"; an answer that was too short to measure
+  shows none.
+- **Pictures and files** go along when the model takes that kind; else a line says what was there. When they are too many for a
+  request, the oldest are left out, half of them at a time, so that the cache breaks seldom.
+- **Every failure is one of a few kinds** (`FailKind`), with the server's words and never a key in it. The engine decides by the
+  kind ([turn.md](turn.md)).
+- **The network** is Node's own `http` with limits of ours (`src/net`), as a server may read a long prompt for many minutes without
+  a word. In VS Code its proxy settings hold.

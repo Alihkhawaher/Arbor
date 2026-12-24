@@ -1,72 +1,18 @@
-out
-dist
-dist-standalone
-node_modules
-tmp
-.vscode-test/
+# Installed or built
+node_modules/
+dist/
+.tools/
 *.vsix
 
-.DS_Store
-.idea
-
-pnpm-lock.yaml
-
-.clineignore
-.cline/enterprise
-.cline/remote-config
-**/.cline/remote-config
-.venv
-.actrc
-CLAUDE.local.md
-
-apps/vscode/webview-ui/src/**/*.js
-apps/vscode/webview-ui/src/**/*.js.map
-
-# Ignore coverage directories and files
-coverage
-coverage-unit
-.nyc_output
-
-*evals.env
+# Never to be published
 .env
-.secrets
-.github/act/.secrets
-
-.worktrees
-
-## Generated files ##
-apps/vscode/src/generated/
-apps/vscode/src/shared/proto/
-apps/vscode/webview-ui/src/services/grpc-client.ts
-*.tsbuildinfo
-
-# E2E Tests
-test-results
-
-/.github/act
-/pkg
-.secrets
-
-*.tsbuildinfo
-
-.tui-test
-secrets.json
-tui-traces
-tests/**/cache
-
-# UI test snapshots
-apps/*/src/tests/.tui-test
-apps/*/src/tests/tui-traces
-apps/vscode/webview-ui/src/**/*.js
-apps/vscode/webview-ui/src/**/*.js.map
-
-
-# SDK Session files / User data
-.cline/data
-.cline/tmp
+.env.*
 *.db
 *.db-shm
 *.db-wal
-.cline/**/managed.json
-.cline/**/bundle.json
-apps/vscode/tsconfig.test.generated.json
+CLAUDE.local.md
+
+# Left behind by systems and editors
+.DS_Store
+.idea/
+.vscode/

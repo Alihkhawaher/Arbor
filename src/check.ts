@@ -1,4 +1,4 @@
-/** `bun run check`: the rules of `arbor/REWRITE.md` that a program can see, then the types. The commit hook runs it too. */
+/** `bun run check`: the rules of `docs/README.md` that a program can see, then the types. The commit hook runs it too. */
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

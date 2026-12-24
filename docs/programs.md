@@ -1,0 +1,34 @@
+# The programs
+
+One page and one engine, put together in two ways. Both work on the same folder, also at the same time.
+
+## In VS Code
+
+- **The side bar** has the sessions: projects by name, then the others by when they were used last. What waits for you or works
+  stands at the top, also for the sake of a sub session, so nothing waits unseen in a closed row. Under a session are its sub
+  sessions and what it left running. A number on Arbor's icon counts those that wait for you.
+- **A tab** for each session, and for the settings, the vault, the memory, the connectors, the browser and the use of models. After
+  a restart they are there again. The one in front is marked in the side bar.
+- **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
+  session that was in front last.
+- **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.
+- **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
+  providers, MCP servers, connectors and secrets here; the old files stay where they are, unchanged.
+- A page gets nothing from the internet and runs no code but Arbor's.
+
+## `arbor web`
+
+The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in
+it that changes at every start. Other sites that are open in the same browser get nothing. It ends with the program; sessions that
+work are stopped.
+
+## `arbor` in the terminal
+
+- **`arbor`** is a session in the current folder: text, steps, questions with keys to answer them, and commands that begin with `/`
+  (`/help` names them). It writes line by line, so scrolling, selecting and copying stay the terminal's own.
+- **`arbor -p "..."`** is one turn for scripts: the answer on the standard output, everything else on the error output. A pipe is
+  added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`. The number
+  it ends with says how it went; `--json` gives every step.
+- **`arbor sessions`**, **`arbor providers`** list them.
+
+`arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22 or later.
