@@ -1,6 +1,6 @@
 import { expect, test as one } from "bun:test";
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
@@ -248,6 +248,49 @@ test("many files are asked about together, with the same answers as one by one",
 	expect(new Set(await p.points.without(p.session, many.map(p.at)))).toEqual(new Set([null]));
 	expect(programs).toBeLessThan(20);
 	expect(await p.points.now(p.session, many.map(p.at), never)).toContain("git's tree");
+});
+
+if (onWindows) test("names that git has in another case than the disk", async () => {
+	const files = ["UP/Lower.TXT", "UP/Same.txt", "UP/\u0645\u0644\u0641.txt", "UP/\u0645\u0644\u0641 two.txt", "Readme.md", "Same.md", "\u0636/One.txt", "\u0636/Two.txt", "\u00c9B/Low.txt", "\u00c9B/Same.txt",
+		"\u00c9.txt", "\u03a9.txt", "\u0416.txt", "x.txt", "web/a.txt", "web/Upper.txt"];
+	const p = await made(Object.fromEntries(files.map((name) => [name, "1"])), { sub: "web" });
+	const turned = (from: string, to: string) => {
+		renameSync(p.at(from), p.at("between"));
+		renameSync(p.at("between"), p.at(to));
+	};
+	for (const [from, to] of [["UP", "up"], ["Readme.md", "README.md"], ["Same.md", "SAME.md"], ["\u0636/One.txt", "\u0636/ONE.txt"], ["\u0636/Two.txt", "\u0636/TWO.txt"], ["\u00c9B", "\u00c9b"], ["\u00c9.txt", "\u00e9.txt"],
+		["\u03a9.txt", "\u03c9.txt"], ["\u0416.txt", "\u0436.txt"], ["web/Upper.txt", "web/UPPER.txt"]]) turned(from, to);
+	const changed = ["up/Lower.TXT", "up/\u0645\u0644\u0641.txt", "README.md", "\u0636/ONE.txt", "\u00c9b/Low.txt", "\u00e9.txt", "\u03c9.txt", "\u0436.txt"];
+	for (const name of changed) p.write(name, "changed");
+	const same = ["up/Same.txt", "up/\u0645\u0644\u0641 two.txt", "SAME.md", "\u0636/TWO.txt", "\u00c9b/Same.txt", "x.txt", "web/a.txt", "web/UPPER.txt"];
+	const folders = ["up", "\u0636", "\u00c9b"];
+	const all = [...changed, ...folders, ...same];
+	const answers = await p.points.without(p.session, all.map(p.at));
+	for (const [at, name] of all.entries()) {
+		const isKept = at >= changed.length + folders.length;
+		if (isKept) expect(answers[at], name).toBeNull();
+		else expect(answers[at], name).toContain("has changes that git doesn't hold");
+		for (const some of [[name], [name, "x.txt"], ["web/a.txt", name, "x.txt"]]) expect((await p.points.without(p.session, some.map(p.at)))[some.indexOf(name)], some.join()).toBe(answers[at]);
+	}
+
+	// A session in such a folder: its checkpoint has the changes that no commit has, and a restore finds its own.
+	const q = await made({ "UP/a.txt": "1", "UP/Sub/b.txt": "1", "x.txt": "1", ".gitignore": "*.log\n" }, { sub: "UP" });
+	q.write("UP/kept.log", "1");
+	await git(q.top, "add", "-f", "UP/kept.log");
+	renameSync(q.at("UP"), q.at("between"));
+	renameSync(q.at("between"), q.at("up"));
+	const session = { ...q.session, folder: q.at("up") };
+	for (const name of ["up/a.txt", "up/Sub/b.txt", "up/kept.log"]) q.write(name, "mine");
+	expect(await q.points.make(session, 1, never)).toBeNull();
+	const names = ["up/a.txt", "up/sub/b.txt", "up/new.txt", "x.txt"];
+	expect(await q.points.without(session, names.map(q.at))).toEqual([null, null, null, null]);
+	expect(await q.points.now(session, ["up/a.txt", "up/kept.log", "x.txt"].map(q.at), never)).toContain("git's tree");
+	q.write("up/a.txt", "by a command");
+	rmSync(q.at("up/Sub"), { recursive: true });
+	q.write("up/new.txt", "new");
+	q.points.ended(session, true);
+	expect(await q.points.restore(session, 1)).toEqual([]);
+	expect(names.map(q.text)).toEqual(["mine", "mine", null, "1"]);
 });
 
 test("a command that deletes deep in a folder that git ignores", async () => {
