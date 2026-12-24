@@ -28,6 +28,8 @@ A session without a project works in the folder that is open in VS Code, or wher
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
   message box.
+- **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again. A
+  dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
   their names. Over a link and over what is marked stands the browser's own menu.

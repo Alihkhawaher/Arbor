@@ -2310,10 +2310,50 @@ describe("the page", () => {
 			await piece();
 		}
 		expect(await first()).toEqual(before);
-		await browser.click("[aria-label='To the end']");
+		// Reached by the keyboard, too, which then is on the session.
+		await run("document.querySelector('.to-end button').focus()");
+		expect(await focused()).toBe("To the end, something new is there");
+		await browser.key("Enter");
 		await browser.frame();
+		expect([await run("document.querySelector('.to-end')"), await focused()]).toEqual([null, "Session"]);
 		expect(await run<number>(toEnd)).toBeLessThan(2);
 	}, 20_000);
+
+	inPage("the way to the end: at once when the end is out of sight, a dot for what is new, and a question by its name", async () => {
+		const way = () => run<string | undefined>("document.querySelector('.to-end button')?.ariaLabel");
+		const dot = () => run<boolean>("Boolean(document.querySelector('.to-end .dot'))");
+		await long(2000);
+		expect(await way()).toBeUndefined();
+		await browser.wheel(".long-list", -60);
+		await browser.until("document.querySelector('.to-end')");
+		expect([await way(), await dot()]).toEqual(["To the end", false]);
+		// What is opened or changed further up is nothing new.
+		await run("document.querySelector('.long-row [aria-expanded]')?.click()");
+		await browser.rest();
+		expect(await dot()).toBe(false);
+		await piece();
+		expect([await way(), await dot()]).toEqual(["To the end, something new is there", true]);
+		await browser.click(".to-end button");
+		await browser.rest();
+		expect(await way()).toBeUndefined();
+		// It follows again, and what was seen is not new any more.
+		for (let count = 0; count < 5; count++) await piece();
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		await browser.wheel(".long-list", -200);
+		await browser.until("document.querySelector('.to-end')");
+		expect(await dot()).toBe(false);
+
+		await open("late");
+		await run(`${box}.scrollTop = 0`);
+		await browser.size(1000, 420);
+		await browser.rest();
+		await run(`${box}.scrollTop = 0`);
+		await browser.until("document.querySelector('.to-end button')?.textContent === 'Waiting for you'");
+		await browser.click(".to-end button");
+		await browser.rest();
+		expect([await run<number>(toEnd) < 2, await run("document.querySelector('.to-end')")]).toEqual([true, null]);
+		await browser.size(1000, 800);
+	});
 
 	inPage("what the reader looks at stays when something above it changes", async () => {
 		await long(2000);

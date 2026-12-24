@@ -308,7 +308,12 @@ svg { flex: none; display: block; }
 }
 .long-row { display: flow-root; flex: none; min-width: 0; }
 .to-end { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); }
-.to-end > .icon-button { border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.to-end > .icon-button {
+	display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 28px; padding-inline: 5px; border: 1px solid var(--line); border-radius: 14px;
+	background: var(--field); font: 600 12px/18px var(--head); white-space: nowrap;
+}
+.to-end > .icon-button:has(span) { padding-inline: 10px 8px; border-color: var(--wait-line); color: var(--wait); }
+.to-end .dot { background: var(--accent); }
 
 /* ---- A turn on its trunk ---- */
 
