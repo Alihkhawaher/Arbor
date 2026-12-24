@@ -1,7 +1,7 @@
 /** The parts of the side bar around the projects: the list of the main screens, what waits or works, and the small icons under all of it. */
 
 import type { Place, ScheduleInfo, SessionInfo } from "../../api";
-import { Brain, ChartColumn, ChevronDown, ChevronRight, Clock, FolderOpen, Globe, Plug, Plus, Settings, Vault } from "../../view/icons";
+import { Brain, ChartColumn, ChevronDown, ChevronRight, Clock, FolderOpen, Globe, History, Plug, Plus, Settings, Vault } from "../../view/icons";
 import { IconButton } from "../parts/button";
 import { useArrows } from "../parts/keys";
 import { Mark } from "../parts/mark";
@@ -19,6 +19,7 @@ const MAIN: Way[] = [
 	["Schedules", <Clock size={16} />, { page: "schedules" }],
 	["Browser", <Globe size={16} />, { page: "browser", id: null }],
 	["Files", <FolderOpen size={16} />, { page: "files", folder: null }],
+	["History", <History size={16} />, { page: "history" }],
 ];
 const SMALL: Way[] = [
 	["Settings", <Settings size={16} />, { page: "settings", at: "" }],
