@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { Changes } from "./changes";
 import { Commands } from "./commands";
 import { onWindows, slashes } from "./files";
 import { isAlive } from "./processes";
@@ -26,10 +27,11 @@ async function killed(shell: string, isLeft: boolean) {
 console.log("first"); writeFileSync("pid", String(process.pid)); setInterval(() => existsSync("go") && process.exit(), 50);`);
 	const from = (name: string) => JSON.stringify(slashes(join(import.meta.dirname, name)));
 	writeFileSync(at("arbor.ts"), `import { Commands } from ${from("commands.ts")};
+import { Changes } from ${from("changes.ts")};
 import { shellFor } from ${from("shells.ts")};
 import { madeUpContext, madeUpHost } from ${from("../testing/index.ts")};
 const host = madeUpHost({ data: ${JSON.stringify(data)}, settings: { "commands.shell": "${shell}", "commands.timeout": 60 } });
-const tool = new Commands({ without: async (_, paths) => paths.map(() => null), now: async () => "" }).tool(shellFor("${shell}"), 60);
+const tool = new Commands({ without: async (_, paths) => paths.map(() => null), now: async () => "" }, new Changes(${JSON.stringify(join(data, "kept"))})).tool(shellFor("${shell}"), 60);
 await tool.run({ command: "node wait.mjs; echo last", run_in_background: ${isLeft} }, madeUpContext({ folder: ${JSON.stringify(folder)} }, host));`);
 	const arbor = spawn(process.execPath, [at("arbor.ts")], { cwd: folder, stdio: "ignore", env: { ...process.env, TMP: folder, TEMP: folder, TMPDIR: folder } });
 	all.push(arbor.pid as number);
@@ -42,7 +44,7 @@ await tool.run({ command: "node wait.mjs; echo last", run_in_background: ${isLef
 	const began = Date.now();
 	await until(() => existsSync(logs) && readdirSync(logs).some((name) => name.endsWith(".json")) && written().seen > began
 		&& written().isLeft === isLeft);
-	const commands = new Commands(copies);
+	const commands = new Commands(copies, new Changes(tempFolder()));
 	const host = madeUpHost({ data, list: [madeUpSession({ id: "one", folder })] });
 	// As long as that Arbor lives, the command is its own.
 	await commands.findSurvivors(host);

@@ -23,8 +23,21 @@ export function isArbors({ session, host }: Where, path: string): boolean {
 	return !SHARED.some((name) => isInside(join(data, name), path));
 }
 
+/** The skills that all sessions share. What one says gives no rights, so in Bypass Arbor may change them, with a copy from before. */
+export const skillsIn = ({ host }: Pick<Where, "host">) => realPath(join(host.data, "skills"));
+/** Whether it is there, as Arbor's: one that a link takes elsewhere isn't. */
+export function isSkill(where: Where, path: string): boolean {
+	const real = realPath(path);
+	return isInside(skillsIn(where), real) && [path, real].some((one) => isArbors(where, one));
+}
+export const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
+
 /** The user's own folder, as a shell or a program's code writes it. */
 const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|userprofile|[$%{'".:]home(?:path|drive)?\b/i; // Not `/home/ana/project`.
+
+const asPattern = (name: string) => name.replace(/[^\w-]/g, "\\$&");
+/** The line without the places where it names the shared skills: what `namesArbors` still finds in it is something else of Arbor's. */
+export const withoutSkills = (line: string, data: string) => line.replace(new RegExp(`${asPattern(basename(data))}[\\\\/]+skills(?![\\w.-])`, "gi"), " ");
 
 /**
  * Whether a line has Arbor's folder in it by any spelling: `python -c "open(expanduser('~/.arbor/a'), 'w')"`. A project has a `.arbor`, too,
@@ -32,7 +45,7 @@ const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|userprofile|[$%{'".:]home(?
  * too, one of the two is left.
  */
 export function namesArbors(line: string, messages: string[], data: string): boolean {
-	const name = basename(data).replace(/[^\w-]/g, "\\$&");
+	const name = asPattern(basename(data));
 	const own = new RegExp(`(?<![\\w.-])${name}(?![\\w-])`, "i");
 	const rest = messages.filter((text) => own.test(text)).reduce((text, one) => text.replace(one, " "), line).replace(new RegExp(`${name}[\\\\/]+(?:${SHARED.join("|")})\\b`, "gi"), "");
 	return slashes(line).toLowerCase().includes(slashes(data).toLowerCase())
@@ -84,11 +97,12 @@ export function asksToEdit(where: Where, path: string): Need {
 	const name = shown(session.folder, path);
 	const real = realPath(path, folder);
 	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, always: true };
-	if (isArbors(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
+	if (isArbors(where, real) && !isSkill(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
 		always: true };
 	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
 	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true };
 	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
+	if (isSkill(where, real)) return { why: `${CHANGES_SKILLS}: ${path}` };
 	if (isInside(folder, real)) return { why: "Changes files",
 		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };
 	if (isOpen(where, real, ["edit"])) return { why: "Changes files",
@@ -96,11 +110,11 @@ export function asksToEdit(where: Where, path: string): Need {
 	return { why: `Changes a file outside this session's folder: ${path}`, ...again("edit", opened(dirname(real))) };
 }
 
-/** What may start a program or say what is allowed: a command that writes there asks always. */
+/** What may start a program or say what is allowed: a command that writes there asks always. Of the shared skills `guard.ts` says it. */
 export function isGuarded(where: Where, path: string): boolean {
 	const folder = realPath(where.session.folder);
 	return !isStrange(path, folder)
-		&& [path, realPath(path, folder)].some((one) => isArbors(where, one) || inGit(one) || ofHooks(one) || ofEditor(one));
+		&& [path, realPath(path, folder)].some((one) => (isArbors(where, one) && !isSkill(where, one)) || inGit(one) || ofHooks(one) || ofEditor(one));
 }
 
 export const isTemporaryFolder = (path: string) => realPath(path) === realPath(tmpdir());

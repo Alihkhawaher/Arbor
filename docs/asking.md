@@ -35,6 +35,7 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
+| The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy; asks where there can't be one |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
@@ -97,6 +98,17 @@ Only the session's own folder is free, when it is on such a computer itself. A n
 **A file through `ssh` or `nc`** goes out, too: `cat a | ssh host 'cat > b'`, `ssh host ... < a`, `tar c . | ssh host tar x`, `nc host 99 < a`,
 `ssh host "echo $(cat a)"`. A command that only runs there, or brings something back, isn't asked about: `ssh host ls`. Nor is a text that
 stands in the line itself: `echo y | ssh host ...`.
+
+**The shared skills** (`~/.arbor/skills`) are the one place of Arbor's own that a session in Bypass changes without a question, so that it can keep what
+it learned. A copy is made first, and a restore at the message takes the change back ([tools.md](tools.md#skills)). It asks all the same
+
+- in a turn with words from elsewhere,
+- before a command that can't be read for sure, starts code (`python ...`, a script of the skill's), makes a link, is left running or names
+  something else of Arbor's, too,
+- when no copy can be made: a link would go, or the folder has more than 2,000 files or 50 MB.
+
+What is reached there by a link counts by where it lies. A skill is a guide and gives no rights: whatever one says, the questions stay the same.
+*Your rules* and all else in Arbor's folder are asked about each time, as before.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a

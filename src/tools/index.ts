@@ -49,7 +49,7 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
-	const commands = new Commands(checkpoints);
+	const commands = new Commands(checkpoints, changes);
 	let host: Host | null = null;
 	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[], servers);
 	const workspace = new OwnWorkspace(checkpoints, skills);

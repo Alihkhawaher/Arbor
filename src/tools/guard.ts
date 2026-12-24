@@ -8,15 +8,18 @@ import { farPaths, isCompared } from "./far";
 import { atOnce, isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
-import { asksToRead, isArbors, namesArbors, type Where } from "./places";
+import { notKept } from "./kept";
+import { asksToRead, CHANGES_SKILLS, isArbors, isSkill, namesArbors, skillsIn, withoutSkills, type Where } from "./places";
+import type { Piece } from "./line";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
-import { DELETERS, EMPTIERS, GOES, lists, LOSING, NOWHERE, ofGit, programName } from "./words";
+import { DELETERS, EMPTIERS, GOES, hasLetter, LANGUAGES, lists, LOSING, NOWHERE, ofGit, programName, RUNNERS, SHELLS } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	needs: Need[];
 	copy: string[]; // The files and folders that it may take away or write over: a checkpoint of them has to be made before it runs.
 	undo: string[]; // How to get back what git forgets the name of, for the model.
+	keeps?: string; // The folder of the shared skills, when it may change them: all in it has to be copied before, and looked at after.
 }
 
 type Asker = Where & Pick<ToolContext, "foreign">;
@@ -24,7 +27,8 @@ type Asker = Where & Pick<ToolContext, "foreign">;
 /** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
 const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
-export async function lookAt(line: string, shell: Shell, where: Asker, copies: Copies): Promise<Look> {
+/** `isLeft`: it is to be left running. */
+export async function lookAt(line: string, shell: Shell, where: Asker, copies: Copies, isLeft = false): Promise<Look> {
 	const { folder } = where.session;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
 	let known: Known | null = null;
@@ -35,7 +39,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 		if (!(error instanceof Unknown)) throw error;
 		unknown = error.message;
 	}
-	if (known) {
+	if (known && (known.does === "reads" || !atOnce(() => known?.paths.some((path) => !isFar(path) && isSkill(where, path))))) {
 		const { paths } = known;
 		const reads = atOnce(() => asksOf(paths, shell, where));
 		if (known.does === "reads") return { ...free, needs: once(reads) };
@@ -55,8 +59,18 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	const needs: Need[] = [];
 	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
 		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
-	const own = atOnce(() => paths.find((path) => !isFar(path) && isArbors(where, path)));
-	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	const { data } = where.host;
+	const skills = atOnce(() => paths.filter((path) => !isFar(path) && isSkill(where, path)));
+	const own = atOnce(() => paths.find((path) => !isFar(path) && isArbors(where, path) && !isSkill(where, path)));
+	const bare = (text: string) => withoutSkills(text, data);
+	let keeps: string | undefined;
+	if (!own && !namesArbors(bare(line), messages.map(bare), data)) {
+		if (skills.length || namesArbors(line, messages, data)) {
+			const trouble = !sure || !skills.length ? NOT_READ : unkept(steps, line, isLeft, where) ?? notKept(skillsIn(where), skills);
+			if (trouble === null) keeps = skillsIn(where);
+			needs.push(trouble === null ? { why: CHANGES_SKILLS } : { why: `${CHANGES_SKILLS}, and no copy would hold all of it: ${trouble}`, always: true });
+		}
+	} else needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
@@ -65,7 +79,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	const rest = far.length > 3 ? ` and ${far.length - 3} more` : "";
 	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true });
 	const started = steps.flatMap(withStarted);
-	const losses = await lossesOf(started, line, where, copies);
+	const losses = await lossesOf(started, line, where, keeps ? besides(copies, where) : copies);
 	needs.push(...losses.needs, ...(await leavesOf(started, where)));
 	for (const step of steps) if (/^u?mount$/.test(step.name) && step.args.some((arg) => !arg.startsWith("-"))) {
 		needs.push({ why: `Puts another folder in the place of one, for later commands, too: ${shownStep(step)}`, always: true });
@@ -78,7 +92,32 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	}
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
 	needs.push(...atOnce(() => steps.flatMap((step) => reads(step, where))));
-	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo };
+	const copy = keeps ? losses.copy.filter((path) => isFar(path) || !isSkill(where, path)) : losses.copy;
+	return { needs: once(needs), inPlan, copy, undo: losses.undo, keeps };
+}
+
+/** What the copy of the skills holds needs no checkpoint. */
+const besides = (copies: Copies, where: Where): Copies => ({
+	now: (...all) => copies.now(...all),
+	async without(session, paths) {
+		const isKept = atOnce(() => paths.map((path) => !isFar(path) && isSkill(where, path)));
+		const rest = await copies.without(session, paths.filter((_, at) => !isKept[at]));
+		return isKept.map((is) => (is ? null : rest.shift() ?? null));
+	},
+});
+
+const NOT_READ = "the line can't be read for sure";
+/** Why nobody can say that a line, which names the shared skills, changes nothing else of Arbor's and is through at its end. */
+function unkept(steps: Step[], line: string, isLeft: boolean, where: Where): string | null {
+	const isBash = steps[0]?.shell === "bash";
+	if (isLeft || (isBash ? /(?<![&<>|])&(?![&>])/ : /&\s*$/).test(line) || /\b(?:nohup|setsid|disown|coproc)\b/.test(line)) return "it is left running";
+	const wordsOf = ({ first, pieces, before, command }: Step) => [...first ? [first] : [], ...pieces, ...before, ...command.reads, ...command.writes.map(({ name }) => name)];
+	if (steps.some((step) => !step.at.length || wordsOf(step).some((word) => word.open && !filesOf(word, step)))) return NOT_READ;
+	if (steps.some((step) => step.command.calls.length > 0 || (!step.inner && [SHELLS, LANGUAGES, RUNNERS].some((names) => names.has(step.name)))
+		|| (step.first && (step.shell === "cmd" || /[\\/]/.test(step.first.text)) && atOnce(() => filesOf(step.first as Piece, step)?.some((path) => !isFar(path) && isSkill(where, path)))))) return "it starts code";
+	const isLink = ({ name, args }: Step) => /^(?:ln|link|mklink|subst|new-psdrive|ndr|mount)$/.test(name) || (/^(?:new-item|ni)$/.test(name) && args.some((arg) => /link|junction/i.test(arg)))
+		|| (name === "cp" && (hasLetter(args, "l") || hasLetter(args, "s") || args.some((arg) => /^--(?:symbolic-)?link/.test(arg))));
+	return steps.some(isLink) ? "it makes a link" : null;
 }
 
 /** Puts what an alias of git's stands for in its place: git tells it without running it. */

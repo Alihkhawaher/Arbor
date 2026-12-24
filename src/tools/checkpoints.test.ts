@@ -256,7 +256,7 @@ test("a command that deletes deep in a folder that git ignores", async () => {
 		...Object.fromEntries(["dist", "private"].flatMap((top) => deep.map((name) => [`${top}/${name}`, "x"]))) });
 	const context = madeUpContext(p.session, p.host);
 	Object.assign(p.host.settings, { "commands.shell": "bash", "commands.timeout": 60 });
-	const commands = new Commands(p.points);
+	const commands = new Commands(p.points, p.changes);
 	const tool = commands.tool(shellFor("bash"), 60);
 	/** What is asked in Bypass, and in Auto when `rm` is allowed in this project. */
 	const asks = async (command: string) => {

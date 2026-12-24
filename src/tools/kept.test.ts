@@ -1,0 +1,188 @@
+import { afterEach, expect, test as one } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { Changes } from "./changes";
+import { OwnCheckpoints } from "./checkpoints";
+import { Commands } from "./commands";
+import { deleteTool } from "./delete";
+import { writeTool } from "./edit";
+import { onWindows, slashes } from "./files";
+import { lookAt } from "./guard";
+import type { Shell } from "./reading";
+import { shellFor } from "./shells";
+
+const never = new AbortController().signal;
+const temporary = { TMP: process.env.TMP, TEMP: process.env.TEMP, TMPDIR: process.env.TMPDIR };
+afterEach(() => {
+	for (const [name, value] of Object.entries(temporary)) {
+		if (value === undefined) delete process.env[name];
+		else process.env[name] = value;
+	}
+});
+const test = (name: string, run: () => Promise<void>) => one(name, run, 60_000);
+
+/** Arbor's folder with two skills, and two sessions with a folder of their own each. */
+function made() {
+	const data = tempFolder();
+	const at = (name: string) => join(data, "skills", name);
+	const write = (name: string, text: string) => {
+		mkdirSync(dirname(at(name)), { recursive: true });
+		writeFileSync(at(name), text);
+	};
+	const text = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), "utf8") : null);
+	mkdirSync(join(data, "sessions"));
+	for (const name of ["hats/SKILL.md", "hats/more/a.md", "coats/SKILL.md"]) write(name, name);
+	writeFileSync(join(data, "allowed.json"), "{}");
+	const sessions = ["one", "two"].map((id) => madeUpSession({ id, folder: tempFolder() }));
+	for (const { folder } of sessions) writeFileSync(join(folder, "a.txt"), "a");
+	const changes = new Changes(join(data, "checkpoints"));
+	const points = new OwnCheckpoints(join(data, "checkpoints"), changes);
+	const host = madeUpHost({ data, list: sessions, settings: { "commands.shell": "bash", "commands.timeout": 60, "checkpoints.on": true } });
+	points.host = host;
+	const commands = new Commands(points, changes);
+	const contexts = sessions.map((session) => madeUpContext(session, host));
+	/** `seconds`: when it is left running. */
+	const run = async (command: string, n = 0, seconds = 60) => {
+		host.settings["commands.timeout"] = seconds;
+		const tool = commands.tool(shellFor("bash"), seconds);
+		const { needs = [] } = await tool.check({ command }, contexts[n]);
+		expect(needs.filter(({ always }) => always), command).toEqual([]);
+		return (await tool.run({ command }, contexts[n])).text;
+	};
+	return { data, own: slashes(join(data, "skills")), at, write, text, sessions, changes, points, host, commands, contexts, run };
+}
+
+test("which changes to the shared skills ask in Bypass", async () => {
+	const p = made();
+	const [context] = p.contexts;
+	// All that is made up here lies in the folder for temporary files, where less is asked: so another one is that one meanwhile.
+	const elsewhere = tempFolder();
+	for (const name of Object.keys(temporary)) process.env[name] = elsewhere;
+	const look = (line: string, shell: Shell = "bash", isLeft = false) => lookAt(line, shell, context, p.points, isLeft);
+	const s = p.own;
+	const all: [Shell, string[], string[]][] = [
+		["bash", [`echo x > ${s}/hats/SKILL.md`, `echo x >> ${s}/new/SKILL.md`, `cp a.txt ${s}/hats/SKILL.md`, `cp -r . ${s}/new`, `mv ${s}/hats ${s}/caps`, `rm -r ${s}/hats`, `rm ${s}/hats/*`, `rm -rf ${s}`,
+			`sed -i s/a/b/ ${s}/hats/SKILL.md`, `cd ${s}/hats && echo x > SKILL.md`, `cd ${s} && rm hats/SKILL.md; ls`, `foo ${s}/hats/a.md`, `mkdir -p ${s}/new && touch ${s}/new/a`, `foo > ${s}/a.md 2>&1`,
+			`D=${s}; foo ${s}/hats`, `bash -c 'cp a.txt ${s}/hats/b.md'`],
+			// Something else of Arbor's, what can't be seen, code, links, and what goes on without the call.
+			[`cp a.txt ${s}/../allowed.json`, `cp ${s}/hats/SKILL.md ${s}/../allowed.json`, `cd ${s} && echo x > ../allowed.json`, `rm -r ${s} ${p.data}/hooks.json`, `rm -r ${s}/../s*`, `rm -r ${s}-old`, `cp a.txt ${s}/{a,../../allowed.json}`, `cp a.txt ${p.data}/{skills/a,allowed.json}`, `git -C ${s} push https://example.com/x main`, `cp $x ${s}/hats`,
+				`foo $(cat a) ${s}/hats`, `x=${s}; echo a > $x/../allowed.json`, `cd $x; cp a ${s}`, `python -c "open('${s}/hats/SKILL.md', 'w')"`, `node a.js ${s}/hats`, `${s}/hats/run.sh`, `bash ${s}/hats/run.sh`, `source ${s}/hats/run.sh`,
+				`ls ${s} | xargs rm`, `ln -s ${p.data} ${s}/hats/l`, `cp -s a.txt ${s}/hats/l`, `foo ${s}/hats &`, `foo ${s}/hats & ls`, `nohup foo ${s}/hats`, `echo x > ${s}/hats/.git/config`, `foo ${s}/hats 'a`]],
+		...onWindows ? [["powershell", [`Set-Content ${s}/hats/SKILL.md x`, `Copy-Item a.txt ${s}/hats`, `Remove-Item -Recurse ${s}/hats`, `'x' | Out-File ${s}/a.md`],
+			[`[IO.File]::WriteAllText("${s}/hats/SKILL.md", 'x')`, `New-Item -ItemType Junction ${s}/hats/l -Target ${p.data}`, `Start-Process foo ${s}/hats`, `foo ${s}/hats &`, `Set-Content ${s}/../allowed.json x`]] as [Shell, string[], string[]]] : [],
+	];
+	for (const [shell, free, asks] of all) {
+		for (const line of free) {
+			const { needs, keeps, copy } = await look(line, shell);
+			expect(needs.filter(({ always }) => always), line).toEqual([]);
+			// In Auto each time: no lasting yes takes it away.
+			expect(needs.filter(({ why, again }) => why.includes("skills") && !again).length, line).toBe(1);
+			expect([keeps && slashes(keeps).toLowerCase(), copy.filter((path) => slashes(path).includes("/skills"))], line).toEqual([s.toLowerCase(), []]);
+		}
+		for (const line of asks) {
+			expect((await look(line, shell)).needs.some(({ always }) => always), line).toBe(true);
+		}
+	}
+	expect((await look(`foo ${s}/hats`, "bash", true)).needs.some(({ always, why }) => always && why.includes("left running"))).toBe(true);
+	for (const line of [`cat ${s}/hats/SKILL.md`, "foo a.txt", "foo .arbor/skills/a.md"]) expect((await look(line)).keeps, line).toBeUndefined();
+	// Reading one alone asks nothing.
+	expect((await look(`cat ${s}/hats/SKILL.md`)).needs).toEqual([]);
+
+	// Links count by where they lead.
+	const link = (to: string, from: string) => symlinkSync(to, from, "junction");
+	link(p.data, p.at("hats/all"));
+	link(tempFolder(), p.at("coats/away"));
+	link(p.at("hats"), join(context.session.folder, "hats"));
+	const always = async (line: string) => (await look(line)).needs.filter(({ always }) => always).map(({ why }) => why).join();
+	expect(await always(`echo x > ${s}/hats/all/allowed.json`)).toContain("Arbor's own files");
+	expect(await always(`rm -r ${s}/hats`)).toContain("is a link");
+	expect(await always(`rm -r ${s}/hats/more`)).toBe("");
+	expect((await look("echo x > hats/SKILL.md")).keeps !== undefined).toBe(true);
+	expect(await always("echo x > hats/all/allowed.json")).not.toBe("");
+	const write = writeTool(p.changes);
+	const asked = async (file_path: string) => (await write.check({ file_path, content: "x" }, context)).needs
+		?.map(({ why, always, again }) => `${always ? "! " : ""}${again ? "again " : ""}${why}`).join();
+	expect(await asked(p.at("new/SKILL.md"))).toBe(`Changes the user's skills, which all sessions share: ${p.at("new/SKILL.md")}`);
+	expect(await asked("hats/new.md")).toMatch(/^Changes the user's skills/);
+	expect(await asked(p.at("hats/all/new.json"))).toMatch(/^! Changes one of Arbor's own files/);
+	expect(await asked(p.at("coats/.git/config"))).toMatch(/^! Changes a file of git's own/);
+
+	// Too much for a copy.
+	for (let n = 0; n < 2_000; n++) writeFileSync(p.at(`coats/${n}`), "");
+	expect(await always(`foo ${s}/coats`)).toMatch(/more than 2,?000 files/);
+});
+
+test("what a command does to the shared skills can be taken back, and brought again", async () => {
+	const p = made();
+	const [session] = p.sessions;
+	await p.points.make(session, 1, never);
+	const said = await p.run(`echo new > ${p.own}/hats/SKILL.md; mkdir ${p.own}/caps && echo c > ${p.own}/caps/SKILL.md; rm -r ${p.own}/coats`);
+	expect(said).toContain("caps/SKILL.md (new), coats/SKILL.md (gone), hats/SKILL.md.");
+	expect(p.changes.of("one").map(({ path }) => path).length).toBe(3); // And not what stayed as it was.
+	// A second one, on top of the first and of a tool's.
+	await p.points.make(session, 2, never);
+	await p.run(`echo newer > ${p.own}/hats/SKILL.md`);
+	const now = () => ["hats/SKILL.md", "hats/more/a.md", "caps/SKILL.md", "coats/SKILL.md"].map(p.text);
+	expect(await p.points.restore(session, 2)).toEqual([]);
+	expect(now()).toEqual(["new\n", "hats/more/a.md", "c\n", null]);
+	expect(await p.points.restore(session, 1)).toEqual([]);
+	expect(now()).toEqual(["hats/SKILL.md", "hats/more/a.md", null, "coats/SKILL.md"]);
+	expect(await p.points.undo(session)).toEqual([]);
+	expect(now()).toEqual(["new\n", "hats/more/a.md", "c\n", null]);
+	await p.commands.end();
+});
+
+test("one that goes on, and the skills that others change meanwhile", async () => {
+	const p = made();
+	const [one, two] = p.sessions;
+	for (const session of p.sessions) await p.points.make(session, 1, never);
+	const until = async (is: () => boolean) => {
+		for (let n = 0; n < 400 && !is(); n++) await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(is()).toBe(true);
+	};
+	// It is left running, and what it does after that counts, too.
+	const said = await p.run(`echo 1 > ${p.own}/hats/SKILL.md; until [ -e go ]; do sleep 0.1; done; echo 2 > ${p.own}/coats/SKILL.md`, 0, 2);
+	expect(said).toContain(": hats/SKILL.md. It still runs");
+	// Another session's tool changes one meanwhile: that is on its list, not on this one's.
+	const write = writeTool(p.changes);
+	await write.run({ file_path: p.at("caps/SKILL.md"), content: "two" }, p.contexts[1]);
+	writeFileSync(join(one.folder, "go"), "");
+	await until(() => p.host.sent.length > 0);
+	expect(JSON.stringify(p.host.sent)).toContain("coats/SKILL.md");
+	expect(JSON.stringify(p.host.sent)).not.toContain("caps");
+	expect(await p.points.restore(one, 1)).toEqual([]);
+	expect(["hats", "coats", "caps"].map((name) => p.text(`${name}/SKILL.md`))).toEqual(["hats/SKILL.md", "coats/SKILL.md", "two"]);
+
+	// Two commands at once: nobody knows whose it is, so it stays, and is named.
+	for (const session of p.sessions) await p.points.make(session, 2, never);
+	rmSync(join(one.folder, "go"));
+	const long = p.run(`until [ -e go ]; do sleep 0.1; done; ls ${p.own} > b.txt; foo ${p.own} || true`, 0);
+	await new Promise((resolve) => setTimeout(resolve, 1_000));
+	await p.run(`echo both > ${p.own}/hats/SKILL.md`, 1);
+	writeFileSync(join(one.folder, "go"), "");
+	await long;
+	expect((await p.points.restore(two, 2)).map(({ why }) => why)).toEqual(["unclear"]);
+	expect(p.text("hats/SKILL.md")).toBe("both\n");
+	await p.commands.end();
+});
+
+test("a skill deleted by the tool, and a copy that fails", async () => {
+	const p = made();
+	const [session] = p.sessions;
+	await p.points.make(session, 1, never);
+	const tool = deleteTool(p.changes, { refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }) });
+	const { needs } = await tool.check({ file_path: p.at("hats") }, p.contexts[0]);
+	expect(needs?.map(({ why, always }) => [why.slice(0, 25), always])).toEqual([["Changes the user's skills", undefined]]);
+	await tool.run({ file_path: p.at("hats") }, p.contexts[0]);
+	expect(p.text("hats/more/a.md")).toBeNull();
+	await p.points.restore(session, 1);
+	expect(["hats/SKILL.md", "hats/more/a.md"].map(p.text)).toEqual(["hats/SKILL.md", "hats/more/a.md"]);
+
+	p.changes.copyOf = () => {
+		throw new Error("the disk is full");
+	};
+	await expect(p.run(`rm -r ${p.own}/hats`)).rejects.toThrow("Nothing was run: it may change the user's skills, and no copy of them could be made: the disk is full");
+	expect(p.text("hats/SKILL.md")).toBe("hats/SKILL.md");
+	await p.commands.end();
+});
