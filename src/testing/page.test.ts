@@ -990,6 +990,56 @@ describe("the page", () => {
 	const ownBoard = () => run(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
 		write: async ([item]) => void (window.board = Object.fromEntries(await Promise.all(item.types.map(async (type) => [type, await (await item.getType(type)).text()])))),
 	} })`);
+	inPage("a file named in the chat has a menu: open, show, copy its path and its name", async () => {
+		await open("done");
+		await run(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => void (window.board = text) } })`);
+		await browser.until("document.querySelector('.said .file')");
+		const entries = () => run<string[]>("[...document.querySelectorAll('[role=menu] .item')].map((each) => (each.ariaDisabled === 'true' ? '-' : '') + each.textContent)");
+		const right = async (at: string) => {
+			await run(`document.querySelector(${JSON.stringify(at)}).scrollIntoView({ block: "center" })`);
+			await browser.rest();
+			await browser.click(at, "right");
+			await browser.until("document.querySelector('[role=menu]')");
+		};
+		const pick = async (label: string) => {
+			await press(label, "document.querySelector('[role=menu]')");
+			await browser.rest();
+		};
+		// In an answer, with its line. The message's own menu stays away.
+		await right(".said.ends .file");
+		expect(await entries()).toEqual(["Open", "Show in its folder", "Copy the path", "Copy the name"]);
+		await pick("Open");
+		const [path, line] = lastCall(made, "shell.openFile") as [string, number];
+		expect([path.endsWith("/src/due.ts"), line]).toEqual([true, 4]);
+		await right(".said.ends .file");
+		await browser.key("ArrowDown");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "shell.showFile")).toEqual([path]);
+		await right(".said.ends .file");
+		await pick("Copy the path");
+		expect(await run("window.board")).toBe(path);
+		await right(".said.ends .file");
+		await pick("Copy the name");
+		expect(await run("window.board")).toBe("due.ts");
+
+		// A row of the turn, by the mouse on the name and by the menu key, which is pressed on the whole row.
+		await right(".step-line [data-file]");
+		expect((await entries()).length).toBe(4);
+		await browser.key("Escape");
+		await run("document.querySelector('.step-line:has([data-file])').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.key("Escape");
+
+		// One that isn't there now: its name and its path as they stand. The words beside a name have the message's own menu.
+		made.workspace.exist = async (_folder, paths) => paths.map(() => null);
+		await right(".step-line [data-file]");
+		expect(await entries()).toEqual(["-OpenIt isn't there now", "Copy the path", "Copy the name"]);
+		await browser.key("Escape");
+		await right(".said.ends p");
+		expect((await entries())[0]).toBe("Copy the message");
+	});
+
 	inPage("a whole message is copied in three ways, by the button under it and by the right mouse button", async () => {
 		await open("done");
 		await ownBoard();

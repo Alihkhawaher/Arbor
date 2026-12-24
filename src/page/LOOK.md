@@ -51,7 +51,8 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **What is typed** outlives a page that is loaded again (`kept.ts`), but for what a secret may be in: a password, an MCP server's command.
   A window with a form (`FormDialog`) asks before it throws away what was typed. A setting counts when its field is left, a long text also
   two seconds after the last key. Until it is saved it stays in the field, and kept. A message too long to be kept says so under it.
-- **A menu of the right mouse button** has a button too, always in sight: the keyboard and a finger have no right button.
+- **A menu of the right mouse button** has a button too, always in sight: the keyboard and a finger have no right button. But for
+  a file's name (`data-file`): there may be ten in a line, and the menu key or a long press opens it there.
 - **What floats** over the page (a menu, a choice, a tip) is never part of what is selected on it. Text fields in it, and windows, are as anywhere.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.

@@ -4,6 +4,7 @@ import { ago, lasted, many, money, nameOf, pathOf, short, size, speed, tokensOf 
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
+import { showIn } from "./named";
 import { holderOf, partsOf, trimmed, unwritten, written } from "./pieces";
 import { leaves, plain, type Shows } from "./shows";
 
@@ -165,6 +166,11 @@ test("numbers and times are short", () => {
 	const back = (hours: number) => ago(now - hours * 3_600_000, now);
 	expect([back(0), back(0.1), back(5), back(48), back(400), back(9000)]).toEqual(["now", "6 min", "5 h", "Mon", "31 May", "7 Jun 2025"]);
 	expect([nameOf("C:\\a\\b\\"), nameOf("/a/b.ts"), nameOf("b")]).toEqual(["b", "b.ts", "b"]);
+});
+
+test("a file is shown in what its system has for files", () => {
+	const paths = ["C:\\work\\a.ts", "c:/work/a.ts", "\\\\nas\\a.ts", "/Users/me/a.ts", "/home/me/a.ts"];
+	expect(paths.map((path) => showIn(path))).toEqual([...Array(3).fill("Show in Windows Explorer"), "Show in Finder", "Show in its folder"]);
 });
 
 test("a number of tokens as one types it", () => {

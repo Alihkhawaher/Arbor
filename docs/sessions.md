@@ -34,6 +34,10 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
   their names. Over a link stands the browser's own menu, over what is marked *Reply* and *Copy*.
+- **A file named in the chat** has a menu of its own, by the right mouse button or the menu key: in an answer, in the rows of what was read or
+  changed, in the list of changes over the message box, and on what goes with a message. *Open*, *Show in Windows Explorer* (in Finder, or in its
+  folder on another system), *Copy the path*, which is the whole one, and *Copy the name*. Of a file that isn't there now only the last two can
+  be used. A picture keeps the browser's own menu.
 - **Reply to a piece:** mark text in the chat and press *Reply* beside it, in the menu of the right mouse button, or by the key R. The
   piece goes above the message box with a line of its own for your reply. Several can be collected, changed and taken out; Enter in the
   box sends them all as one message, each as a quotation (`> ...`) with your reply under it, then what stands in the box. They are kept

@@ -25,8 +25,8 @@ export interface Leads {
 const NET = /^https?:/i;
 const ADDRESS = /^[a-z][\w+.-]+:(?!\d)/i;
 
-const File = ({ open, children }: { open: () => void; children?: Child }) => (
-	<button type="button" className="file" dir="ltr" onClick={open}>
+const File = ({ name, open, children }: { name: string; open: () => void; children?: Child }) => (
+	<button type="button" className="file" dir="ltr" data-file={name} onClick={open}>
 		{children}
 	</button>
 );
@@ -41,7 +41,7 @@ function withFiles(text: string, { file }: Leads): Child {
 	for (const { at, name } of filesIn(text)) {
 		const open = file(name);
 		if (open) {
-			parts.push(text.slice(from, at), <File key={at} open={open}>{name}</File>);
+			parts.push(text.slice(from, at), <File key={at} name={name} open={open}>{name}</File>);
 			from = at + name.length;
 		}
 	}
@@ -66,16 +66,17 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 		case "code": {
 			const open = leads.file?.(part.text);
 			const code = <code dir="ltr">{part.text}</code>;
-			return open ? <File open={open}>{code}</File> : code;
+			return open ? <File name={part.text} open={open}>{code}</File> : code;
 		}
 		case "picture": {
 			const from = leads.picture?.(part.from);
 			return from ? <img src={from} alt={part.about} loading="lazy" /> : <span className="quiet">{part.about || part.from}</span>;
 		}
 		case "link": {
-			const file = ADDRESS.test(part.to) && !/^file:/i.test(part.to) ? undefined : leads.file?.(decode(part.to));
+			const name = decode(part.to);
+			const file = ADDRESS.test(part.to) && !/^file:/i.test(part.to) ? undefined : leads.file?.(name);
 			if (file) {
-				return <File open={file}>{inlines(part.inside, {})}</File>;
+				return <File name={name} open={file}>{inlines(part.inside, {})}</File>;
 			}
 			if (!NET.test(part.to)) {
 				return inlines(part.inside, leads);

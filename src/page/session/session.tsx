@@ -20,6 +20,7 @@ import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
+import { useFileMenu } from "./named";
 import { Marking, type Piece, point, unwritten } from "./pieces";
 import { partsOf, SHOWS, type Shows, ShowsMenu, showsContext } from "./shows";
 
@@ -31,6 +32,7 @@ export function SessionScreen({ id }: { id: string }) {
 	// What was named before it was there may have been made since.
 	useEffect(() => files.again(), [files, info?.state]);
 	const leads = files.leads.use();
+	const named = useFileMenu(files);
 	const working = info?.state === "working";
 	const latest = useRef(info);
 	latest.current = info;
@@ -136,7 +138,8 @@ export function SessionScreen({ id }: { id: string }) {
 	const answers = asked?.ask && draftOf(id).asked === asked.id ? asked.ask.type : null;
 	const effect = answers === "approval" ? `Enter rejects the ${asked?.kind === "command" ? "command" : "step"} and sends this.` : answers === "question" ? "Enter sends this as your answer." : undefined;
 	return (
-		<div className="screen narrow-aware">
+		<div className="screen narrow-aware" onContextMenuCapture={named.open}>
+			{named.menu}
 			<Head info={info} />
 			<LongList
 				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}

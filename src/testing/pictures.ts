@@ -112,6 +112,7 @@ const SCREENS: Record<string, Screen> = {
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },
 	model: { at: chat("done"), then: (browser) => browser.click(".choice[role=combobox]") },
 	limit: { at: chat("done"), set: (made) => made.update("done", { limit: 20_000 }), then: (browser) => browser.click(".fill") },
+	named: { at: chat("done"), then: async (browser) => { await browser.until("document.querySelector('.said.ends .file')"); await browser.run("document.querySelector('.said.ends .file').scrollIntoView({ block: 'center' })"); await browser.rest(); await browser.click(".said.ends .file", "right"); } },
 	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },
 	mention: { at: chat("done"), then: async (browser) => (await browser.click(".composer textarea"), await browser.type("Look at @"), await browser.until("document.querySelector('.float [role=option]')")) },
 	files: { at: chat("done"), then: async (browser) => (await browser.click("[aria-label^='Add files']"), await browser.until("document.querySelector('.composer .file-chip img')"), await browser.click(".composer textarea"), await browser.type("Use this picture for the app\nand the notes")) },

@@ -96,7 +96,7 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 					))}
 					{changes.map((change) => (
 						<button
-							type="button" className="line-row" key={change.path}
+							type="button" className="line-row" key={change.path} data-file={change.path}
 							onClick={() => (begun.where === "vscode" ? void run(arbor.shell.openChange(info.id, change.path)) : setShown(change.path))}
 						>
 							<Path>{change.path}</Path>
