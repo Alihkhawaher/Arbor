@@ -21,6 +21,8 @@ import { has, hasLetter, NOWHERE } from "./words";
 export interface Copies {
 	/** For each file or folder: why no copy of it can be made, or null when one can, or none is needed. */
 	without(session: SessionInfo, paths: string[]): Promise<(string | null)[]>;
+	/** Whether `now` can hold them. Without git a command's files are copied one by one, as `kept.ts` does it. Missing: it can. */
+	hasGit?(session: SessionInfo): Promise<boolean>;
 	/** Copies the project's files as they are now, and says how to get at them. Fails when one of these isn't in the copy. */
 	now(session: SessionInfo, paths: string[], signal: AbortSignal): Promise<string>;
 }

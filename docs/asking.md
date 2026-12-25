@@ -62,7 +62,7 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | A command known to only read | runs, when all its paths are in the folder | runs |
 | Any other command | asks; *again*: its program and verb (`npm test`), in this project | runs |
 | One without such a name: a loop, `xargs`, `$( )`, `python -c` | asks; *again*: any command, until the session ends | runs |
-| A command that takes away or writes over what a checkpoint can hold | asks as a command | runs, after a checkpoint |
+| A command that takes away or writes over what a checkpoint can hold | asks as a command | runs, after a checkpoint, or a copy where the project has no git |
 | The same with files that can be built again (`dist`, `target`, `node_modules` ...) | asks as a command | runs |
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |

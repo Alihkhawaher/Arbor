@@ -6,6 +6,7 @@ import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, re
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Changed, Host, Restored, SessionInfo, Stayed, WayBack } from "../api";
 import { count, reason } from "./args";
+import { notKept } from "./kept";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
 import { neverDeleted } from "./delete";
 import { atOnce, entryAt, foundAt, isFar, isInside, isTop, itselfAt, pathOf, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
@@ -323,6 +324,8 @@ export class OwnCheckpoints implements Copies {
 		this.save(session.id, state);
 	}
 
+	hasGit = async (session: SessionInfo) => (await this.repository(session).catch(() => null)) !== null;
+
 	now(session: SessionInfo, paths: string[], signal: AbortSignal): Promise<string> {
 		return this.alone(session.id, async () => {
 			const repository = await this.repository(session);
@@ -371,7 +374,14 @@ export class OwnCheckpoints implements Copies {
 
 	async without(session: SessionInfo, paths: string[]): Promise<(string | null)[]> {
 		const repository = paths.length ? await this.repository(session).catch(() => null) : null;
-		if (!repository) return paths.map(() => "no checkpoint can be made here");
+		if (!repository) {
+			// In Bypass a copy in the session's own store does it.
+			const home = realPath(session.folder);
+			return paths.map((path) => {
+				const own = itselfAt(isInside(session.folder, path) ? join(home, relative(session.folder, path)) : path);
+				return session.asking !== "bypass" ? "no checkpoint can be made here" : isInside(home, own) ? notKept(own, [own], false) : "it is outside the project";
+			});
+		}
 		const { top } = repository;
 		const users = { ...repository, env: {} };
 		const all = atOnce(() => paths.map((path) => {

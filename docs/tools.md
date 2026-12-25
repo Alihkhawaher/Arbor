@@ -75,6 +75,9 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
   itself.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
+- **Without git, in Bypass,** what a command would write over or delete in the project is copied into the session's own store first, and what became of
+  it is in the history, with the way back. Of a script that may write anywhere the whole project is copied, but for what is made again (`node_modules`,
+  `.venv`, `__pycache__`). Where that can't be, as it has more than 2,000 files or 50 MB, or a file can't be read, it asks and says why.
 
 One file alone can be brought back, too, as it was before a message or before a restore. Arbor first says what that means, and how the file
 was changed. It goes by the same rule: when something else changed the file since, or there can't be a copy of how it is now, it stays, and

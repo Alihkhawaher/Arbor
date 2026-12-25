@@ -34,7 +34,7 @@ function made() {
 	mkdirSync(join(data, "sessions"));
 	for (const name of ["hats/SKILL.md", "hats/more/a.md", "coats/SKILL.md"]) write(name, name);
 	writeFileSync(join(data, "allowed.json"), "{}");
-	const sessions = ["one", "two"].map((id) => madeUpSession({ id, folder: tempFolder() }));
+	const sessions = ["one", "two"].map((id) => madeUpSession({ id, folder: tempFolder(), asking: "bypass" }));
 	for (const { folder } of sessions) writeFileSync(join(folder, "a.txt"), "a");
 	const changes = new Changes(join(data, "checkpoints"));
 	const points = new OwnCheckpoints(join(data, "checkpoints"), changes);
@@ -231,5 +231,45 @@ test("a skill deleted by the tool, and a copy that fails", async () => {
 	};
 	await expect(p.run(`rm -r ${p.own}/hats`)).rejects.toThrow("Nothing was run: it may change the user's skills, and no copy of them could be made: the disk is full");
 	expect(p.text("hats/SKILL.md")).toBe("hats/SKILL.md");
+	await p.commands.end();
+});
+
+test("without git a file is copied before a command writes over it, and goes back; it asks only where it can't be copied", async () => {
+	const p = made();
+	const [session] = p.sessions;
+	const [context] = p.contexts;
+	const at = (name: string) => join(session.folder, name);
+	const read = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), "utf8") : null);
+	const elsewhere = tempFolder();
+	const lone = async (line: string, asking: "auto" | "bypass" = "bypass") => {
+		for (const name of Object.keys(temporary)) process.env[name] = elsewhere;
+		const { needs } = await lookAt(line, "bash", { ...context, session: { ...session, asking } }, p.points);
+		return needs.filter(({ always }) => always).map(({ why }) => why).join();
+	};
+	mkdirSync(at("more"));
+	writeFileSync(at("more/b.txt"), "b");
+	for (const line of ["echo x > a.txt", "sed -i s/a/b/ a.txt", "cp more/b.txt a.txt", "rm -r more", "python -c \"open('a.txt', 'w').write('x')\""]) {
+		expect(await lone(line), line).toBe("");
+		expect(await lone(line, "auto"), line).toContain("no checkpoint can be made here");
+	}
+	for (const line of [`echo x > ${slashes(join(p.sessions[1].folder, "a.txt"))}`, "git push --force", "npm publish", "cd .. && rm -r *"]) expect(await lone(line), line).not.toBe("");
+	const { tool } = { tool: p.commands.tool(shellFor("bash"), 60) };
+	await p.points.make(session, 1, never);
+	context.told.splice(0);
+	await tool.run({ command: "echo new > a.txt; rm more/b.txt; echo c > c.txt" }, context);
+	const told = context.told.flatMap(({ changed = [] }) => changed.map(({ kind, name, state, kept }) => `${kind} ${name} ${state} ${kept}`)).sort();
+	expect(told).toEqual(["file a.txt changed true", "file more/b.txt gone true"]);
+	p.points.ended(session, true);
+	expect(await p.points.changedIn(session, 1) ?? []).toEqual([]); // It has its row already.
+	expect((await p.points.bringBack(session, 1, "a.txt", true)).can).toBe(true);
+	expect([read("a.txt"), read("more/b.txt")]).toEqual(["a", null]);
+	expect((await p.points.restore(session, 1))?.stayed).toEqual([]);
+	expect([read("a.txt"), read("more/b.txt")]).toEqual(["a", "b"]);
+	// Too much of it.
+	mkdirSync(at("node_modules"));
+	for (let n = 0; n < 2_001; n++) writeFileSync(at(`node_modules/${n}`), "");
+	expect(await lone("python -c \"open('a.txt', 'w').write('x')\"")).toBe("");
+	for (let n = 0; n < 2_001; n++) writeFileSync(at(`more/${n}`), "");
+	expect(await lone("python -c \"open('a.txt', 'w').write('x')\"")).toMatch(/more than 2,?000 files/);
 	await p.commands.end();
 });
