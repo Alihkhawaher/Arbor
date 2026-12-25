@@ -13,7 +13,13 @@ It guards against mistakes of a model. It is no wall against a program that mean
 | **Act, Secure** | Asks as Auto does, and refuses what leads out of the project: see "Secure" |
 
 **Only the user switches between Auto, Bypass and Secure**, in the page or in the terminal. No tool, setting, file, variable or link can. A
-new session is in Auto, and one in Bypass is in Auto after Arbor was started again; Secure stays. A sub session begins as its parent is.
+new session is in Auto. Bypass and Secure stay when Arbor is started again. A sub session begins as its parent is; Bypass that it has only from
+there, or from a schedule, ends with Arbor.
+
+**Kept Bypass is sealed** by the vault, for one session each: a copy of it is worth nothing for another session, and once you went back to Auto or
+Secure, or deleted the session, nobody can bring it back by an older copy of the file. If the vault can't be opened or the seal is
+broken, the session is in Auto, without a word. `arbor -p` neither keeps nor ends it. After a start it takes a moment until the vault is open; what
+asks until then goes on by itself.
 
 **A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
 yeses count in it. Nobody may be there: what it asks waits for the user.

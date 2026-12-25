@@ -37,6 +37,8 @@ export class Store {
 	readonly models: Shared<Known>;
 	/** The hooks the user said yes to, and the files their commands name: the hash of each, by its path. */
 	readonly hooks: Shared<Record<string, string>>;
+	/** A seal for each session that the user put into Bypass (`bypass.ts`). */
+	readonly bypass: Shared<Record<string, unknown>>;
 	/** The files with an old name that the user was told of. */
 	readonly oldNames: Shared<string[]>;
 	/** What sessions do that work in another program. */
@@ -58,6 +60,7 @@ export class Store {
 		this.allowed = file("allowed.json", []);
 		this.models = file("models.json", {}, true);
 		this.hooks = file("hooks-allowed.json", {});
+		this.bypass = file("bypass.json", {}, true);
 		this.oldNames = file("oldnames.json", [], true);
 		this.programs = new Programs(data);
 		this.#list = new Lines(join(data, "sessions", "list.jsonl"));

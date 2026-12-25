@@ -44,6 +44,7 @@ export function makeBackend(core: Core): Backend {
 			store.programs.release(folder);
 			core.endJobs(id); // They may have files of it open.
 			store.remove(id);
+			core.bypass.chose(id, false);
 		} catch (error) {
 			talk.held = false;
 			core.touch(id);
@@ -59,6 +60,7 @@ export function makeBackend(core: Core): Backend {
 		sessions: async () => core.sessions(),
 		async create(session) {
 			const info = core.create(session, { by: "user" });
+			if (session.asking === "bypass") core.bypass.chose(info.id, true);
 			if (session.model) servers.chose(session.model);
 			return info;
 		},
@@ -79,6 +81,7 @@ export function makeBackend(core: Core): Backend {
 			};
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
+			if (asking) core.bypass.chose(id, asking === "bypass");
 			if (change.model) servers.chose(change.model);
 			if (asking || change.web !== undefined || change.browser !== undefined) core.switched(id);
 			core.lookAgain();

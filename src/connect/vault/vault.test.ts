@@ -81,6 +81,13 @@ test("what is done once is tried again as long as it fails, has one time for all
 	await vault(at).once("mcp", work); // A new vault has nothing from before.
 	expect(times).toBe(0);
 	await expect(vault(at).once("x", work)).rejects.toThrow("ONCE");
+	// A Bypass that was taken back has a name of its own.
+	let asked = 0;
+	const look = () => vault(at).once("bypass a", async () => { asked++; throw new Error("Not yet."); });
+	await expect(look()).rejects.toThrow("Not yet.");
+	await vault(at).once("bypass a", async () => {});
+	await look();
+	expect(asked).toBe(1);
 
 	const db = new DatabaseSync(join(at, "vault.db"));
 	ending.push(() => db.close());
