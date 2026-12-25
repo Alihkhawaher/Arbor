@@ -64,13 +64,18 @@ test("which changes to the shared skills ask in Bypass", async () => {
 	const all: [Shell, string[], string[]][] = [
 		["bash", [`echo x > ${s}/hats/SKILL.md`, `echo x >> ${s}/new/SKILL.md`, `cp a.txt ${s}/hats/SKILL.md`, `cp -r . ${s}/new`, `mv ${s}/hats ${s}/caps`, `rm -r ${s}/hats`, `rm ${s}/hats/*`, `rm -rf ${s}`,
 			`sed -i s/a/b/ ${s}/hats/SKILL.md`, `cd ${s}/hats && echo x > SKILL.md`, `cd ${s} && rm hats/SKILL.md; ls`, `foo ${s}/hats/a.md`, `mkdir -p ${s}/new && touch ${s}/new/a`, `foo > ${s}/a.md 2>&1`,
-			`D=${s}; foo ${s}/hats`, `bash -c 'cp a.txt ${s}/hats/b.md'`],
-			// Something else of Arbor's, what can't be seen, code, links, and what goes on without the call.
-			[`cp a.txt ${s}/../allowed.json`, `cp ${s}/hats/SKILL.md ${s}/../allowed.json`, `cd ${s} && echo x > ../allowed.json`, `rm -r ${s} ${p.data}/hooks.json`, `rm -r ${s}/../s*`, `rm -r ${s}-old`, `cp a.txt ${s}/{a,../../allowed.json}`, `cp a.txt ${p.data}/{skills/a,allowed.json}`, `git -C ${s} push https://example.com/x main`, `cp $x ${s}/hats`,
-				`foo $(cat a) ${s}/hats`, `x=${s}; echo a > $x/../allowed.json`, `cd $x; cp a ${s}`, `python -c "open('${s}/hats/SKILL.md', 'w')"`, `node a.js ${s}/hats`, `${s}/hats/run.sh`, `bash ${s}/hats/run.sh`, `source ${s}/hats/run.sh`,
-				`ls ${s} | xargs rm`, `ln -s ${p.data} ${s}/hats/l`, `cp -s a.txt ${s}/hats/l`, `foo ${s}/hats &`, `foo ${s}/hats & ls`, `nohup foo ${s}/hats`, `echo x > ${s}/hats/.git/config`, `foo ${s}/hats 'a`]],
-		...onWindows ? [["powershell", [`Set-Content ${s}/hats/SKILL.md x`, `Copy-Item a.txt ${s}/hats`, `Remove-Item -Recurse ${s}/hats`, `'x' | Out-File ${s}/a.md`],
-			[`[IO.File]::WriteAllText("${s}/hats/SKILL.md", 'x')`, `New-Item -ItemType Junction ${s}/hats/l -Target ${p.data}`, `Start-Process foo ${s}/hats`, `foo ${s}/hats &`, `Set-Content ${s}/../allowed.json x`]] as [Shell, string[], string[]]] : [],
+			`D=${s}; foo ${s}/hats`, `S=${s}/new; mkdir -p $S; echo x > "$S/SKILL.md"`, `foo $(cat a) ${s}/hats`, `cp $x ${s}/hats`,
+			// Code, that of a skill among it.
+			`python -c "open('${s}/hats/SKILL.md', 'w').write('x')"`, `python - <<'E'\nimport os\np = '${s}/new/a.md'\nos.makedirs(os.path.dirname(p), exist_ok=True)\nopen(p, 'w').write(str(7 // 2 * 3))\nE`, `node -e "require('fs').writeFileSync('${s}/a.md', 'x')"`,
+			`node a.js ${s}/hats`, `${s}/hats/run.sh`, `bash ${s}/hats/run.sh`, `source ${s}/hats/run.sh`, `cd $x; cp a ${s}`, `foo ${s}/hats 'a`,
+			`bash -c 'cp a.txt ${s}/hats/b.md'`],
+			// Something else of Arbor's, code that may reach that, links, and what goes on without the call.
+			[`cp a.txt ${s}/../allowed.json`, `cp ${s}/hats/SKILL.md ${s}/../allowed.json`, `cd ${s} && echo x > ../allowed.json`, `rm -r ${s} ${p.data}/hooks.json`, `rm -r ${s}/../s*`, `rm -r ${s}-old`, `cp a.txt ${s}/{a,../../allowed.json}`, `cp a.txt ${p.data}/{skills/a,allowed.json}`, `git -C ${s} push https://example.com/x main`, `x=${s}; echo a > $x/../allowed.json`,
+				`python -c "open('${s}/../settings.json', 'w')"`, `python -c "import os; os.chdir('${s}'); open('../hooks.json', 'w')"`, `python -c "from pathlib import Path; (Path('${s}').parent / 'x').write_text('')"`, `python -c "open('${s}/a.md', 'w'); open('${p.data}/connect/vault.db', 'wb')"`,
+				`python - <<E\nopen('${s}/a.md', 'w')\nopen('${p.data}/hooks.json', 'w')\nE`, `x=${s}; x=/; echo a > $x/a`,
+				`ls ${s} | xargs rm`, `ln -s ${p.data} ${s}/hats/l`, `cp -s a.txt ${s}/hats/l`, `foo ${s}/hats &`, `foo ${s}/hats & ls`, `nohup foo ${s}/hats`, `echo x > ${s}/hats/.git/config`]],
+		...onWindows ? [["powershell", [`Set-Content ${s}/hats/SKILL.md x`, `Copy-Item a.txt ${s}/hats`, `Remove-Item -Recurse ${s}/hats`, `'x' | Out-File ${s}/a.md`, `[IO.File]::WriteAllText("${s}/hats/SKILL.md", 'x')`],
+			[`New-Item -ItemType Junction ${s}/hats/l -Target ${p.data}`, `Start-Process foo ${s}/hats`, `foo ${s}/hats &`, `Set-Content ${s}/../allowed.json x`]] as [Shell, string[], string[]]] : [],
 	];
 	for (const [shell, free, asks] of all) {
 		for (const line of free) {
@@ -232,6 +237,18 @@ test("a skill deleted by the tool, and a copy that fails", async () => {
 	await expect(p.run(`rm -r ${p.own}/hats`)).rejects.toThrow("Nothing was run: it may change the user's skills, and no copy of them could be made: the disk is full");
 	expect(p.text("hats/SKILL.md")).toBe("hats/SKILL.md");
 	await p.commands.end();
+});
+
+test("in code `//` and `/` are no paths, and the user's folder is found by any spelling", async () => {
+	const p = made();
+	const [context] = p.contexts;
+	for (const code of ["print(a // b * c)", "x = a//b*c\nz = t // (n * 2)  // 3", "import os\nprint(os.path.expanduser('~'), 8 // 2 * 3)"]) {
+		for (const line of [`python - <<'E'\n${code}\nE`, `python -c "${code}"`]) expect((await lookAt(line, "bash", context, p.points)).needs.filter(({ always }) => always), line).toEqual([]);
+	}
+	const own = { ...context, host: madeUpHost({ data: join(tempFolder(), ".arbor") }) };
+	const asks = async (code: string) => (await lookAt(`python - <<'E'\nfrom pathlib import Path\n${code}\nE`, "bash", own, p.points)).needs.some(({ always }) => always);
+	for (const at of ["Path('~/.arbor/skills/hats/a.md').expanduser()", "(Path.home() / '.arbor' / 'skills' / 'a.md')", "Path.home().joinpath('.arbor', 'skills', 'a.md')"]) expect(await asks(`${at}.write_text('x')`), at).toBe(false);
+	for (const at of ["(Path.home() / '.arbor' / 'settings.json')", "Path('~/.arbor/hooks.json').expanduser()", "Path.home().joinpath('.arbor', 'connect', 'vault.db')", "(Path.home() / '.arbor' / 'skills' / '..' / 'settings.json')"]) expect(await asks(`${at}.write_text('x')`), at).toBe(true);
 });
 
 test("without git a file is copied before a command writes over it, and goes back; it asks only where it can't be copied", async () => {

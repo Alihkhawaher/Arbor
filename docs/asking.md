@@ -176,10 +176,11 @@ ssh config says about a name.
 it learned. A copy is made first, and a restore at the message takes the change back ([tools.md](tools.md#skills)). It asks all the same
 
 - in a turn with words from elsewhere, and after something from outside,
-- before a command that can't be read for sure, starts code (`python ...`, a script of the skill's), makes a link, is left running or names
-  something else of Arbor's, too,
+- before a command that makes a link, is left running, or names something else of Arbor's, too,
+- before code, or a line that can't be read for sure, with a way up out of the skills in it (`..`, `.parent`) or the name of a file such as `settings.json`,
 - when no copy can be made: a link would go, or the folder has more than 2,000 files or 50 MB.
 
+A script that writes them (`python ...`, one of a skill's own) runs: all of the skills are copied before it, as only their place is known.
 What is reached there by a link counts by where it lies. A skill is a guide and gives no rights: whatever one says, the questions stay the same.
 *Your rules* have a tool of their own; a command or a file tool that reaches for them or for anything else in Arbor's folder asks each time.
 

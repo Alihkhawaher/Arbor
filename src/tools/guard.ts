@@ -1,16 +1,17 @@
 /** Looks at a command before it runs: what it reads, changes, loses and sends out. It prevents mistakes, not attackers. */
 
+import { homedir } from "node:os";
 import type { Check, Need, ToolContext } from "../api";
 import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { atOnce, isDevice, isFar, isFolder, isInside, isOwn, isStrange, pathOf, pathsFor, realPath } from "./files";
+import { atOnce, isDevice, isFar, isFolder, isInside, isOwn, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
 import { addressesIn, leavesOf, SOMEWHERE } from "./leaves";
 import type { Piece } from "./line";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { notKept } from "./kept";
-import { asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, withoutSkills, type Where } from "./places";
+import { asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, skillsNamed, withoutSkills, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { readUnfolded } from "./unfold";
@@ -29,8 +30,9 @@ type Asker = Where & Pick<ToolContext, "foreign">;
 const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
 /** `isLeft`: it is to be left running. */
-export async function lookAt(line: string, shell: Shell, where: Asker, copies: Copies, isLeft = false): Promise<Look> {
+export async function lookAt(given: string, shell: Shell, where: Asker, copies: Copies, isLeft = false): Promise<Look> {
 	const { folder } = where.session;
+	const line = shell === "bash" ? withPlace(given, where.host.data) : given;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
 	const disk = { isFolder, isOwn: (path: string) => isOwn(folder, path) };
 	let known: Known | null = null;
@@ -64,13 +66,15 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
 		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
 	const { data } = where.host;
-	const skills = atOnce(() => paths.filter((path) => !isFar(path) && isSkill(where, path)));
-	const own = atOnce(() => paths.find((path) => !isFar(path) && isArbors(where, path) && !isSkill(where, path)));
+	const isNamed = namesArbors(line, messages, data);
+	const near = [...paths, ...(isNamed ? skillsNamed(line, data) : [])];
+	const skills = atOnce(() => near.filter((path) => !isFar(path) && isSkill(where, path)));
+	const own = atOnce(() => near.find((path) => !isFar(path) && isArbors(where, path) && !isSkill(where, path)));
 	const bare = (text: string) => withoutSkills(text, data);
 	let keeps: string | undefined;
 	if (!own && !namesArbors(bare(line), messages.map(bare), data)) {
-		if (skills.length || namesArbors(line, messages, data)) {
-			const trouble = !sure || !skills.length ? NOT_READ : unkept(steps, line, isLeft, where) ?? notKept(skillsIn(where), skills);
+		if (skills.length || isNamed) {
+			const trouble = unkept(steps, line, bare(line), sure, isLeft, where) ?? notKept(skillsIn(where), skills);
 			if (trouble === null) keeps = skillsIn(where);
 			needs.push(asksForSkills(where, "", trouble ?? ""));
 		}
@@ -111,15 +115,26 @@ const besides = (copies: Copies, where: Where): Copies => ({
 	},
 });
 
-const NOT_READ = "the line can't be read for sure";
-/** Why nobody can say that a line, which names the shared skills, changes nothing else of Arbor's and is through at its end. */
-function unkept(steps: Step[], line: string, isLeft: boolean, where: Where): string | null {
+/** `S=~/.arbor/skills/hats; echo x > $S/SKILL.md`: a name that a line begins with, and gives a place in the skills once, stands for that. */
+function withPlace(line: string, data: string): string {
+	const [all, name, quote, value] = /^\s*(\w+)=(["']?)([^\s"'`;&|()<>]+)\2[ \t]*(?:;|&&|\n)/.exec(line) ?? [];
+	if (!all || (quote && value.startsWith("~")) || !namesArbors(value, [], data) || namesArbors(withoutSkills(value, data), [], data)) return line;
+	const rest = line.slice(all.length);
+	const place = value.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, () => slashes(homedir()));
+	if (/[$\s]/.test(place) || new RegExp(`\\b${name}\\+?=|\\b(?:read|for|unset)\\b[^;\\n]*\\b${name}\\b`).test(rest)) return line;
+	return all + rest.replace(new RegExp(`\\$(?:\\{${name}\\}|${name}(?!\\w))`, "g"), () => place);
+}
+
+/** In code that names the skills: a way up from there, a link, or a file by the name of one that says what is allowed. */
+const STRAYS = /(?<![.\w])\.\.(?=[\\/"'\s;)]|$)|\.parents?\b(?!\.mkdir)|(?<!(?:mkdir|makedirs)\w*\(\s*(?:\w+\.)*)\bdirname\b|\bln\s|mklink|symlink|junction|\b(?:settings|allowed|providers|projects|models|servers|mcp|hooks)[\w-]*\.json\b|\bvault\.db\b/i;
+/** Why nobody can say that a line, which names the shared skills, changes nothing else of Arbor's and is through at its end. `rest`: it without their names. */
+function unkept(steps: Step[], line: string, rest: string, sure: boolean, isLeft: boolean, where: Where): string | null {
 	const isBash = steps[0]?.shell === "bash";
-	if (isLeft || (isBash ? /(?<![&<>|])&(?![&>])/ : /&\s*$/).test(line) || /\b(?:nohup|setsid|disown|coproc)\b/.test(line)) return "it is left running";
+	if (isLeft || (isBash ? /(?<![&<>|])&(?![&>])/ : /&\s*$/).test(line) || /\b(?:nohup|setsid|disown|coproc|start-process|saps|start-job|start-threadjob)\b/i.test(line)) return "it is left running";
 	const wordsOf = ({ first, pieces, before, command }: Step) => [...first ? [first] : [], ...pieces, ...before, ...command.reads, ...command.writes.map(({ name }) => name)];
-	if (steps.some((step) => !step.at.length || wordsOf(step).some((word) => word.open && !filesOf(word, step)))) return NOT_READ;
-	if (steps.some((step) => step.command.calls.length > 0 || (!step.inner && [SHELLS, LANGUAGES, RUNNERS].some((names) => names.has(step.name)))
-		|| (step.first && (step.shell === "cmd" || /[\\/]/.test(step.first.text)) && atOnce(() => filesOf(step.first as Piece, step)?.some((path) => !isFar(path) && isSkill(where, path)))))) return "it starts code";
+	const isUnread = !sure || steps.some((step) => !step.at.length || wordsOf(step).some((word) => word.open && !filesOf(word, step)));
+	if (STRAYS.test(rest) && (isUnread || steps.some((step) => step.command.calls.length > 0 || (!step.inner && [SHELLS, LANGUAGES, RUNNERS].some((names) => names.has(step.name)))
+		|| (step.first && (step.shell === "cmd" || /[\\/]/.test(step.first.text)) && atOnce(() => filesOf(step.first as Piece, step)?.some((path) => !isFar(path) && isSkill(where, path))))))) return "it isn't sure that it changes nothing else of Arbor's";
 	const isLink = ({ name, args }: Step) => /^(?:ln|link|mklink|subst|new-psdrive|ndr|mount)$/.test(name) || (/^(?:new-item|ni)$/.test(name) && args.some((arg) => /link|junction/i.test(arg)))
 		|| (name === "cp" && (hasLetter(args, "l") || hasLetter(args, "s") || args.some((arg) => /^--(?:symbolic-)?link/.test(arg))));
 	return steps.some(isLink) ? "it makes a link" : null;
