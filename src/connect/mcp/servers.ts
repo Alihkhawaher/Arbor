@@ -103,12 +103,11 @@ export class Servers implements McpServers {
 		if (there && names.every((name) => has.includes(name))) return;
 		const hasExa = !there && !this.hashBefore();
 		try {
-			this.write((rows) => {
-				for (const name of names) {
-					if (name in rows || Object.values(rows).some((row) => isFields(row) && serviceOf(row) === SERVICES[name])) continue;
-					if (name === "exa" ? hasExa : !there || !has.includes(name)) rows[name] = rowOf(SERVICES[name]);
-				}
-			});
+			// One of the Arbor before, which has yet to come over, keeps its name.
+			const known = [...Object.entries(this.rows()), ...(there ? [] : this.rowsBefore())];
+			const fresh = names.filter((name) => (name === "exa" ? hasExa : !there || !has.includes(name))
+				&& !known.some(([other, row]) => other === name || serviceOf(row) === SERVICES[name]));
+			if (!there || fresh.length) this.write((rows) => void Object.assign(rows, Object.fromEntries(fresh.map((name) => [name, rowOf(SERVICES[name])]))));
 			this.kept.change((all) => void (all[BROUGHT] = names));
 		} catch (error) {
 			if (!there) throw error; // Else the servers that are there go on, and it is tried again.
@@ -227,10 +226,18 @@ export class Servers implements McpServers {
 		return !!then && then === this.hashBefore();
 	}
 
+	private filesBefore = () => (existsSync(this.before) ? readdirSync(this.before).filter((name) => name.endsWith("_mcp_settings.json")) : []);
+
+	private rowsBefore(): [string, Fields][] {
+		return this.filesBefore().flatMap((name) => {
+			const { mcpServers } = new JsonFile(join(this.before, name)).read();
+			return isFields(mcpServers) ? Object.entries(mcpServers).filter((row): row is [string, Fields] => isFields(row[1])) : [];
+		});
+	}
+
 	/** Of the servers that the Arbor before had, as they stand in its settings. Empty when it had none. */
 	private hashBefore(): string {
-		const files = existsSync(this.before) ? readdirSync(this.before).filter((name) => name.endsWith("_mcp_settings.json")) : [];
-		return files.map((name) => {
+		return this.filesBefore().map((name) => {
 			try {
 				return createHash("sha256").update(readFileSync(join(this.before, name))).digest("hex");
 			} catch {

@@ -956,11 +956,11 @@ async function services(says: { exa: () => Fields; firecrawl: () => Fields }): P
 	SERVICES.exa = { ...real, url: await service(["web_search_exa", "web_fetch_exa", "make"], says.exa) };
 	SERVICES.firecrawl = { ...FIRECRAWL, url: await service(["firecrawl_search", "firecrawl_scrape", "firecrawl_parse"], says.firecrawl) };
 }
-function begun(folder: string, level = "full") {
+function begun(folder: string, level = "full", before?: string) {
 	const vault = new VaultStore(
 		folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
 	);
-	const servers = new Servers(folder, vault, async () => {});
+	const servers = new Servers(folder, vault, async () => {}, before);
 	const host = madeUpHost({ settings: { "search.level": level } });
 	servers.start(host);
 	ending.push(() => vault.close(), () => servers.stop());
@@ -1035,8 +1035,18 @@ test("after an update the second service comes once, and what the user took out 
 		const left = (await at.states()).filter((state) => !state.startsWith("firecrawl ready"));
 		expect(await begun(folder).servers.list().then((all) => all.map(({ name }) => name))).toEqual(left.map((state) => state.split(" ")[0]));
 	}));
-	// A file that can't be read stays as it is.
+	// One of the Arbor before that has yet to come over keeps its name; without one the service is there.
+	for (const [rows, names] of [[{ firecrawl: another }, []], [{ mine: { url: SERVICES.firecrawl.url } }, []], [{ other: another }, ["firecrawl"]]] as const) {
+		const before = tempFolder();
+		writeFileSync(join(before, "old_mcp_settings.json"), JSON.stringify({ mcpServers: rows }));
+		expect((await begun(tempFolder(), "full", before).servers.list()).map(({ name }) => name)).toEqual([...names]);
+	}
+	// A file that has both isn't written, and one that can't be read stays as it is.
 	const folder = tempFolder();
+	const both = JSON.stringify({ mcpServers: { exa: row, firecrawl: { url: SERVICES.firecrawl.url } } });
+	writeFileSync(join(folder, "mcp.json"), both);
+	await begun(folder).servers.list();
+	expect(readFileSync(join(folder, "mcp.json"), "utf8")).toBe(both);
 	writeFileSync(join(folder, "mcp.json"), "{ not yet");
 	expect(await begun(folder).servers.list().catch(String)).toContain("can't be used");
 	expect(readFileSync(join(folder, "mcp.json"), "utf8")).toBe("{ not yet");
