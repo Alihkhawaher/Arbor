@@ -1413,9 +1413,18 @@ describe("the page", () => {
 		expect(await run("document.querySelectorAll('.composer .file-chip').length")).toBe(1);
 	});
 
-	inPage("the first start: server, model and folder, then the message box", async () => {
+	inPage("the first start: a server and a model, the rest is chosen already, then a session in a folder of its own", async () => {
 		await open(null, (program) => ((program.providersNow = []), (program.values = {}), (program.begins.folders = [])));
 		expect(await run("document.querySelector('.composer')")).toBeNull();
+		expect(await run("[...document.querySelectorAll('.start .count.done')].length")).toBe(2);
+		expect(await run("document.querySelector('.start [aria-checked=true]').textContent")).toBe("Full");
+		await run("[...document.querySelectorAll('.start [role=radio]')].find((each) => each.textContent === 'Basic').click()");
+		await browser.rest();
+		expect(made.values["search.level"]).toBe("basic");
+		expect(await run("document.querySelector('.start .step.last').textContent")).toContain("Arbor, in your own folder");
+		await browser.click(".start .step.last .button");
+		await browser.rest();
+		expect(made.values["sessions.folder"]).toBe("/made-up/seed-library");
 		await browser.click("button[type=submit]");
 		await browser.until("document.querySelector('.start .choice')?.textContent === 'Choose a model'");
 		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ known: "custom", values: { url: "http://127.0.0.1:8080/v1" } });
@@ -1423,8 +1432,50 @@ describe("the page", () => {
 		await browser.key("Enter");
 		await browser.rest();
 		expect(made.values["models.default"]).toBe("workshop/birch-coder-30b");
-		await browser.click(".start .step.last .button");
 		await browser.until("document.querySelector('.composer')");
+		expect(await run("document.querySelector('.column .quiet').textContent")).toBe("In a new folder, named after your first words, in /made-up/seed-library");
+		await type("Sort the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		const [sent] = lastCall(made, "backend.create") as [Record<string, unknown>];
+		expect([sent.first, sent.folder ?? null, sent.project]).toEqual(["Sort the packets", null, null]);
+	});
+
+	inPage("where a folder is open, a new session works in it, or in a new one of its own", async () => {
+		await open(null, (program) => void (program.begins.folders = ["/made-up/mail"]));
+		const where = () => run<string>("document.querySelector('.column .title-line + .quiet').textContent");
+		expect(await where()).toBe("/made-up/mail");
+		await browser.click("[aria-label='A new folder for it']");
+		await browser.rest();
+		expect([await where(), await run("document.querySelector('h1').textContent")]).toEqual(["In a new folder, named after your first words, in Arbor, in your own folder", "New session"]);
+		await browser.click("[aria-label='Another folder']");
+		await browser.rest();
+		await type("Sort the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		const [sent] = lastCall(made, "backend.create") as [Record<string, unknown>];
+		expect([sent.first ?? null, sent.folder]).toEqual([null, "/made-up/seed-library"]);
+	});
+
+	inPage("the browser's rules: whose each is, one more, one that can't be read, and one taken away", async () => {
+		await openAt({ page: "settings", at: "Browser" });
+		const rules = () => run<string[]>("[...document.querySelectorAll('[aria-label=\"Browser rules\"] .line-row')].map((each) => each.textContent)");
+		expect(await rules()).toEqual(["tides.example##.bannerAn agent, on tides.example", "||ads.tides.example^You"]);
+		await browser.click("[aria-label='Another rule']");
+		await browser.type("two words");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("document.querySelector('.field-wrong').textContent")).toBe("A rule has no space in it.");
+		await run("document.querySelector('[aria-label=\"Another rule\"]').select()");
+		await browser.type("||more.example^");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([await rules(), await run("document.querySelector('[aria-label=\"Another rule\"]').value"), await run("document.querySelector('.field-wrong')")]).toEqual([
+			["||more.example^You", "tides.example##.bannerAn agent, on tides.example", "||ads.tides.example^You"], "", null,
+		]);
+		await browser.click("[aria-label='Take away: tides.example##.banner']");
+		await browser.rest();
+		expect((await rules()).length).toBe(2);
 	});
 
 	inPage("a session that broke off its line of changes is fetched again", async () => {
@@ -3944,7 +3995,7 @@ describe("the page", () => {
 		for (const theme of Object.keys(THEMES)) {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
-				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
+				...["Models", "Approvals", "Browser", "MCP servers"].map((at): Place => ({ page: "settings", at })),
 				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" },
 			];
 			for (const place of [null, ...places]) {

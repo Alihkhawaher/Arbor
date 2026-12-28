@@ -27,7 +27,9 @@ One page and one engine, put together in two ways. Both work on the same folder,
   A click on one asks first and names the whole path. The user's own folders there, a session's, a project's or one that is open, work
   like any other. On Linux and macOS a path never leads there by its name.
 - **A chat is saved as a file** where VS Code's own box says, whole or not at all.
-- **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
+- **The first start** opens a short walkthrough around the example. The page *Connect your model* needs two things, a server and one of its
+  models. Web search (*Off*, *Basic* or *Full*, *Full* at first) and the folder for new sessions stand below them, chosen already; both are in
+  the settings, too, as is the adviser's model, one for all sessions. Who had an Arbor before version 5 finds its sessions, projects,
   providers, MCP servers, connectors, schedules and secrets here; the old files stay where they are, unchanged. One message says what
   came, what stayed behind and why.
 - **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at

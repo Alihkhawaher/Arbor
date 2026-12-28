@@ -23,7 +23,9 @@ It works on without a page. Whoever closes its tab closes a view, not the work.
 A project is a name and a folder. A session made in it works in that folder and is listed under it. A session can be moved to
 another project; it goes on in the folder it has. Removing a project leaves its sessions.
 
-A session without a project works in the folder that is open in VS Code, or where `arbor` was started.
+A session without a project works in the folder that is open in VS Code, or where `arbor` was started. Where none is open, it gets a new
+one of its own, made with its first message and named after the first words of it, in *Folder for new sessions* (settings; `Arbor` in the
+user's own folder at first). The page of a new session says which it is, and *A new folder for it* chooses that also where one is open.
 
 ## Messages
 

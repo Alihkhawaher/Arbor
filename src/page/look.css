@@ -910,6 +910,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .start .count.done { border-color: var(--accent); background: var(--accent); color: var(--on); }
 .start .count.now { border-color: var(--accent); color: var(--accent); }
 .start h2 { margin-bottom: 8px; }
+.start .step > .quiet { margin-top: 6px; }
+.add-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; margin-bottom: 8px; }
+.add-line > .field-wrong { grid-row: 2; }
 @container (max-width: 640px) {
 	.composer .tools > :first-child { flex: 1 1 calc(100% - 60px); }
 	.composer .how { order: 1; }
