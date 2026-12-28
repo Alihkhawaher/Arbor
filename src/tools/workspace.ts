@@ -1,7 +1,7 @@
 /** The screens' side: files for "@", links in answers, and what a session changed. */
 
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import type { Host, SessionInfo, Workspace } from "../api";
 import type { Skills } from "./ask";
 import type { OwnCheckpoints } from "./checkpoints";
@@ -37,6 +37,7 @@ export class OwnWorkspace implements Workspace {
 	constructor(private readonly checkpoints: OwnCheckpoints, private readonly own: Skills) {}
 
 	async find(folder: string, words: string, most: number): Promise<string[]> {
+		if (!folder) return [];
 		if (this.listed?.folder !== folder || Date.now() - this.listed.at > LISTED) {
 			const files = walk(folder, folder, AbortSignal.timeout(10_000), true).catch(() => []);
 			this.listed = { folder, at: Date.now(), files };
@@ -51,6 +52,7 @@ export class OwnWorkspace implements Workspace {
 	async exist(folder: string, paths: string[]): Promise<(string | null)[]> {
 		const own = realPath(folder);
 		return paths.map((path) => {
+			if (!folder && !isAbsolute(path.trim()) && !/^~[\\/]/.test(path.trim())) return null;
 			const whole = pathOf(folder, path);
 			// Asking for another computer's file would send it this user's name.
 			return !isStrange(whole, own) && existsSync(whole) ? whole : null;

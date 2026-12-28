@@ -54,9 +54,9 @@ export class Skills {
 		return platform === process.platform && (!server || this.servers().includes(server));
 	}
 
-	/** The user's go before a project's of the same name, as anybody may have written those, and both before Arbor's own. */
+	/** The user's go before a project's of the same name, as anybody may have written those, and both before Arbor's own. Without a folder there is no project. */
 	all(folder: string): Skill[] {
-		const ofProject = projectFolders(folder).reverse().flatMap((at) => FOLDERS.map((name) => join(at, name)));
+		const ofProject = (folder ? projectFolders(folder) : []).reverse().flatMap((at) => FOLDERS.map((name) => join(at, name)));
 		const found = new Map<string, Skill>();
 		const [users, ...ofArbor] = this.own;
 		const trusted = new Set<Skill>();
