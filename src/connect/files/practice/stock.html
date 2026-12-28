@@ -18,7 +18,7 @@
 	let page = 1, apiKey
 	async function load() {
 		apiKey ??= (await (await fetch("/session")).json()).apiKey
-		const answer = await fetch(`/api/stock?colour=${colour.value}&page=${page}`, { headers: { "X-Shop-Key": apiKey } })
+		const answer = await fetch(`/api/stock?colour=${colour.value}&page=${page}`, { headers: { "X-Api-Key": apiKey } })
 		const { hats, pages, total } = await answer.json()
 		for (const { hat, colour, pieces, shelf } of hats) {
 			const row = rows.insertRow()

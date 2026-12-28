@@ -155,7 +155,7 @@ const SHOP = (address) => ({
 	input: { type: "object", properties: { colour: { type: "string", description: "red, green or black; all without it" } } },
 	guide: { when: "To see what is in stock.", returns: "The hats.", example: { colour: "black" } },
 	run: async ({ colour = "" }, ctx) => {
-		const headers = { "X-Shop-Key": await ctx.secrets.get("key", "The key of the practice shop") }, hats = []
+		const headers = { "X-Api-Key": await ctx.secrets.get("key", "The key of the practice shop") }, hats = []
 		for (let page = 1; page <= 10; page++) {
 			const reply = await ctx.fetch(\`${address}/api/stock?colour=\${colour}&page=\${page}\`, { headers })
 			if (!reply.ok) throw new Error("The practice shop answered " + reply.status + ". It has a new key each time it opens.")
@@ -264,14 +264,14 @@ async function first() {
 			{ calls: [act({ action: "fill", text: "practice-shop/mira" })] },
 			{ calls: [act({ action: "select", target: "Colour", text: "black" })] },
 			{ calls: [call("browser_read", { what: "network", filter: "api/stock" })] },
-			() => ({ calls: [act({ action: "keep", target: /#(\d+) GET 200/.exec(given(/api\/stock/))?.[1], text: "X-Shop-Key", name: "connectors/practice-shop/key" })] }),
+			() => ({ calls: [act({ action: "keep", target: /#(\d+) GET 200/.exec(given(/api\/stock/))?.[1], text: "X-Api-Key", name: "connectors/practice-shop/key" })] }),
 			() => (write(), { calls: [testConnector("practice-shop")] }),
 			{ calls: [call("connectors_read", { name: "practice-shop", action: "list_stock", args: { colour: "black" } })] },
 			{ calls: [call("connectors_read", { name: "practice-shop", action: "list_stock", args: { colour: "black" } })] },
 		], "The connector is there.")
 		found.stock = given(/Bowler/).replace(/\s+/g, " ").slice(0, 400)
 		await shot("06-website")
-		const key = await fetch(address()).then(() => w.server.requests.some(({ raw }) => /apiKey\W+(?!\(hidden)[\w-]{20}/.test(raw)))
+		const key = await fetch(address()).then(() => w.server.requests.some(({ raw }) => /(?:apiKey|X-Api-Key)\W+(?!\(hidden)[\w-]{20}/i.test(raw)))
 		must(/Wool cap.*Top hat.*Rain hat.*Bowler/.test(found.stock) && !key, { ...found, key })
 		return found
 	})

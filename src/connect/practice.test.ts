@@ -32,8 +32,8 @@ test("the practice shop: only its task has it, the vault opens it, and its API w
 		expect(await (await fetch(site, { headers: { cookie } })).text()).toContain("What is in stock");
 		const { apiKey } = await (await fetch(`${site}/session`, { headers: { cookie } })).json() as { apiKey: string };
 
-		const stock = async (query: string, key = apiKey) => (await fetch(`${site}/api/stock?${query}`, { headers: { "X-Shop-Key": key } })).json() as Promise<{ hats: { colour: string }[]; pages: number; total: number; error?: string }>;
-		expect((await stock("", "another")).error).toContain("X-Shop-Key");
+		const stock = async (query: string, key = apiKey) => (await fetch(`${site}/api/stock?${query}`, { headers: { "X-Api-Key": key } })).json() as Promise<{ hats: { colour: string }[]; pages: number; total: number; error?: string }>;
+		expect((await stock("", "another")).error).toContain("X-Api-Key");
 		expect(await stock("page=1")).toMatchObject({ pages: 4, total: 10 });
 		const black = [...(await stock("colour=black")).hats, ...(await stock("colour=black&page=2")).hats];
 		expect([black.length, black.every(({ colour }) => colour === "black"), (await stock("colour=black")).total]).toEqual([4, true, 4]);

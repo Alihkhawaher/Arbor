@@ -82,7 +82,7 @@ export class PracticeShop {
 		if (pathname === "/") return give(200, shop.page(isIn ? "stock" : "sign-in"));
 		if (pathname === "/session") return isIn ? give(200, { user: USER, apiKey: shop.key }) : give(401, { error: "Sign in first." });
 		if (pathname !== "/api/stock") return give(404, { error: "There is nothing here." });
-		if (ask.headers["x-shop-key"] !== shop.key) return give(401, { error: "The header X-Shop-Key is missing or has another key." });
+		if (ask.headers["x-api-key"] !== shop.key) return give(401, { error: "The header X-Api-Key is missing or has another key." });
 		const colour = searchParams.get("colour") ?? "", page = Math.max(1, Math.floor(Number(searchParams.get("page"))) || 1);
 		const hats = STOCK.filter((one) => !colour || one.colour === colour);
 		return give(200, { hats: hats.slice((page - 1) * ON_A_PAGE, page * ON_A_PAGE), page, pages: Math.ceil(hats.length / ON_A_PAGE), total: hats.length });
