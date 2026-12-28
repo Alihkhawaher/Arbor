@@ -114,6 +114,7 @@ export function Sessions() {
 			{ label: "Rename", keys: "F2", onPick: () => setAsked({ what: "rename", project }) },
 			{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(project.folder, null)) },
 			{ label: "Change its folder…", onPick: () => void run(arbor.shell.pickFolder().then((folder) => (folder ? arbor.backend.saveProject({ ...project, folder }) : null))) },
+			{ label: "Look for private things", onPick: () => go({ page: "privacy", folder: project.folder }) },
 			"-",
 			{ label: "Remove the project", keys: "Del", risky: true, onPick: () => setAsked({ what: "remove", project }) },
 		];

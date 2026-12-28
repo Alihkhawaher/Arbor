@@ -11,6 +11,7 @@ import { ConnectorsScreen } from "./pages/connectors";
 import { FilesScreen } from "./pages/files";
 import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
+import { PrivacyScreen } from "./pages/privacy";
 import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
 import { SettingsScreen } from "./pages/settings";
@@ -44,6 +45,8 @@ function Screen({ at }: { at: Place }): Child {
 			return <FilesScreen folder={at.folder} />;
 		case "history":
 			return <HistoryScreen session={at.session} />;
+		case "privacy":
+			return <PrivacyScreen key={at.folder} folder={at.folder} />;
 		case "schedules":
 			return <SchedulesScreen />;
 		case "notices": case "news":

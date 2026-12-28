@@ -22,6 +22,7 @@ It works on without a page. Whoever closes its tab closes a view, not the work.
 
 A project is a name and a folder. A session made in it works in that folder and is listed under it. A session can be moved to
 another project; it goes on in the folder it has. Removing a project leaves its sessions.
+*Look for private things* in its menu shows what should not become public ([tools.md](tools.md#before-something-becomes-public)).
 
 A session without a project works in the folder that is open in VS Code, or where `arbor` was started.
 
