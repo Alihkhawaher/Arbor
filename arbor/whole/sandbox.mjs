@@ -38,6 +38,10 @@ if (inSandbox && userInfo().username !== "WDAGUtilityAccount") {
 	console.error("Without --vsix it works in the home of whoever is signed in, so only in Windows' sandbox.")
 	process.exit(2)
 }
+if (inSandbox && !given.out) {
+	console.error("--out <folder> is missing: where the result goes. Nothing is written beside the script.")
+	process.exit(2)
+}
 if (!inSandbox) setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 const out = resolve(given.out ?? join(OUT, "sandbox"))
 const report = join(out, "result.txt")
