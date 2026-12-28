@@ -127,14 +127,23 @@ const GONE: Record<string, Test> = {
 	reg: (_, one) => one.toLowerCase() === "delete",
 };
 
+/** Of those it puts something where others get it, and takes nothing away. */
+const SENT: Record<string, Test> = {
+	"npm pnpm yarn bun cargo poetry uv hatch flit lerna changeset vsce ovsx": (_, one, two) => ![one, two].includes("unpublish"),
+	"semantic-release release-it np twine gem nuget": () => true,
+	dotnet: (_, __, two) => two === "push",
+	gh: (_, one, two) => one !== "api" && !two.startsWith("delete"),
+};
+
 const byName = (table: Record<string, Test>) =>
 	new Map(Object.entries(table).flatMap(([names, test]) => names.split(" ").map((name) => [name, test])));
-const [final, gone] = [byName(FINAL), byName(GONE)];
+const [final, gone, sent] = [byName(FINAL), byName(GONE), byName(SENT)];
 const test = (tests: Map<string, Test>, name: string, args: string[]) => {
 	const words = names(args);
 	return tests.get(name)?.(args, words[0] ?? "", words[1] ?? "", words) ?? false;
 };
 export const isFinal = (name: string, args: string[]) => (test(final, name, args) || /^(?:mkfs|newfs)/.test(name)) && !isOnlyTold(args);
+export const isSent = (name: string, args: string[]) => test(sent, name, args);
 export const isGone = (name: string, args: string[]) => test(gone, name, args)
 	|| (name.startsWith("remove-") && !DELETERS.has(name) && !FORGETS.has(name));
 

@@ -9,6 +9,8 @@ import { farPaths, isCompared } from "./far";
 import { atOnce, isDevice, isFar, isFolder, isInside, isOwn, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
 import { addressesIn, leavesOf, SOMEWHERE } from "./leaves";
 import type { Piece } from "./line";
+import { type Bin, goneOf } from "./gone";
+import { spread, withValues } from "./listed";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { notKept } from "./kept";
 import { asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, skillsNamed, withoutSkills, type Where } from "./places";
@@ -20,6 +22,8 @@ import { DELETERS, EMPTIERS, GOES, hasLetter, LANGUAGES, lists, LOSING, NOWHERE,
 export interface Look extends Pick<Check, "inPlan" | "changes" | "to"> {
 	needs: Need[];
 	copy: string[]; // The files and folders that it may take away or write over: a checkpoint of them has to be made before it runs.
+	own?: string[]; // In Bypass, what it deletes and no checkpoint holds: copied one by one before it runs.
+	over?: string[]; // There, what it may write over: a checkpoint of them is good to have, and nothing waits for one.
 	undo: string[]; // How to get back what git forgets the name of, for the model.
 	keeps?: string; // The folder of the shared skills, when it may change them: all in it has to be copied before, and looked at after.
 }
@@ -29,10 +33,11 @@ type Asker = Where & Pick<ToolContext, "foreign">;
 /** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
 const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
-/** `isLeft`: it is to be left running. */
-export async function lookAt(given: string, shell: Shell, where: Asker, copies: Copies, isLeft = false): Promise<Look> {
-	const { folder } = where.session;
-	const line = shell === "bash" ? withPlace(given, where.host.data) : given;
+/** `isLeft`: it is to be left running. `bin`: null when nobody can look at the recycle bin. */
+export async function lookAt(given: string, shell: Shell, where: Asker, copies: Copies, isLeft = false, bin: Bin | null = null): Promise<Look> {
+	const { folder, asking } = where.session;
+	const placed = shell === "bash" ? withPlace(given, where.host.data) : given;
+	const line = asking === "bypass" ? withValues(placed, shell) : placed;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
 	const disk = { isFolder, isOwn: (path: string) => isOwn(folder, path) };
 	let known: Known | null = null;
@@ -55,7 +60,7 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 	}
 	const { steps, sure, words } = stepsOf(line, shell, folder);
 	const inPlan = `Plan mode runs only commands that are known to change nothing, and ${unknown || "this one"} isn't. Look with the other tools, or put it into the plan.`;
-	if (words > MOST_WORDS) {
+	if (words > MOST_WORDS && asking !== "bypass") {
 		const why = `The command has ${words.toLocaleString("en-US")} words, more than Arbor looks through`;
 		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
 	}
@@ -79,6 +84,13 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 			needs.push(asksForSkills(where, "", trouble ?? ""));
 		}
 	} else needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? data}`, always: true, beyond: true });
+	if (asking === "bypass") {
+		const started = steps.flatMap(withStarted);
+		const gone = await goneOf(line, started, sure && words <= MOST_WORDS, where, copies, bin, (path) => keeps !== undefined && isSkill(where, path));
+		const [over, { to }] = [await lossesOf(started, line, where, keeps ? besides(copies, where) : copies), await leavesOf(started, where)];
+		const isElse = (path: string) => !gone.held.includes(path) && !gone.own.includes(path) && (!keeps || isFar(path) || !isSkill(where, path));
+		return { needs: gone.needs, inPlan, copy: gone.held, own: gone.own, over: over.copy.filter(isElse), undo: [...gone.undo, ...over.undo], keeps, ...(to.length ? { to } : {}) };
+	}
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
@@ -222,23 +234,6 @@ function reads(step: Step, where: Where): Need[] {
 			[...pathsFor(folder, name.text, step.home) ?? [], ...climbs(name.text, step.shell).map((text) => pathOf(folder, text))]), step.shell, where);
 		return (files ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
 	});
-}
-
-/** `{~,..}/*` of Bash is `~/*` and `../*`. */
-function spread(piece: Piece, shell: Shell): Piece[] {
-	if (shell !== "bash" || piece.quoted || !/\{[^{}]*,/.test(piece.text)) return [piece];
-	const all = [piece.text];
-	for (let n = 0; n < all.length; n++) {
-		for (;;) {
-			const [, before, inner = "", after] = /^([^{}]*)\{([^{}]*)\}(.*)$/s.exec(all[n]) ?? [];
-			// More than that nobody writes: there it stays something that only the shell knows.
-			if (!inner.includes(",") || all.length > 50) break;
-			const [first, ...rest] = inner.split(",", 50).map((one) => before + one + after);
-			all[n] = first;
-			all.push(...rest);
-		}
-	}
-	return all.map((text) => ({ ...piece, text, open: /[$`{]|\(\)/.test(text) }));
 }
 
 /** Bash looks at what is before a `..`, too. */

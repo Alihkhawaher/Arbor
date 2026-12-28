@@ -71,12 +71,14 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | A command that takes away or writes over what a checkpoint can hold | asks as a command | runs, after a checkpoint, or a copy where the project has no git |
 | The same with files that can be built again (`dist`, `target`, `node_modules` ...) | asks as a command | runs |
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
-| **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
-| **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
-| **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
-| Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
-| The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy, and the user is told; asks where there can't be one, and after something from outside |
-| Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
+| **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | what is written over runs; what is deleted is copied first, and asks where that can't be ([below](#bypass-asks-before-something-is-gone-for-good)) |
+| **What is taken away elsewhere**: a release or a package taken back, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
+| A remote branch deleted, a bare `--force` | asks each time | asks when commits would go that this repository doesn't have |
+| **What nobody can call back**: a release, a merge, a published package | asks each time | runs |
+| **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | runs |
+| Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | runs |
+| The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy where there can be one, and the user is told |
+| Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | runs |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
 | An entry of the vault with the switch "Ask me each time" | asks each time, by the vault itself | the same |
@@ -95,12 +97,12 @@ lasting yes that outlives the session stands in the settings, where it can be ta
 all connectors through, but for what destroys.
 
 **Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
-something may be lost for good or goes out, or the browser may buy something. On the page Ctrl+Enter or a press on *Allow* is the yes
+something may be lost for good, or the browser may buy something. On the page Ctrl+Enter or a press on *Allow* is the yes
 there, and *Don't ask again* has no key; Enter doesn't press that button either, while Space presses both, as it is no key for sending; in the terminal it is the letter `y`. Enter then only says so. Where nothing warns Enter is a yes
 as before. No question tells of the costs of a picture, a video or speech that a paid server makes.
 
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
-session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
+session ends or Arbor is started again. That session then asks about commands only before what can't be undone, and before what
 leaves this computer. Reading outside of the session's folder still asks, for that folder, where Arbor can read the path in the command:
 `foo < ~/notes.txt`, a loop over `~/.ssh/*`. Where only the shell or a program knows the path, it doesn't ask, as in Bypass: `cat $(...)`,
 `f=~/notes.txt; cat $f`, `python -c "open(...)"`; nor before it writes a new file there. File tools and all others ask as before. Only the
@@ -178,8 +180,8 @@ of the question. With a config file of its own (`-F`), a `ProxyCommand` or a nam
 content in `-ArgumentList`, `scp` and `rsync` to a computer whose name has one letter, as that is a drive on Windows, and what the user's own
 ssh config says about a name.
 
-**The shared skills** (`~/.arbor/skills`) are the one place of Arbor's own that a session in Bypass changes without a question, so that it can keep what
-it learned. A copy is made first, and a restore at the message takes the change back ([tools.md](tools.md#skills)). It asks all the same
+**The shared skills** (`~/.arbor/skills`): a session in Bypass changes them without a question, so that it can keep what it learned.
+A copy is made first, and a restore at the message takes the change back ([tools.md](tools.md#skills)). In Auto, where the user said yes to all commands of a session, it asks all the same
 
 - in a turn with words from elsewhere, and after something from outside,
 - before a command that makes a link, is left running, or names something else of Arbor's, too,
@@ -188,7 +190,7 @@ it learned. A copy is made first, and a restore at the message takes the change 
 
 A script that writes them (`python ...`, one of a skill's own) runs: all of the skills are copied before it, as only their place is known.
 What is reached there by a link counts by where it lies. A skill is a guide and gives no rights: whatever one says, the questions stay the same.
-*Your rules* have a tool of their own; a command or a file tool that reaches for them or for anything else in Arbor's folder asks each time.
+*Your rules* have a tool of their own; a command or a file tool that reaches for them or for anything else in Arbor's folder asks each time in Auto.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a
@@ -208,20 +210,53 @@ each time, as later commands may see it. A delete by a name that the line itself
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
 Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
-what a delete would take away. In such a folder `sed -i` on names from a list asks in Bypass, too: no checkpoint of the project holds what is
+what a delete would take away. In such a folder `sed -i` on names from a list asks, too: no checkpoint of the project holds what is
 on another drive.
 
-**Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
+**Code that a shell gets unseen** asks each time: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
 
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
 
+What this chapter says of questions is about Auto. In Bypass one thing asks:
+
+## Bypass asks before something is gone for good
+
+Nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
+program or a command that can't be read. `src/tools/gone.ts` alone says what is gone for good.
+
+**A copy comes first.** What a command deletes is in a checkpoint, or it is copied into the session's own store before the command runs: also what git
+ignores, what lies outside the project or in one without git, and Arbor's own files. The command's result says where the copies are, and a restore
+at the message brings the files back. Of a work tree of git's only what no commit has is copied. What the folder for temporary files holds, and what
+a build or an install makes again (`node_modules`, `__pycache__`, a folder with a `CACHEDIR.TAG` or a `pyvenv.cfg` in it), isn't copied, and doesn't
+ask either.
+
+The files are found as the shell would find them: by a pattern, a variable that the line gives a value, a loop, `find`, `ls ... | xargs rm`,
+`Get-ChildItem ... | Remove-Item`, where a file lies that the same line moves first (`mv a b && rm b`), and in Python's or JavaScript's code by a
+name that stands there. A pattern that finds nothing deletes nothing.
+
+**The recycle bin never asks**, whichever way something goes there: `delete_file`, `trash`, `send2trash`, `SendToRecycleBin`, Windows'
+`Shell.Application`. Where the drive has no bin, or it is off or too small, it is a delete like any other: a copy first.
+
+**It asks** before
+
+- a delete, in one command, of more than 500 files or 300 MB that no checkpoint holds, or of a file that can't be read,
+- one whose files only the shell or a program knows: `rm -rf $x`, `rmtree(sys.argv[1])`, or a line with a delete in it that can't be read,
+- one on another computer or in a container (`ssh box 'rm ...'`, `docker exec ... rm`), and of Arbor's own copies,
+- a database or a table dropped, a volume, a disk, a key of the registry deleted, the recycle bin emptied,
+- a release or a package taken back, and something in a cloud deleted,
+- `git reflog expire`, `git gc --prune=now`, and a push that deletes a branch or goes over commits which this repository doesn't have. To know that,
+  Arbor asks the other side for its branches.
+
+Where `delete_file` could do it, the model is told so in place of the question.
+
 ## Deleting
 
-`delete_file` moves to the recycle bin and never past it. Before that it checks that the bin can take it: that the drive has one,
+`delete_file` moves to the recycle bin. Before that it checks that the bin can take it: that the drive has one,
 that it is on, that there is room. If not, the user is asked whether it may be gone for good. When the look at the bin itself fails, the
-question says so; after a yes the file is moved there all the same, or stays where it is. Whole drives, the user's main folders,
+question says so; after a yes the file is moved there all the same, or stays where it is. In Bypass a copy takes the place of both questions, and
+it asks only where there can't be one. Whole drives, the user's main folders,
 the system's folders and the session's own folder are never deleted.
 
 ## What isn't covered
@@ -238,6 +273,8 @@ the system's folders and the session's own folder are never deleted.
 - A drive letter that stands for a share (`Z:`) is taken for a drive of this computer: the user connected it, and is signed in there. Outside
   the session's folder it asks as any folder does.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
+- What a script deletes by itself (`python clean.py`, `npm run clean`) isn't seen, in Bypass either. A checkpoint has what was in the project and isn't
+  ignored.
 - Bypass stops mistakes, not a model that hides what it does. Not seen: a new alias (`Set-Alias r Remove-Item; r a`), a program's name out
   of a variable that wasn't given in the same line, a `TEMP` that a function of a module moves, or a line that puts
   that name together outside of the ways above (`Set-Item "en$('v'):TE$x"`), `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names

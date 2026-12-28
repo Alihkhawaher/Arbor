@@ -33,7 +33,7 @@ export interface Losses {
 	undo: string[]; // How to get back what git forgets the name of.
 }
 
-type Loss =
+export type Loss =
 	| { files: string[]; plain?: boolean } // Those that are there are gone or written over. `plain`: `delete_file` could do it.
 	| { over: string[] } // It may write over files in these folders; none: nobody knows where.
 	| { unseen: string; plain?: boolean } // There is no copy, or nobody can say.
@@ -114,7 +114,7 @@ const isIn = (step: Step) => step.linked.length > 0 && (words.DELETERS.has(step.
 	&& step.pieces.filter(({ text }) => !text.startsWith("-")).flatMap((piece) => filesOf({ ...piece, text: piece.text.replace(/[*?[].*/s, "") || "." }, step) ?? [])
 		.some((path) => step.linked.some((one) => isInside(one, path)));
 
-type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
+export type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
 
 async function lossesIn(step: Step, last: Step | undefined, text: string, where: Where, added: string): Promise<Loss[]> {
 	const losses: Loss[] = [];
@@ -149,7 +149,7 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 		const named = step.pieces.filter((piece) => !piece.text.startsWith("-"));
 		if (!named.length || step.given) losses.push({ unseen: SHELL_ONLY });
 		else files(named);
-	} else if (name === "git") losses.push(...(await ofGit(step, added)));
+	} else if (name === "git") losses.push(...(await lossesOfGit(step, added)));
 	else losses.push(...ofProgram(step, text, files), ...unpacked(step));
 	return losses;
 }
@@ -209,7 +209,7 @@ export function sharesOf(step: Step): string[] {
 		.map((path) => /^\/\/[^/]+(?:\/[^/]+)?/.exec(slashes(path))?.[0] ?? slashes(path));
 }
 
-function written(step: Step, files: Files): Loss[] {
+export function written(step: Step, files: Files): Loss[] {
 	const { name, args, pieces } = step;
 	const own = optionsOf(step);
 	const isNoFile = ({ text }: Piece) => text === "-" || NOWHERE.test(text);
@@ -293,17 +293,25 @@ function copied(step: Step, sources: Piece[], goal: string[], files: Files, only
 	return [];
 }
 
-function deleted(step: Step): Loss[] {
-	const { args, pieces, shell, name } = step;
-	// In all folders below, too.
-	if (shell === "cmd" && /^(?:del|erase)$/.test(name) && args.some((arg) => /^\/s$/i.test(arg))) return [{ unseen: SHELL_ONLY, plain: true }];
+/** The words of a delete that name files. Null: it takes none, as with `-WhatIf` or of a variable. `isOther`: it takes a key of the registry. */
+export function namedBy(step: Step): { files: Piece[]; isOther: boolean } | null {
+	const { pieces, shell } = step;
 	const own = shell === "powershell" ? optionsOf(step) : null;
-	if (own?.has("whatif")) return [];
+	if (own?.has("whatif")) return null;
 	const named = own?.style === "cmdlet" ? [...own.of("path"), ...own.of("literalpath"), ...own.plain]
 		: pieces.filter(({ text, quoted }) => !(text.startsWith("-") && !quoted) && !(shell === "cmd" && text.startsWith("/")));
-	if (named.some(({ text }) => /^(?:hklm|hkcu|registry)::?/i.test(text))) return [{ unseen: "no checkpoint holds that" }];
-	const real = named.filter(({ text }) => !/^(?:env|variable|function|alias):/i.test(text));
-	if (named.length && !real.length) return [];
+	const files = named.filter(({ text }) => !/^(?:env|variable|function|alias):/i.test(text));
+	return named.length && !files.length ? null : { files, isOther: named.some(({ text }) => /^(?:hklm|hkcu|registry)::?/i.test(text)) };
+}
+
+function deleted(step: Step): Loss[] {
+	const { args, shell, name } = step;
+	// In all folders below, too.
+	if (shell === "cmd" && /^(?:del|erase)$/.test(name) && args.some((arg) => /^\/s$/i.test(arg))) return [{ unseen: SHELL_ONLY, plain: true }];
+	const named = namedBy(step);
+	if (!named) return [];
+	if (named.isOther) return [{ unseen: "no checkpoint holds that" }];
+	const real = named.files;
 	// All that is in the temporary folder is as much as the folder.
 	const all = real.map((name) => {
 		const folder = /(?:^|[\\/])\*(?:\.\*)?$/.test(name.text) ? filesOf({ ...name, text: name.text.replace(/[\\/]?\*(?:\.\*)?$/, "") || "." }, step) : null;
@@ -410,7 +418,7 @@ export function foldersOfGit(step: Step): string[] {
 	return at.some((folder) => isStrange(folder, home)) ? [] : at;
 }
 
-async function ofGit(step: Step, added: string): Promise<Loss[]> {
+export async function lossesOfGit(step: Step, added: string): Promise<Loss[]> {
 	const [sub, args] = words.ofGit(step.args);
 	const folders = foldersOfGit(step);
 	const at = folders.length === 1 ? folders[0] : null; // One folder it surely runs in.

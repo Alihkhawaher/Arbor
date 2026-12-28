@@ -28,8 +28,10 @@ A restore, its undo and the list of changed files go by one rule (`history.ts`):
 | `LAUNCHERS` | Those, and what sends something to an address or changes what a name means: their own name says nothing of what happens |
 | `RESERVED` | Bash's own words, all that `compgen -k` lists, and what cmd has of that kind |
 | `DELETERS` | They only delete files and folders, which `delete_file` does as well |
+| `BINNERS` | They put files into the recycle bin |
 | `EMPTIERS` | They empty the files they are given |
 | `FORGETS` | `Remove-` of something of the shell's own |
+| `LETS_GO` | `Remove-` of a connection or a mark, which takes nothing away |
 | `COPIES`, `WRITES`, `GOES` | They copy or move, write, change the folder |
 | `FILES` | They take files, as those that delete, copy, write and search do: for these `//a/b` in quotes is another computer, too |
 | `BY_PIPE` | PowerShell's cmdlets that take the files from `\|`, too, when the line names none |

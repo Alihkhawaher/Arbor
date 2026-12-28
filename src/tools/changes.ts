@@ -118,7 +118,8 @@ export class Changes {
 		return { turn, path, copy, mode: found.mode };
 	}
 
-	content = (session: string, copy: string) => readFileSync(join(this.folder, session, "copies", copy));
+	placeOf = (session: string, copy: string) => join(this.folder, session, "copies", copy);
+	content = (session: string, copy: string) => readFileSync(this.placeOf(session, copy));
 
 	/** Puts a file back as this copy is. */
 	restore(session: string, { path, copy, mode }: Before): void {

@@ -8,8 +8,9 @@ import { reason, schema, stopIfAsked } from "./args";
 import { LARGE, type Changes } from "./changes";
 import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
-import { keepFolder, notKept, settle } from "./kept";
-import { asksToEdit, isSkill } from "./places";
+import { notCopied } from "./gone";
+import { keepFolder, keepGone, notKept, settle } from "./kept";
+import { asksToEdit, isSkill, isTemporary } from "./places";
 import { pathIn } from "./read";
 import { decode } from "./text";
 import { toldOf } from "./told";
@@ -58,6 +59,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 		return trash.refuses(path).then((refusal) => ({ refusal, trouble: null }), (error) => ({ refusal: null, trouble: reason(error) }));
 	};
 
+	const isPassing = (path: string, context: ToolContext) => !isFar(path) && isTemporary(context, path);
 	const isSkillFolder = (path: string, context: ToolContext) => !isFar(path) && entryAt(path)?.isDirectory() === true && isSkill(context, path);
 
 	return {
@@ -72,6 +74,14 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const { refusal, trouble } = await lookAtBin(path);
 			const needs = [asksToEdit(context, path)];
 			const loose = isSkillFolder(path, context) ? notKept(path, [path]) : null;
+			if (context.session.asking === "bypass") {
+				// Past the bin a copy does it.
+				const why = refusal ?? trouble;
+				const never = why === null || isPassing(path, context) ? null : notCopied(path, context);
+				if (never !== null) told.add(`${context.session.id} ${path}`);
+				return { title: `Delete ${name}`, inPlan: NOT_IN_PLAN, changes: [path], needs: never === null ? needs
+					: [...needs, { why: `Deletes ${name} for good: ${why}, and ${never}`, always: true }] };
+			}
 			if (loose) needs.push({ why: `Deletes skills of which no copy can be kept: ${loose}`, always: true });
 			if (refusal) {
 				told.add(`${context.session.id} ${path}`);
@@ -85,8 +95,11 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const name = shown(context.session.folder, path);
 			const { id } = context.session;
 			const agreed = told.delete(`${id} ${path}`);
-			const { refusal: why } = await lookAtBin(path);
-			if (why && !agreed) throw new Error(`Nothing was deleted: the recycle bin can't take ${name} now, as ${why}. Try again, so that the user is asked.`);
+			const { refusal: why, trouble } = await lookAtBin(path);
+			const isUnasked = (why ?? trouble) !== null && !agreed && context.session.asking === "bypass";
+			const isFree = isUnasked && isPassing(path, context);
+			const isCopied = isUnasked && !isFree && notCopied(path, context) === null;
+			if (why && !agreed && !isCopied && !isFree) throw new Error(`Nothing was deleted: the recycle bin can't take ${name} now, as ${why}. Try again, so that the user is asked.`);
 			stopIfAsked(context);
 			// Its content is kept for the list of what this session changed, unless it is too much, as it may be in a folder.
 			const found = entryAt(path);
@@ -94,17 +107,19 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const gone = (kept: boolean) => context.did({ changed: toldOf(path, context.session, context.host.data, text, null, kept) });
 			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
 			else changes.unseen.add(id);
-			const kept = isSkillFolder(path, context) && !notKept(path, [path]) ? await keepFolder(changes, id, path) : null;
+			const kept = isCopied ? await keepGone(changes, id, [path]) : isSkillFolder(path, context) && !notKept(path, [path]) ? await keepFolder(changes, id, path) : null;
+			let copies = "";
 			try {
 				if (why) rmSync(path, { recursive: true });
 				else await trash.take(path).catch((error) => {
 					throw new Error(stuck(name, error));
 				});
 			} finally {
-				if (kept) await settle(changes, kept, context);
+				if (kept) copies = await settle(changes, kept, context);
 			}
 			const isKept = changes.wrote(id, path);
 			if (!kept) gone(isKept || !why);
+			if (why && !agreed) return { ok: true, text: `Deleted ${name}, which the recycle bin can't take, as ${why}. ${copies}`.trimEnd() };
 			if (why) return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
 			return { ok: true, text: `Moved ${name} to the recycle bin.` };
 		},

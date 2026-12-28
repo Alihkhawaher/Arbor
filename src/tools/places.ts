@@ -7,6 +7,9 @@ import { isFolder, isInside, isStrange, realPath, shown, slashes, spelled, upFro
 
 export type Where = Pick<ToolContext, "session" | "host" | "outside">;
 
+/** What asks elsewhere asks nothing in Bypass: there only `gone.ts` does. */
+const inAuto = ({ session }: Pick<Where, "session">): Pick<Need, "always"> => (session.asking === "bypass" ? {} : { always: true });
+
 const inGit = (path: string) => /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(path);
 /** What Arbor starts by itself, or the folder it is in. */
 const ofHooks = (path: string) => /[\\/]\.arbor(?:[\\/]hooks\.json)?[\\/]?$/i.test(path);
@@ -32,11 +35,11 @@ export function isSkill(where: Where, path: string): boolean {
 	return isInside(skillsIn(where), real) && [path, real].some((one) => isArbors(where, one));
 }
 const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
-/** What changing them asks. Bypass runs it, but not where the wish may come from a page, or when there is a `trouble`. */
-export function asksForSkills({ outside }: Where, at = "", trouble = ""): Need {
+/** What changing them asks. A lasting yes counts for it, but not where the wish may come from a page, or when there is a `trouble`. */
+export function asksForSkills(where: Where, at = "", trouble = ""): Need {
 	const why = CHANGES_SKILLS + at + (trouble && `, and no copy would hold all of it: ${trouble}`);
-	return outside ? { beyond: true, why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, always: true }
-		: { why, beyond: true, ...(trouble ? { always: true } : {}) };
+	return where.outside ? { beyond: true, why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, ...inAuto(where) }
+		: { why, beyond: true, ...(trouble ? inAuto(where) : {}) };
 }
 
 /** The user's own folder, as a shell or a program's code writes it. */
@@ -100,11 +103,11 @@ export function asksToRead(where: Where, path: string): Need | null {
 	const folder = realPath(session.folder);
 	const real = realPath(path, folder);
 	if (isStrange(path, folder)) return given.includes(path) ? null
-		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
+		: { why: `Reads from another computer or a device: ${leading(path, real)}`, ...inAuto(where), beyond: true };
 	if (isInside(folder, real) || given.some((one) => isInside(realPath(one), real))
 		|| isGiven(where, real)) return null;
 	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,
-		always: true, beyond: true };
+		...inAuto(where), beyond: true };
 	if ((session.asking !== "secure" && SHARED.some((name) => isInside(join(realPath(host.data), name), real))) || isOpen(where, real, ["read", "edit"])) return null;
 	return { why: `Reads outside this session's folder: ${path}`, beyond: true, ...again("read", opened(real, folder)) };
 }
@@ -115,12 +118,12 @@ export function asksToEdit(where: Where, path: string): Need {
 	const folder = realPath(session.folder);
 	const name = shown(session.folder, path);
 	const real = realPath(path, folder);
-	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
+	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, ...inAuto(where), beyond: true };
 	if (isArbors(where, real) && !isSkill(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
-		always: true, beyond: true };
-	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
-	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true };
-	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
+		...inAuto(where), beyond: true };
+	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, ...inAuto(where) };
+	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, ...inAuto(where) };
+	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, ...inAuto(where) };
 	if (isSkill(where, real)) return asksForSkills(where, `: ${path}`);
 	if (isInside(folder, real)) return { why: "Changes files",
 		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };

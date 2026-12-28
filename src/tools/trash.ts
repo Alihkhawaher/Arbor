@@ -12,6 +12,8 @@ import { runProgram } from "./git";
 export interface Trash {
 	/** Why it can't take this; null when it can. Fails when that can't be found out. */
 	refuses(path: string): Promise<string | null>;
+	/** The same of all that is on its drive, whatever its size. */
+	lacks(path: string): Promise<string | null>;
 	/** Moves it there, or fails and leaves it where it is. */
 	take(path: string): Promise<void>;
 	/** The last thing that came from there since then. What this gives puts it back, or fails when something is in its place. Null: there is none. */
@@ -71,19 +73,25 @@ const holds = (bin: string) => (existsSync(bin) ? readdirSync(bin) : []).filter(
 /** Windows' own: next to each thing (`$R…`) is a small file (`$I…`) with its size, its time and where it was. `folder`: for tests. */
 export function windowsTrash(folder?: string): Trash {
 	const binFor = async (path: string) => folder ?? (await binOn(parse(path).root));
+	const look = async (path: string): Promise<{ bin: string; why: string | null; most?: number }> => {
+		const { root } = parse(path);
+		const bin = await binFor(path);
+		if (!bin) return { bin: "", why: `${root} has no recycle bin` };
+		const volume = volumes.get(root) ?? /Volume(\{[^}]+\})/.exec(await said("mountvol", root, "/L"))?.[1] ?? "";
+		volumes.set(root, volume);
+		const key = `HKCU\\${CURRENT}\\Explorer\\BitBucket\\Volume\\${volume}`;
+		const [off, most, ...policies] = await Promise.all([
+			setting(key, "NukeOnDelete"), setting(key, "MaxCapacity"),
+			...["HKCU", "HKLM"].map((of) => setting(`${of}\\${CURRENT}\\Policies\\Explorer`, "NoRecycleFiles")),
+		]);
+		return { bin, most, why: off || policies.some(Boolean) ? `the recycle bin of ${root} is switched off` : null };
+	};
 	return {
+		lacks: async (path) => (await look(path)).why,
 		async refuses(path) {
 			const { root } = parse(path);
-			const bin = await binFor(path);
-			if (!bin) return `${root} has no recycle bin`;
-			const volume = volumes.get(root) ?? /Volume(\{[^}]+\})/.exec(await said("mountvol", root, "/L"))?.[1] ?? "";
-			volumes.set(root, volume);
-			const key = `HKCU\\${CURRENT}\\Explorer\\BitBucket\\Volume\\${volume}`;
-			const [off, most, ...policies] = await Promise.all([
-				setting(key, "NukeOnDelete"), setting(key, "MaxCapacity"),
-				...["HKCU", "HKLM"].map((of) => setting(`${of}\\${CURRENT}\\Policies\\Explorer`, "NoRecycleFiles")),
-			]);
-			if (off || policies.some(Boolean)) return `the recycle bin of ${root} is switched off`;
+			const { bin, why, most } = await look(path);
+			if (why) return why;
 			const size = await sizeOf(path);
 			if (size < SMALL) return null; // Adding up what is in there takes long.
 			// Without a size of its own it takes about this part of the drive.
@@ -136,11 +144,12 @@ export function plainTrash(folder?: string): Trash {
 	const own = folder ?? (isMac ? join(homedir(), ".Trash")
 		: join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "Trash"));
 	const files = isMac ? own : join(own, "files");
+	const lacks = async (path: string) => {
+		mkdirSync(files, { recursive: true });
+		return statSync(dirname(path)).dev === statSync(files).dev ? null : "it is on another disk than the trash";
+	};
 	return {
-		async refuses(path) {
-			mkdirSync(files, { recursive: true });
-			return statSync(dirname(path)).dev === statSync(files).dev ? null : "it is on another disk than the trash";
-		},
+		lacks, refuses: lacks,
 		async take(path) {
 			const { name, ext } = parse(path);
 			let free = basename(path);

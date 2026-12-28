@@ -7,8 +7,9 @@ import { OwnCheckpoints } from "./checkpoints";
 import { Commands } from "./commands";
 import { deleteTool } from "./delete";
 import { editTool, writeTool } from "./edit";
-import { onWindows, slashes } from "./files";
+import { isInside, onWindows, slashes } from "./files";
 import { lookAt } from "./guard";
+import type { Copies } from "./losses";
 import type { Shell } from "./reading";
 import { shellFor } from "./shells";
 
@@ -53,13 +54,19 @@ function made() {
 	return { data, own: slashes(join(data, "skills")), at, write, text, sessions, changes, points, host, commands, contexts, run };
 }
 
-test("which changes to the shared skills ask in Bypass", async () => {
+/** The same session in Auto, where a checkpoint would hold what is in its folder. In Bypass nothing of this asks. */
+function inAuto({ contexts: [context] }: ReturnType<typeof made>) {
+	const copies: Copies = { without: async ({ folder }, paths) => paths.map((path) => (isInside(folder, path) ? null : "it is outside the project")), now: async () => "" };
+	return { context: { ...context, session: { ...context.session, asking: "auto" as const } }, copies };
+}
+
+test("which changes to the shared skills ask each time in Auto, too", async () => {
 	const p = made();
-	const [context] = p.contexts;
+	const { context, copies } = inAuto(p);
 	// All that is made up here lies in the folder for temporary files, where less is asked: so another one is that one meanwhile.
 	const elsewhere = tempFolder();
 	for (const name of Object.keys(temporary)) process.env[name] = elsewhere;
-	const look = (line: string, shell: Shell = "bash", isLeft = false) => lookAt(line, shell, context, p.points, isLeft);
+	const look = (line: string, shell: Shell = "bash", isLeft = false) => lookAt(line, shell, context, copies, isLeft);
 	const s = p.own;
 	const all: [Shell, string[], string[]][] = [
 		["bash", [`echo x > ${s}/hats/SKILL.md`, `echo x >> ${s}/new/SKILL.md`, `cp a.txt ${s}/hats/SKILL.md`, `cp -r . ${s}/new`, `mv ${s}/hats ${s}/caps`, `rm -r ${s}/hats`, `rm ${s}/hats/*`, `rm -rf ${s}`,
@@ -92,11 +99,11 @@ test("which changes to the shared skills ask in Bypass", async () => {
 	// After something from outside each change of them asks, by a command and by a tool, but nothing else does for it.
 	const after = { ...context, outside: true };
 	for (const line of [`echo x > ${s}/hats/SKILL.md`, `rm -r ${s}/hats`]) {
-		const { needs, keeps } = await lookAt(line, "bash", after, p.points);
+		const { needs, keeps } = await lookAt(line, "bash", after, copies);
 		expect(needs.filter(({ always, again }) => always && !again).map(({ why }) => why).join(), line).toMatch(/^Changes the user's skills.*from outside/);
 		expect(keeps !== undefined, line).toBe(true);
 	}
-	for (const line of [`cat ${s}/hats/SKILL.md`, "echo x > not-there.txt", "echo x > .arbor/skills/a.md"]) expect((await lookAt(line, "bash", after, p.points)).needs.filter(({ always }) => always), line).toEqual([]);
+	for (const line of [`cat ${s}/hats/SKILL.md`, "echo x > not-there.txt", "echo x > .arbor/skills/a.md"]) expect((await lookAt(line, "bash", after, copies)).needs.filter(({ always }) => always), line).toEqual([]);
 	for (const [file_path, asks] of [[p.at("new/SKILL.md"), true], ["a.md", false], [".arbor/skills/hats/SKILL.md", false], ["AGENTS.md", false]] as const) {
 		const { needs } = await writeTool(p.changes).check({ file_path, content: "x" }, after);
 		expect(needs?.some(({ always, why }) => always && why.includes("from outside")), file_path).toBe(asks);
@@ -175,7 +182,7 @@ test("the user is told of each skill that a call changed", async () => {
 	writeFileSync(hats, "the user's");
 	await p.run(`echo y > ${p.own}/hats/SKILL.md`);
 	expect(told()).toEqual(["skill hats: hats/SKILL.md changed +1 -1, no copy"]);
-	const remove = deleteTool(p.changes, { refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }), find: async () => null });
+	const remove = deleteTool(p.changes, { lacks: async () => null, refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }), find: async () => null });
 	await remove.run({ file_path: p.at("caps/SKILL.md") }, context);
 	await remove.run({ file_path: "b.txt" }, context);
 	await remove.run({ file_path: p.at("hats/more") }, context);
@@ -223,7 +230,7 @@ test("a skill deleted by the tool, and a copy that fails", async () => {
 	const p = made();
 	const [session] = p.sessions;
 	await p.points.make(session, 1, never);
-	const tool = deleteTool(p.changes, { refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }), find: async () => null });
+	const tool = deleteTool(p.changes, { lacks: async () => null, refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }), find: async () => null });
 	const { needs } = await tool.check({ file_path: p.at("hats") }, p.contexts[0]);
 	expect(needs?.map(({ why, always }) => [why.slice(0, 25), always])).toEqual([["Changes the user's skills", undefined]]);
 	await tool.run({ file_path: p.at("hats") }, p.contexts[0]);
@@ -240,18 +247,17 @@ test("a skill deleted by the tool, and a copy that fails", async () => {
 });
 
 test("in code `//` and `/` are no paths, and the user's folder is found by any spelling", async () => {
-	const p = made();
-	const [context] = p.contexts;
+	const { context, copies } = inAuto(made());
 	for (const code of ["print(a // b * c)", "x = a//b*c\nz = t // (n * 2)  // 3", "import os\nprint(os.path.expanduser('~'), 8 // 2 * 3)"]) {
-		for (const line of [`python - <<'E'\n${code}\nE`, `python -c "${code}"`]) expect((await lookAt(line, "bash", context, p.points)).needs.filter(({ always }) => always), line).toEqual([]);
+		for (const line of [`python - <<'E'\n${code}\nE`, `python -c "${code}"`]) expect((await lookAt(line, "bash", context, copies)).needs.filter(({ always }) => always), line).toEqual([]);
 	}
 	const own = { ...context, host: madeUpHost({ data: join(tempFolder(), ".arbor") }) };
-	const asks = async (code: string) => (await lookAt(`python - <<'E'\nfrom pathlib import Path\n${code}\nE`, "bash", own, p.points)).needs.some(({ always }) => always);
+	const asks = async (code: string) => (await lookAt(`python - <<'E'\nfrom pathlib import Path\n${code}\nE`, "bash", own, copies)).needs.some(({ always }) => always);
 	for (const at of ["Path('~/.arbor/skills/hats/a.md').expanduser()", "(Path.home() / '.arbor' / 'skills' / 'a.md')", "Path.home().joinpath('.arbor', 'skills', 'a.md')"]) expect(await asks(`${at}.write_text('x')`), at).toBe(false);
 	for (const at of ["(Path.home() / '.arbor' / 'settings.json')", "Path('~/.arbor/hooks.json').expanduser()", "Path.home().joinpath('.arbor', 'connect', 'vault.db')", "(Path.home() / '.arbor' / 'skills' / '..' / 'settings.json')"]) expect(await asks(`${at}.write_text('x')`), at).toBe(true);
 });
 
-test("without git a file is copied before a command writes over it, and goes back; it asks only where it can't be copied", async () => {
+test("without git a file is copied before a command writes over it, and goes back; it asks only where what it deletes can't be", async () => {
 	const p = made();
 	const [session] = p.sessions;
 	const [context] = p.contexts;
@@ -269,11 +275,13 @@ test("without git a file is copied before a command writes over it, and goes bac
 		expect(await lone(line), line).toBe("");
 		expect(await lone(line, "auto"), line).toContain("no checkpoint can be made here");
 	}
-	for (const line of [`echo x > ${slashes(join(p.sessions[1].folder, "a.txt"))}`, "git push --force", "npm publish", "cd .. && rm -r *"]) expect(await lone(line), line).not.toBe("");
+	for (const line of [`echo x > ${slashes(join(p.sessions[1].folder, "a.txt"))}`, `rm ${slashes(join(p.sessions[1].folder, "a.txt"))}`, "git push --force", "npm publish"]) expect(await lone(line), line).toBe("");
 	const { tool } = { tool: p.commands.tool(shellFor("bash"), 60) };
 	await p.points.make(session, 1, never);
 	context.told.splice(0);
-	await tool.run({ command: "echo new > a.txt; rm more/b.txt; echo c > c.txt" }, context);
+	const { text } = await tool.run({ command: "echo new > a.txt; rm more/b.txt; echo c > c.txt" }, context);
+	// It says where that is now.
+	expect(readFileSync(/What it deleted has a copy: more\/b\.txt as (\S+)\.\]/.exec(text)?.[1] ?? "", "utf8")).toBe("b");
 	const told = context.told.flatMap(({ changed = [] }) => changed.map(({ kind, name, state, kept }) => `${kind} ${name} ${state} ${kept}`)).sort();
 	expect(told).toEqual(["file a.txt changed true", "file more/b.txt gone true"]);
 	p.points.ended(session, true);
@@ -287,6 +295,7 @@ test("without git a file is copied before a command writes over it, and goes bac
 	for (let n = 0; n < 2_001; n++) writeFileSync(at(`node_modules/${n}`), "");
 	expect(await lone("python -c \"open('a.txt', 'w').write('x')\"")).toBe("");
 	for (let n = 0; n < 2_001; n++) writeFileSync(at(`more/${n}`), "");
-	expect(await lone("python -c \"open('a.txt', 'w').write('x')\"")).toMatch(/more than 2,?000 files/);
+	expect(await lone("python -c \"open('a.txt', 'w').write('x')\"")).toBe("");
+	expect(await lone("rm -r more")).toMatch(/^`rm -r more`: this would be gone for good: more \(more than 500 files/);
 	await p.commands.end();
 });
