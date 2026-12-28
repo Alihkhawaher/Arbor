@@ -157,7 +157,7 @@ function findGiven(hits: Hits, toSomebody: boolean): void {
 		const [, name, quoted, bare] = found;
 		const [from, to] = partAt(found, quoted === undefined ? 3 : 2);
 		// `token = getToken2(`, `secret: env.KEY_2[`
-		if ((quoted !== undefined || !/[([{$<]/.test(text[to] ?? "")) && isRandom(quoted ?? bare)) hits.add(from, to, /^(?:pass|pwd)/i.test(name) ? "a password" : "a key");
+		if ((quoted !== undefined || !/[([{$<]/.test(text[to] ?? "")) && isRandom(quoted ?? bare) && !isMadeUp(quoted ?? bare)) hits.add(from, to, /^(?:pass|pwd)/i.test(name) ? "a password" : "a key");
 	}
 	if (!toSomebody) return;
 	for (const found of text.matchAll(TOLD)) {

@@ -39,12 +39,12 @@ const MADE_UP = /example|sample|placeholder|your|change.?me|dummy|redacted|xxxx|
 /** `sk-your-key-here`: written to show what goes there. */
 export const isMadeUp = (value: string): boolean => MADE_UP.test(value);
 
-/** Letters and digits that no word and no name in a program is made of. */
+/** Letters and digits that no word and no name in a program is made of. Whether it is an example, `isMadeUp` says: nothing in a vault is one. */
 export function isRandom(value: string): boolean {
 	const kinds = value.replace(/[a-z]/g, "a").replace(/[A-Z]/g, "A").replace(/\d/g, "0").replace(/[^aA0]/g, "-");
 	const turns = kinds.split("").filter((kind, at) => at > 0 && kind !== kinds[at - 1]).length;
 	const isMixed = turns * 5 >= value.length || /^[\da-f]{24,}$/i.test(value);
 	// `auth.password_2`, `getToken`, `2026-12-31`: each part is a word or a number.
 	const isNamed = value.split(/[._\-/:@#]/).every((part) => /^(?:\d{0,4}|[a-z]+)$/i.test(part));
-	return value.length >= 8 && new Set(value).size > 5 && /\d/.test(value) && /[a-z]/i.test(value) && isMixed && !isNamed && !value.includes("://") && !isMadeUp(value);
+	return value.length >= 8 && new Set(value).size > 5 && /\d/.test(value) && /[a-z]/i.test(value) && isMixed && !isNamed && !value.includes("://");
 }

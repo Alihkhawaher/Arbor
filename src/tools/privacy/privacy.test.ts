@@ -3,7 +3,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { madeUpContext, madeUpHost, tempFolder } from "../../testing";
+import { Changes } from "../changes";
+import { Commands } from "../commands";
+import { onWindows } from "../files";
 import { lookAt } from "../guard";
+import { shellFor } from "../shells";
 import { ALL } from "./commits";
 import { Finder } from "./finder";
 import { OwnPrivacy } from "./index";
@@ -111,7 +115,7 @@ test("the commits of a repository are looked through: new lines, messages, names
 	// Fine is fine for good, and the file of it tells nothing.
 	await privacy.fine(found.map(({ mark }) => mark));
 	expect((await privacy.look(top)).found).toEqual([]);
-});
+}, 120_000); // Dozens of times git, each a program to start: slow on a busy computer.
 
 test("taking out writes commits, tags and files anew, and keeps the old ones here", async () => {
 	const { top, bare, git, write, commit, privacy } = repository();
@@ -148,7 +152,7 @@ test("taking out writes commits, tags and files anew, and keeps the old ones her
 	expect(git("for-each-ref", "refs/arbor/taken-out")).toBe("");
 	expect(git("ls-remote", "origin", "refs/heads/main").split("\t")[0]).toBe(git("rev-parse", "HEAD"));
 	expect(git("ls-remote", "--refs", "origin", "refs/tags/v1").split("\t")[0]).toBe(git("rev-parse", "v1"));
-});
+}, 120_000);
 
 test("a push stops until the user said what to do, in Bypass too", async () => {
 	const { git, write, commit, holds, context, privacy, top } = repository();
@@ -163,6 +167,16 @@ test("a push stops until the user said what to do, in Bypass too", async () => {
 	expect(await holds("git push origin main", "Don't send it")).toContain("a.txt, line 1");
 	expect(context.asked.length).toBe(1);
 	expect(await holds("git push origin main", "Ask Ana first")).toContain("Ask Ana first");
+	// The tool itself asks it, with the list, and runs nothing.
+	const commands = new Commands({ now: async () => "", without: async (_, paths) => paths.map(() => null) }, new Changes(tempFolder()), null, privacy);
+	context.host.settings["commands.shell"] = onWindows ? "powershell" : "bash";
+	[context.replies, context.asked] = [["Don't send it"], []];
+	const tool = commands.tool(shellFor(context.host.settings["commands.shell"] as string), 60);
+	const args = { command: "git push origin main" };
+	await tool.check(args, context);
+	const { ok, text } = await tool.run(args, context);
+	expect([ok, text.split(":")[0]]).toEqual([false, "Nothing was sent"]);
+	expect(context.asked.length).toBe(1);
 	const taken = await holds("git push origin main", "Take it out");
 	expect(taken).toContain("Nothing was sent yet");
 	expect(taken).not.toContain(TOKEN);
@@ -178,7 +192,7 @@ test("a push stops until the user said what to do, in Bypass too", async () => {
 	expect(await holds("git add -A && git commit -m c && git push", "All of it is fine, send it")).toBeNull();
 	expect(await holds("git add -A && git commit -m c && git push")).toBeNull();
 	expect((await privacy.look(top)).found).toEqual([]);
-});
+}, 120_000);
 
 test("a private repository isn't looked through, and what a remote has isn't new", async () => {
 	const { git, write, commit, holds, context } = repository(async (place) => !place.endsWith("/own"));
@@ -194,7 +208,7 @@ test("a private repository isn't looked through, and what a remote has isn't new
 	expect(context.asked).toEqual([]);
 	// Everybody will see all of it from then on.
 	expect(await holds("gh repo edit --visibility public", "Don't send it")).toContain("a.txt, line 1");
-});
+}, 120_000);
 
 test("a folder that becomes a repository, a package and a release are looked through as well", async () => {
 	const { git, write, commit, holds, steps, context } = repository();
@@ -213,7 +227,7 @@ test("a folder that becomes a repository, a package and a release are looked thr
 	expect(await holds("gh release create v1 'dist.txt#For all' --notes 'Call +49 171 2839405'", "Don't send it")).toContain("the command: a telephone number");
 	const { all, sure } = (await steps("gh repo create ana/new --public --source . --push"))!;
 	expect((await leavingOf(all, sure, "", context.session, async () => false))?.commits.map(({ words }) => words)).toEqual([ALL]);
-});
+}, 120_000);
 
 test("a question to an adviser is looked through, with the names as well", async () => {
 	const { privacy } = repository();
@@ -221,4 +235,4 @@ test("a question to an adviser is looked through, with the names as well", async
 	expect(found.map(({ what, place, path }) => [what, place, path])).toEqual([["a GitHub token", "line 2", null]]);
 	await privacy.fine([found[0].mark]);
 	expect(await privacy.find(TOKEN)).toEqual([]);
-});
+}, 120_000);

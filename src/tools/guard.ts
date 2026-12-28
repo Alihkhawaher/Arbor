@@ -63,7 +63,7 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 	const inPlan = `Plan mode runs only commands that are known to change nothing, and ${unknown || "this one"} isn't. Look with the other tools, or put it into the plan.`;
 	if (words > MOST_WORDS && asking !== "bypass") {
 		const why = `The command has ${words.toLocaleString("en-US")} words, more than Arbor looks through`;
-		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
+		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [], steps: { all: steps.flatMap(withStarted), sure: false } };
 	}
 	await openAliases(steps);
 	followPipes(steps, where);
@@ -90,7 +90,7 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 		const gone = await goneOf(line, started, sure && words <= MOST_WORDS, where, copies, bin, (path) => keeps !== undefined && isSkill(where, path));
 		const [over, { to }] = [await lossesOf(started, line, where, keeps ? besides(copies, where) : copies), await leavesOf(started, where)];
 		const isElse = (path: string) => !gone.held.includes(path) && !gone.own.includes(path) && (!keeps || isFar(path) || !isSkill(where, path));
-		return { needs: gone.needs, inPlan, copy: gone.held, own: gone.own, over: over.copy.filter(isElse), undo: [...gone.undo, ...over.undo], keeps, ...(to.length ? { to } : {}) };
+		return { needs: gone.needs, inPlan, copy: gone.held, own: gone.own, over: over.copy.filter(isElse), undo: [...gone.undo, ...over.undo], keeps, steps: { all: started, sure: sure && words <= MOST_WORDS }, ...(to.length ? { to } : {}) };
 	}
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
