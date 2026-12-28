@@ -35,7 +35,7 @@ function commonStart(one, other) {
 	return at
 }
 
-export async function startServer({ port = 0, pace = 1, context = 200_000, key = "", models = ["birch-small", "birch-large"] } = {}) {
+export async function startServer({ port = 0, pace = 1, context = 200_000, key = "", models = ["birch-small", "birch-large"], levels = null } = {}) {
 	const scripts = new Map()
 	const holds = new Set()
 	const server = {
@@ -142,14 +142,15 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		if (server.loads && !(server.loads === "list" && pathname === "/v1/models")) return refuse(503, "Loading model", "unavailable_error")
 		if (pathname === "/health") return json(200, { status: "ok" })
 		if (pathname === "/props") {
-			return json(200, { default_generation_settings: { n_ctx: server.context }, modalities: { vision: true, audio: false }, total_slots: 4 })
+			return json(200, { default_generation_settings: { n_ctx: server.context }, modalities: { vision: true, audio: false }, total_slots: 4,
+				...(levels && { chat_template: "enable_thinking", chat_template_caps: { reasoning_effort_levels: levels } }) })
 		}
 		if (pathname === "/v1/models") {
 			const media = [["made-up-picture", "/v1/images/generations"], ["made-up-voice", "/v1/audio/speech"], ["made-up-ears", "/v1/audio/transcriptions"]]
 			return json(200, {
 				object: "list", has_more: false,
 				data: [
-					...server.models.map((id) => ({ id, type: "model", object: "model", owned_by: "llamacpp", meta: { n_ctx: server.context, n_ctx_train: 262_144 } })),
+					...server.models.map((id) => ({ id, type: "model", object: "model", owned_by: "llamacpp", ...(levels && { status: { value: "loaded" } }), meta: { n_ctx: server.context, n_ctx_train: 262_144 } })),
 					...(request.headers["anthropic-version"] ? [] : media.map(([id, endpoint]) => ({ id, object: "model", media: { endpoint, loaded: true } }))),
 				],
 			})
