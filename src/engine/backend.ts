@@ -3,14 +3,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
-	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
+	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type ToolItem,
 } from "../api";
 import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
 import { settingOf } from "./history";
-import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
+import { type Entry, Log, type MessageEntry, readItem } from "./log";
 import { dayOf, titleOf } from "./prompt";
 import { type Kept, samePath } from "./store";
 import { COMMANDS } from "./talk";
@@ -22,17 +22,6 @@ const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
-
-	/** Names the files that a restore left as they are. */
-	const left = (stayed: Stayed[]): string[] =>
-		(["changed", "unclear", "noCopy"] as const).flatMap((why) => {
-			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
-			if (!names.length) return [];
-			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
-			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
-			const since = why === "noCopy" ? `there is no copy of ${them}` : `something else ${why === "changed" ? "changed" : "may have changed"} ${them}`;
-			return [`Left as ${as}, since ${since}: ${some}`];
-		});
 
 	async function remove(id: string) {
 		const { own, folder: at } = store.session(id);
@@ -132,7 +121,6 @@ export function makeBackend(core: Core): Backend {
 			talk.turn?.stop();
 		},
 		sendNow: () => Promise.reject(new Error("This isn't built yet.")),
-		rewind: () => Promise.reject(new Error("This isn't built yet.")),
 		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
@@ -154,62 +142,9 @@ export function makeBackend(core: Core): Backend {
 			else core.begin(talk, "compact");
 		},
 
-		async restore(id, item, { files, chat }) {
-			if (!files && !chat) return [];
-			const stayed = await core.whileAtRest(id, async () => {
-				const message = findMessage(store.log(id), item);
-				if (!message) throw new Error("There is no such message in this chat.");
-				const back = files ? await core.checkpoints.restore(core.info(id), item) : null;
-				if (files && !back) throw new Error("There is no copy of the files from before this message.");
-				const stayed = back?.stayed ?? [];
-				const talk = core.talk(id);
-				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
-				const rules = await core.history.rulesBefore(id, item, files);
-				if (back) core.history.back(id, item, `Brought back the files from before "${titleOf(message.text, message.files)}"`, { ...back, changed: [...back.changed, ...rules.changed] });
-				core.write(talk, (log) => {
-					const { last } = log;
-					const number = log.next++;
-					const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...rules.says, ...left(stayed)].join(". ");
-					const note = { id: number, at: Date.now(), text };
-					const failed = chat && store.failed.has(id);
-					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), ...(rules.set && { rules: rules.set }), note });
-					core.canUndo(talk, last, false);
-					if (chat) {
-						talk.change({ type: "cut", from: item });
-						store.failed.delete(id);
-					}
-					talk.show({ type: "note", level: "info", ...note, undo: true });
-				});
-				return stayed.map(({ path }) => path);
-			});
-			core.update(id, chat ? { usage: null } : {}); // Other programs hear of it by that, too.
-			return stayed;
-		},
-		async undoRestore(id) {
-			const stayed = await core.whileAtRest(id, async () => {
-				const talk = core.talk(id);
-				const last = core.write(talk, (log) => log.last);
-				if (last?.t !== "back")
-					throw new Error(
-						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
-					);
-				const back = last.files ? await core.checkpoints.undo(core.info(id)) : null;
-				const stayed = back?.stayed ?? [];
-				const rules = await core.history.rulesAgain(last.rules);
-				if (back) core.history.back(id, last.note?.id ?? 0, "Took back the last restore of the files", { ...back, changed: [...back.changed, ...rules.changed] });
-				core.write(talk, (log) => log.add({ t: "forth" }));
-				const { note } = last;
-				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
-				if (last.to !== null) {
-					talk.anew();
-					if (last.failed) store.failed.add(id);
-				}
-				for (const text of [...rules.says, ...left(stayed)]) core.note(id, text);
-				return stayed.map(({ path }) => path);
-			});
-			core.update(id, {});
-			return stayed;
-		},
+		rewind: (id, item) => core.rewinder.look(id, item),
+		restore: (id, item, what, seen) => core.rewinder.restore(id, item, what, seen),
+		undoRestore: (id) => core.rewinder.undo(id),
 
 		chatFile: async (id, as) => chatFile(core, id, as),
 		projects: async () => store.projects.whole(),

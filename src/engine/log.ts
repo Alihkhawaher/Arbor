@@ -60,11 +60,19 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `rules`: the user's own that it put back, and what they were until then. `note`: what the page shows of it; Arbor 5.0 wrote none. */
-	| { t: "back"; to: number | null; files: boolean; failed?: boolean; rules?: [now: string, was: string]; note?: { id: number; at: number; text: string } }
-	| { t: "forth" }; // Takes the `back` before it back.
+	/** Taken back to before this item; null: only the files. */
+	| ({ t: "back"; to: number | null } & Turning)
+	/**
+	 * Takes the last `back` or `forth` before it back: the chat is as it was right before that one, without what came since. `again`: that
+	 * one was a `forth`, so what it had taken back counts again. Without a `note` it is of Arbor before 5.0.13, and nothing had come since.
+	 */
+	| ({ t: "forth"; again?: boolean } & Turning);
+/** `failed`: the last turn had failed until then. `rules`: the user's own, what they were until then and what they are since. `what`: `note` without its details. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+type Turning = { files?: boolean; failed?: boolean; rules?: [was: string, now: string]; what?: string; note?: { id: number; at: number; text: string } };
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
+/** Where the chat went back or forth. */
+export type Turned = Extract<Line, { t: "back" | "forth" }>;
 
 export const INTERRUPTED =
 	"This call was stopped before its end. What it did until then is not known: look before you do it again.";
@@ -82,57 +90,68 @@ export function idOf(entry: Entry): number {
 	return "id" in entry ? entry.id : 0;
 }
 
-/** What a restore's note says once that was undone. */
-export const undone = (text: string) => `Undone: ${text}`;
-
 /**
  * The entries of a chat from the last one on, without what was taken back, until `take` returns true. A restore comes as its note, and
  * goes to `back` when it has none.
  */
 function walk(path: string, take: (entry: Entry) => boolean | void, back?: (line: Back) => void) {
 	let gone = Number.POSITIVE_INFINITY;
-	let isUndone = false;
-	let isLast = true; // As in `LogFile`: nothing but notes came after it.
+	let isOut = false; // All from here back to the last `back` or `forth` left the chat, and that one with it.
+	let isUndone = false; // By a `forth` of an older Arbor: that `back` stays with its note.
+	let isLast = true; // Only the last one can be taken back.
+	let isNext = false; // Right before what left: a `forth` there is told of by the one that is back.
 	readBack(path, (line: Line) => {
-		if (line.t === "note") return line.id < gone && take(line);
-		const undo = isLast && line.t === "back";
+		const isTurn = line.t === "back" || line.t === "forth";
+		if (isOut) {
+			isOut = !(isNext = isTurn);
+			return false;
+		}
+		const wasNext = isNext;
+		isNext = false;
+		if (!isTurn) return line.t !== "session" && idOf(line) < gone && take(line);
+		const { note } = line;
+		const undo = isLast && note !== undefined;
 		isLast = false;
-		if (line.t === "forth") isUndone = true;
-		else if (line.t === "session") return false;
-		else if (line.t === "back") {
-			const { to, note } = line;
-			const isShown = note && note.id < gone;
+		const isShown = note && note.id < gone && !(wasNext && line.t === "forth");
+		let text = note?.text;
+		if (line.t === "forth") [isOut, isUndone] = [note !== undefined, !note];
+		else {
 			if (!note && !isUndone && line.next <= gone) back?.(line);
-			if (!isUndone && to !== null) gone = Math.min(gone, to);
-			const text = note && isUndone ? undone(note.text) : note?.text;
+			if (isUndone) text = `Undone: ${text}`;
+			else if (line.to !== null) gone = Math.min(gone, line.to);
 			isUndone = false;
-			return isShown && take({ t: "note", level: "info", ...note, text: text!, undo });
-		} else if (idOf(line) < gone) return take(line);
-		return false;
+		}
+		return isShown && take({ t: "note", level: "info", ...note, text: text!, undo });
 	});
 }
 
-/** Only to add to: it knows the next number and the last line, no more. */
+/** The last time the chat went back or forth, which can be taken back. */
+export function lastBack(path: string): Turned | null {
+	let last: Turned | null = null;
+	readBack(path, (line: Line) => {
+		if (line.t !== "back" && line.t !== "forth") return false;
+		// An older Arbor's way forth ended it.
+		if (line.t === "back" || line.note) last = line;
+		return true;
+	});
+	return last;
+}
+
+/** Only to add to: it knows the next number, no more. */
 export class LogFile {
 	next = 1;
-	last: Entry | null = null; // Notes don't count: they are for the user only.
 	readonly #lines: Lines;
 
 	constructor(readonly path: string) {
 		this.#lines = new Lines(path);
-		let known = false;
 		readBack(path, (line: Line) => {
-			if (!known) this.next = line.next ?? 1;
-			known = true;
-			if (line.t === "note") return false;
-			this.last = line;
+			this.next = line.next ?? 1;
 			return true;
 		});
 	}
 
 	add(entry: Entry) {
 		this.#lines.add({ next: this.next, ...entry });
-		if (entry.t !== "note") this.last = entry;
 	}
 
 	close() {
@@ -402,6 +421,23 @@ export function readItems(
 	});
 	const all = [...items.values()].sort((a, b) => a.id - b.id);
 	return { items: all.slice(-most), more: all.length > most };
+}
+
+/** The items from this number on, the oldest first. */
+export function itemsSince(path: string, from: number): Item[] {
+	const items = new Map<number, Item>();
+	walk(path, (entry) => {
+		for (const item of rowsOf(entry, false, false)) if (item.id >= from && !items.has(item.id)) items.set(item.id, item);
+		return (entry.t === "answer" || entry.t === "message") && idOf(entry) < from;
+	});
+	return [...items.values()].sort((a, b) => a.id - b.id);
+}
+
+/** Whether a call that started this session, or wrote to it, still is in the chat. */
+export function hasSession(path: string, session: string): boolean {
+	let has = false;
+	walk(path, (entry) => (has = entry.t === "result" && entry.session === session));
+	return has;
 }
 
 /** One item with all of it. */

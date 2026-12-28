@@ -175,7 +175,6 @@ export class Turn {
 		try {
 			this.log = new Log(this.core.store.log(this.talk.id));
 			this.talk.goesOn(this.log);
-			this.core.canUndo(this.talk, this.log.last, false);
 			this.#tellNotes();
 			await this.#work();
 		} catch (error) {

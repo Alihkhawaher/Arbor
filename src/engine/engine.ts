@@ -13,14 +13,15 @@ import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { baseOf, makeFolder } from "./folders";
 import { History } from "./history";
 import { Gate } from "./hooks";
-import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
+import { allItems, hasSession, lastBack, lastWords, Log, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
 import { Rules, type Way } from "./rules";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
+import { Rewinder } from "./rewind";
 import { type Kept, Store } from "./store";
 import { BETWEEN, COMMANDS, type Queued, Talk } from "./talk";
-import { type How, type Outcome, Turn } from "./turn";
+import { type How, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
 const FOLLOW = 2_000;
@@ -70,6 +71,7 @@ export class Core {
 	readonly secrets: Secrets;
 	readonly host: Host;
 	readonly history: History;
+	readonly rewinder: Rewinder;
 	readonly rules: Rules;
 	readonly once: boolean;
 	readonly bypass = new Bypass(this);
@@ -108,12 +110,14 @@ export class Core {
 			// The file is broken or the disk full, which is told where it matters more.
 		}
 		this.history = new History(this);
+		this.rewinder = new Rewinder(this);
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
 		this.#timer.unref();
 		for (const source of this.sources) source.start?.(this.host);
 		this.bypass.follow();
+		this.rewinder.mend();
 	}
 
 	// ---- Events
@@ -169,6 +173,7 @@ export class Core {
 				if (files[n] !== before[n]) this.#tellChanged(what);
 			});
 			this.bypass.follow();
+			this.rewinder.mend();
 		} catch {
 			// The disk is busy or gone for a moment: the next look finds it.
 		}
@@ -495,7 +500,7 @@ export class Core {
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
 		if (turn.isAside ? turn.afterFailure : typeof turn.outcome === "object") this.store.failed.add(talk.id);
-		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
+		talk.ended = turn.outcome;
 		if (typeof turn.outcome === "object" && !turn.settled) {
 			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
 			if (turn.log) talk.last = Math.max(talk.last, turn.log.next - 1);
@@ -521,15 +526,17 @@ export class Core {
 			}
 		}
 		if (turn.items.some(({ type }) => type === "tool")) this.history.turnEnded(talk.id, new Set([...turn.copies, turn.message]));
-		this.#report(talk, turn.outcome);
+		this.#report(talk);
 		// With a disk that fails, what waits would begin turns without end.
 		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
-	#report(talk: Talk, outcome: Outcome) {
+	#report(talk: Talk) {
+		const outcome = talk.ended;
 		const { id, title, parent } = this.store.session(talk.id);
 		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
+		if (parent && this.store.has(parent) && this.#isForgotten(parent, id)) return;
 		talk.owes = false;
 		talk.owed = typeof outcome === "object";
 		if (!parent || !this.store.has(parent)) return;
@@ -542,6 +549,20 @@ export class Core {
 		this.send(parent, { text, files: [] }, { by: "session", session: id }, lead);
 	}
 
+	/** Whether the chat went back to before it started this one: it knows nothing of it, and gets the report only when it goes forth again. */
+	#isForgotten(parent: string, id: string): boolean {
+		const log = this.store.log(parent);
+		return !hasSession(log, id) && (lastBack(log)?.note?.at ?? 0) > this.store.session(id).created;
+	}
+
+	/** This chat went forth again, and may know sessions once more whose reports it hasn't got. */
+	reportTo(parent: string) {
+		for (const { id } of this.store.sessions().filter((one) => one.parent === parent)) {
+			const talk = this.#talks.get(id);
+			if (talk?.owes && !talk.turn && !talk.jobs.size) this.#report(talk);
+		}
+	}
+
 	/** A line for the user. */
 	note(id: string, text: string, level: NoteItem["level"] = "info", way: Way = {}) {
 		const talk = this.talk(id);
@@ -551,18 +572,6 @@ export class Core {
 			log.add({ t: "note", ...note });
 			talk.show({ type: "note", ...note });
 		});
-	}
-
-	/** The last restore of a chat, if nothing came after it, can be undone from now on, or can't any more: its note says so. */
-	canUndo(talk: Talk, last: Entry | null | undefined, undo: boolean) {
-		if (last?.t === "back" && last.note) talk.change({ type: "set", id: last.note.id, fields: { undo } });
-	}
-
-	/** Nothing is undone while the session works, here or in another program. */
-	#withUndo(id: string, items: Item[]): Item[] {
-		const state = this.#state(id, new Set());
-		if (state !== "working" && state !== "waitsForYou") return items;
-		return items.map((item) => (item.type === "note" && item.undo ? { ...item, undo: false } : item));
 	}
 
 	/** Adds to the chat of a session that rests. */
@@ -601,12 +610,11 @@ export class Core {
 		const before = talk.left;
 		this.#look(talk);
 		if (before.length || talk.left.length) this.tell({ type: "session", info: this.info(id) });
-		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
+		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
 	}
 
 	older(id: string, before: number) {
-		const { items, more } = readItems(this.store.log(this.store.session(id).id), before, PAGE);
-		return { items: this.#withUndo(id, items), more };
+		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
 	}
 
 	// ---- What parts may ask
@@ -639,7 +647,7 @@ export class Core {
 	/** A job that ends sends its message right after, as a rule: then the turn it begins makes the report. */
 	#reportLater(talk: Talk) {
 		setTimeout(() => {
-			if (!talk.turn && talk.owes && this.store.has(talk.id)) this.#report(talk, "done");
+			if (!talk.turn && talk.owes && this.store.has(talk.id)) this.#report(talk);
 		}, 1_000).unref();
 	}
 

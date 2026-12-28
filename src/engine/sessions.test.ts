@@ -199,7 +199,6 @@ test("back to a message and forth again, with the files and without", async () =
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${both}`]);
 	await it.backend.undoRestore(id);
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${both}`]);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
 	await it.backend.restore(id, second, { files: false, chat: true });
 	await it.backend.send(id, { text: "Three", files: [] });
 	await it.rests(id);
@@ -222,8 +221,7 @@ test("the chat names the files that a restore left as they are, and the restore 
 	expect(await it.backend.restore(id, second, { files: true, chat: true })).toEqual(["a.ts", "b.ts", "c.ts"]);
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${said}`]);
 	expect(await it.backend.undoRestore(id)).toEqual(["a.ts"]);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${said}`, "note: Left as it is, since something else changed it: a.ts"]);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", 'note: Undone: The chat and the files are as they were before the message "Two". Left as it is, since something else changed it: a.ts']);
 	expect(await it.backend.restore(id, second, { files: false, chat: true })).toEqual([]);
 });
 
@@ -304,18 +302,16 @@ test("a restore's note says whether it can be undone: on an open page, in a chat
 	await it.rests(id);
 	await all(false, true);
 	await (await kit([], [], { data: it.data })).backend.undoRestore(id);
-	await all(false, false);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	// The first one still is as it was, and that the second was undone can be taken back.
+	await all(false, true);
 	await it.backend.restore(id, second, { files: false, chat: true });
 	await all(true);
-	// The chat goes on: from the first moment it can't be undone.
+	// The chat goes on: it can be undone all the same, but not while it works.
 	await it.backend.send(id, { text: "Three", files: [] });
-	await all(false);
 	await fails(it.backend.undoRestore(id), "working");
 	gate.open();
 	await it.rests(id);
-	await all(false);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	await all(true);
 }, 30_000);
 
 test("a session that is taken away lies in the trash with its sub sessions", async () => {

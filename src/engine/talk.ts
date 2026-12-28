@@ -17,7 +17,7 @@ import {
 	type ToolItem,
 } from "../api";
 import type { LogFile } from "./log";
-import type { Turn } from "./turn";
+import type { Outcome, Turn } from "./turn";
 
 /** A streamed piece waits so long for the next ones, in ms. */
 const GATHER = 30;
@@ -38,6 +38,7 @@ export class Talk {
 	/** The items that aren't in the log yet, or not for good. `rev` counts every change of the chat. */
 	readonly live: Chat;
 	turn: Turn | null = null;
+	ended: Outcome = "done"; // How the last one did.
 	clock = 0; // When the turn began, moved on by all the time in which it waited for the user.
 	readonly queue: Queued[] = [];
 	readonly jobs = new Map<string, { job: Job; stop: () => void; allow?: () => Promise<void> }>();

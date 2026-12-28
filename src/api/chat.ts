@@ -23,8 +23,8 @@ export type ThinkingItem = ItemBase & { type: "thinking"; text: string; took: nu
 /** The older part of the chat was replaced by a summary for the model: tokens before and after. The items stay. `way`: it was taken out, and `summary` is Arbor's note. */
 export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string; way?: "slide" };
 /**
- * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
- * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
+ * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore, or of one taken back,
+ * and `undoRestore` can take that back while the session rests, also after new messages; false once there was another one. `provider`: the turn failed because of this one's server or settings; it may be
  * deleted by now. `session`: it tells of that one, and leads there.
  */
 export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string; session?: string;

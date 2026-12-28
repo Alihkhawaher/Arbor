@@ -434,7 +434,7 @@ test("a restore leaves what came between two changes, and what the user wrote af
 	await it.backend.set("rules.own", "Else.");
 	await it.backend.undoRestore(id);
 	expect(await rules(it)).toBe("Else.");
-	expect((await notes(it, id)).at(-1)?.text).toBe("Your rules stay as they are now: something else changed them since");
+	expect((await notes(it, id)).at(-1)?.text).toBe('Undone: The files are as they were before the message "Two". Your rules stay as they are now: something else changed them since');
 });
 
 test("back in the chat only: the rules stay, and the note says so, but not when they are as they were", async () => {

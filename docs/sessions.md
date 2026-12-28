@@ -136,12 +136,22 @@ stay there until the user empties it. Copies of files from before its messages a
 Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
 back to before it: the files, the chat, or both. Of the files only what this session did goes back.
 
-Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
-restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
-possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it. A failed
-turn that went with the restore is back as well, and can be tried again.
+Arbor looks first and changes nothing: which files go back and what that does to each, which stay as they are and why, and what no copy takes
+back, as data that was sent, a push, something installed, a database, a session that was started. When more files would stay by the time of the
+yes, nothing is done, and it says so.
 
-The chat's file keeps everything; going back is a line in it, too.
+**Files and chat go back together or not at all.** When a file can't be written, what had gone back until then is put forth again. The same happens
+when Arbor or the computer ends in the middle of it: the next start puts it right, and the chat says so.
+
+Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The model
+never reads it. The last restore can be undone at any time, also after a restart, in another window of Arbor and after new messages. Those leave the
+chat then, and what they did to the files goes with them where the restore was one of the files, too. Undoing can be taken back in turn: then they
+are there again. A failed turn that went with the restore is back as well, and can be tried again.
+
+Messages that wait go on waiting. A session that was started in the part that is gone goes on with its work, but its report comes into this chat only
+if that part comes back. Messages from before the chat was made shorter can be gone back to like any other.
+
+The chat's file keeps everything; going back and forth is a line in it, too.
 
 ## The history
 
