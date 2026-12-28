@@ -4169,7 +4169,7 @@ describe("the page", () => {
 		let results = 37_100;
 		await open("done", (program) => {
 			program.values["look.shows"] = [];
-			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
+			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
 		});
 		const fill = () => run<string | null>("(() => { const fill = document.querySelector('.composer .fill'); return fill && (fill.querySelector('[role=progressbar]') ? 'bar ' : '') + fill.textContent; })()");
 		const pick = async (words: string) => {
@@ -4259,7 +4259,7 @@ describe("the page", () => {
 		// A window that is too small for one: nothing to choose, but one from before can be taken away.
 		const small = (limit: number | null) => open("done", (program) => {
 			program.update("done", { limit });
-			program.backend.context = async () => ({ window: 32_000, compactAt: 27_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 } });
+			program.backend.context = async () => ({ window: 32_000, compactAt: 27_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 } });
 		});
 		await small(null);
 		await browser.click(".fill");

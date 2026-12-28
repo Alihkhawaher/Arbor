@@ -3,13 +3,10 @@
  * entry is called; one setting says how much of it there is.
  */
 
-import type { Setting } from "../../api";
+import { OWN, type SearchLevel, type Setting } from "../../api";
 import type { Fields } from "../util";
 import type { McpTool } from "./client";
 import { entryOf } from "./entry";
-
-const LEVEL = "search.level";
-type Level = "off" | "basic" | "full";
 
 /** `search`, `read`: its tools for the two things that the other one can do as well. `key`: where a key of the user's goes. */
 export interface Service { title: string; url: string; search: string; read: string; key: string }
@@ -20,7 +17,7 @@ export const SERVICES: Record<"exa" | "firecrawl", Service> = {
 export const rowOf = ({ url }: Service): Fields => ({ type: "streamableHttp", url });
 
 export const SEARCH: Setting = {
-	key: LEVEL, page: "Web search", label: "Web search", default: "full",
+	key: OWN.search, page: "Web search", label: "Web search", default: "full",
 	kind: { type: "choice", choices: [{ value: "off", label: "Off" }, { value: "basic", label: "Basic" }, { value: "full", label: "Full" }] },
 	help: "Basic: agents search the web. Full: they also read the pages. It runs without asking, with Exa and Firecrawl, which come along and need no "
 		+ "account. What an agent searches for goes to them.",
@@ -34,8 +31,8 @@ export function serviceOf(row: Fields): Service | undefined {
 	return Object.values(SERVICES).find(({ url }) => url === origin + pathname.replace(/\/$/, ""));
 }
 
-export const levelOf = (setting?: (key: string) => unknown): Level => (setting?.(LEVEL) as Level | undefined) ?? "full";
-export const isOffered = (level: Level, { search }: Service, tool: string) => level === "full" || (level === "basic" && tool === search);
+export const levelOf = (setting?: (key: string) => unknown): SearchLevel => (setting?.(OWN.search) as SearchLevel | undefined) ?? "full";
+export const isOffered = (level: SearchLevel, { search }: Service, tool: string) => level === "full" || (level === "basic" && tool === search);
 
 const LONG = 3000, WHOLE = 320;
 /** Firecrawl's tools as they come take 5000 tokens of every request. What is long and may be left out isn't offered; what its page needs is. */
