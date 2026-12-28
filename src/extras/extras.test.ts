@@ -16,7 +16,7 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	const session = madeUpSession();
 	const tools = source.tools(session);
 	expect(tools.map(({ name }) => name)).toEqual([
-		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later", "schedule",
+		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "browser_ads", "continue_later", "schedule",
 	]);
 	// What the browser and the memory give can have words of a page in it, also a new tool of theirs.
 	expect(tools.filter(isOutside)).toEqual(tools.filter(({ kind }) => kind === "browser" || kind === "memory"));
