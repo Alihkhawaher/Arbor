@@ -97,8 +97,10 @@ export function contextUse(core: Core, talk: Talk, log: Log, window: number): Co
  */
 function staying(core: Core, id: string, space: number): { stays: number; most: number } {
 	const most = space / 2;
-	const own = core.store.session(id).stays || Number(core.setting(OWN.stays));
-	return { most, stays: own ? Math.min(own, most) : Math.min(Math.max(KEPT_AT_LEAST, core.store.readSpeed(id) * READ_FOR), space / 4) };
+	const { model, stays } = core.store.session(id);
+	const own = stays || Number(core.setting(OWN.stays));
+	const speed = own || !model ? 0 : core.store.readSpeed(model, id);
+	return { most, stays: own ? Math.min(own, most) : Math.min(Math.max(KEPT_AT_LEAST, speed * READ_FOR), space / 4) };
 }
 
 // ---- Making it shorter

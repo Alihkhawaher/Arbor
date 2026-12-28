@@ -2,7 +2,7 @@
 
 import { resolve } from "node:path";
 import {
-	type Args, type Asking, type Check, covers, type FindPrivate, type ModelRef, type Need, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult,
+	type Args, type Asking, type Check, covers, type FindPrivate, type ModelRef, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult,
 	type ToolSource,
 } from "../api";
 import { ADVISER, Advisers } from "./adviser";
