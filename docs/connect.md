@@ -140,6 +140,9 @@ isn't the session's own. One that doesn't answer holds up neither the others nor
   model reads that behind the message: which there are now for the tools it has.
 - **A kind of work can be turned off at the server** while it runs. It answers 501 then. That isn't tried again: its words stand in the
   chat, and before the next request to that server its list is read anew. What is on again works at once.
+- **`show_media` shows files to the user**: pictures, videos, sounds and PDFs of this computer, one or several, with a caption. They stand
+  large in the chat, to look at or to play. The model gets their names and nothing of what is in them. So nothing asks, but a file on
+  another computer; in Secure it is for the project's files. In the terminal the caption and the paths stand in the row.
 - `read_media` shows the model a picture, a video or a sound. One that takes no videos gets pictures from it at even times. One that
   takes no pictures can have another model look and tell.
 - Videos, most sounds and large pictures need ffmpeg, which the user installs.

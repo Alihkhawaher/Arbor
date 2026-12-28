@@ -68,13 +68,13 @@ export class Hand {
 
 	/** Looks at a call that the user then says no to: it doesn't run. */
 	async refused(name: string, args: Record<string, unknown> = {}, context = this.context()): Promise<string[]> {
-		const { needs = [] } = await (this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool).check(args, context);
+		const { needs = [] } = await (this.tools.tools.find((tool) => tool.name === (name === "show" ? "show_visual" : `browser_${name}`)) as Tool).check(args, context);
 		return needs.map(({ why }) => why);
 	}
 
 	/** Looks at a call, then does it: the user says yes to everything. `between`: what happens while they think. */
 	async whole(name: string, args: Record<string, unknown>, context = this.context(), between?: () => Promise<unknown>): Promise<ToolResult> {
-		const tool = this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool;
+		const tool = this.tools.tools.find((tool) => tool.name === (name === "show" ? "show_visual" : `browser_${name}`)) as Tool;
 		const { needs = [], title } = await tool.check(args, context);
 		[this.needs, this.title] = [needs, title];
 		await between?.();

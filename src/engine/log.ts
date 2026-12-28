@@ -329,8 +329,8 @@ export function sentAs(path: string, id: number): { text: string; files: string[
 	return sent;
 }
 
-function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole, to, left, refusedBy }: ResultEntry): ToolItem {
-	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took, ...(to && { to }), ...(left && { left }), ...(refusedBy && { refusedBy }) };
+function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, show, session, took, whole, to, left, refusedBy }: ResultEntry): ToolItem {
+	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took, ...(show && { show }), ...(to && { to }), ...(left && { left }), ...(refusedBy && { refusedBy }) };
 	return { type: "tool", ...shown, written: 0, ask: null, output: text, cut: whole !== undefined };
 }
 

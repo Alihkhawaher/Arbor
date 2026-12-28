@@ -89,6 +89,23 @@ test("the same bytes go out over turns, a stop, a switch of the mode and a resta
 	expect(notes[1]).toContain("New since this chat began: newer");
 });
 
+test("what a tool shows is for the user: it stands in the row, also after a restart, and the model gets the text alone", async () => {
+	const folder = tempFolder();
+	const file = join(folder, "a.png");
+	writeFileSync(file, "made up");
+	const show = { caption: "The tides", url: "https://example.com/" };
+	const run = (name: string, more = {}) => tool(name, { run: async () => ({ ok: true, text: `${name} is done`, files: [file], ...more }) });
+	const it = await kit([{ calls: [call("shows"), call("reads")] }, { text: "There." }], [run("shows", { show }), run("reads")]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const last = it.models.requests.at(-1)!.messages.at(-1)!;
+	expect(last.role === "results" && last.results.map(({ text, files }) => [text, files.length])).toEqual([["shows is done", 0], ["reads is done", 1]]);
+	const rows = async (from: Kit) => (await from.tools(id)).map((item) => [item.files.length, item.show]);
+	expect(await rows(it)).toEqual([[1, show], [1, undefined]]);
+	await it.engine.close();
+	expect(await rows(await kit([], [], { data: it.data }))).toEqual([[1, show], [1, undefined]]);
+});
+
 test("what the tools name is told at the chat's end when it is another, once, and its beginning stays", async () => {
 	let now = "one";
 	const told: (string | null)[] = [];

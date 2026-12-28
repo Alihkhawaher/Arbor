@@ -163,7 +163,7 @@ const wait = async (is: () => unknown) => {
 
 /** A session at the made-up server, with the tools that it gets once the list is there. */
 async function open(
-	{ takes = ["image"], url = server.url, settings = {}, count = 7 }: {
+	{ takes = ["image"], url = server.url, settings = {}, count = 8 }: {
 		takes?: ModelInfo["takes"]; url?: string; settings?: Fields; count?: number;
 	} = {}
 ) {
@@ -225,6 +225,26 @@ test("files are saved in the session's folder only, and never over another", () 
 		for (const bad of ["a:b", "sub/x:y", "//server/share/x", "NUL"]) expect(() => at(bad)).toThrow();
 });
 
+test("files are shown to the user from anywhere on this computer, and the model gets their names alone", async () => {
+	const { context, call, all, folder } = await open();
+	const other = tempFolder();
+	for (const path of [join(folder, "a.png"), join(folder, "a.html"), join(other, "Tide table.pdf")]) writeFileSync(path, "made up");
+	const show = all().get("show_media")!;
+	const asks = async (paths: unknown, at = context) => (await show.check({ paths }, at)).needs!.map(({ why }) => why);
+	const paths = ["a.png", join(other, "Tide table.pdf")];
+	expect(await asks(paths)).toEqual([]);
+	expect(await call("show_media", { paths, caption: "The tides" })).toEqual({
+		ok: true, text: "The user sees in the chat: a.png, Tide table.pdf", files: [join(folder, "a.png"), paths[1]], show: { caption: "The tides" },
+	});
+	expect((await call("show_media", { paths: "a.png" })).show).toEqual({ caption: "" });
+	const secure = madeUpContext({ ...context.session, asking: "secure" }, context.host);
+	expect([(await asks(["a.png"], secure)).length, (await asks(paths, secure)).length]).toEqual([0, 1]);
+	if (process.platform === "win32") expect((await asks(["\\\\server\\share\\a.png"]))[0]).toContain("another computer");
+	expect((await call("show_media", { paths: [] })).text).toContain("at least one");
+	expect((await call("show_media", { paths: ["a.html"] })).text).toContain("show_visual");
+	expect((await call("show_media", { paths: ["gone.png"] })).text).toContain("There is no file");
+});
+
 test("reading outside of the folder asks, but not for what the user gave", () => {
 	const context = madeUpContext();
 	const other = join(tempFolder(), "a.png");
@@ -241,10 +261,10 @@ test("reading outside of the folder asks, but not for what the user gave", () =>
 test("the tools are those the server has a model for, and the list is the server's own", async () => {
 	const { all, call, media, context, host } = await open();
 	expect([...all().keys()]).toEqual([
-		"read_media", "list_media_models", "generate_image", "edit_image", "generate_speech", "transcribe_audio", "generate_video",
+		"read_media", "show_media", "list_media_models", "generate_image", "edit_image", "generate_speech", "transcribe_audio", "generate_video",
 	]);
 	// What a server says is a word from outside, a file of the user's isn't.
-	expect([...all().values()].filter((tool) => !isOutside(tool)).map(({ name }) => name)).toEqual(["read_media"]);
+	expect([...all().values()].filter((tool) => !isOutside(tool)).map(({ name }) => name)).toEqual(["read_media", "show_media"]);
 	const { text } = await call("list_media_models", {});
 	expect(text.split("\n")).toHaveLength(4);
 	expect(text).toContain(
@@ -261,10 +281,10 @@ test("the tools are those the server has a model for, and the list is the server
 	expect((await call("list_media_models", {})).text).toBe(
 		"The server doesn't say what its models do. Its models: whisper-1, gpt-image-1, gpt-9"
 	);
-	expect([...all().keys()]).toEqual(["read_media", "list_media_models", "generate_image", "edit_image", "transcribe_audio"]);
+	expect([...all().keys()]).toEqual(["read_media", "show_media", "list_media_models", "generate_image", "edit_image", "transcribe_audio"]);
 	expect(named("generate_image")).toBe("The model that does it: gpt-image-1");
 	host.providers = () => [];
-	expect(media.tools(context.session).map(({ name }) => name)).toEqual(["read_media"]);
+	expect(media.tools(context.session).map(({ name }) => name)).toEqual(["read_media", "show_media"]);
 });
 
 test("the first turn with a new provider has its tools, and a server that says nothing costs a short time once", async () => {
@@ -286,7 +306,7 @@ test("the first turn with a new provider has its tools, and a server that says n
 
 	// Saved while Arbor runs, and the first message comes at once.
 	const first = open();
-	expect(await turn(first)).toMatchObject({ tools: 1 });
+	expect(await turn(first)).toMatchObject({ tools: 2 });
 	expect(server.asked).toEqual([]);
 	server.ways.lists = 300;
 	host.providers = () => [provider];
@@ -294,7 +314,7 @@ test("the first turn with a new provider has its tools, and a server that says n
 	await wait(() => server.asked.length);
 	expect(server.asked.length).toBe(1); // Before anybody gathers tools.
 	const began = await turn(first);
-	expect(began.tools).toBe(7);
+	expect(began.tools).toBe(8);
 	expect(began.time).toBeLessThan(1500);
 	expect((await turn(first)).time).toBeLessThan(100);
 	expect(server.asked.length).toBe(1);
@@ -304,12 +324,12 @@ test("the first turn with a new provider has its tools, and a server that says n
 	const second = open();
 	await wait(() => server.asked.length);
 	expect(server.asked.length).toBe(1);
-	expect((await turn(second)).tools).toBe(7);
+	expect((await turn(second)).tools).toBe(8);
 
 	server.ways.lists = "never";
 	const third = open();
 	const off = await turn(third);
-	expect(off.tools).toBe(1);
+	expect(off.tools).toBe(2);
 	expect(off.time).toBeGreaterThan(1500);
 	expect(off.time).toBeLessThan(3000);
 	expect((await turn(third)).time).toBeLessThan(100);
@@ -322,7 +342,7 @@ test("the first turn with a new provider has its tools, and a server that says n
 	// It is there now, and the user saves it again.
 	server.ways.lists = 0;
 	third.renew("providers");
-	expect((await turn(third)).tools).toBe(7);
+	expect((await turn(third)).tools).toBe(8);
 	for (const media of [first, second, third]) media.stop();
 }, 20_000);
 
@@ -331,13 +351,13 @@ test("a server that refused the key is asked again once there is another", async
 	const { media, context, all } = await open({ count: 1 });
 	await media.ready(context.session);
 	await wait(() => server.asked.length);
-	expect(all().size).toBe(1);
+	expect(all().size).toBe(2);
 	server.ways.locked = false;
 	await media.ready(context.session);
-	expect(all().size).toBe(1); // Not before something changed: it would be refused again.
+	expect(all().size).toBe(2); // Not before something changed: it would be refused again.
 	media.renew("vault");
 	await media.ready(context.session);
-	expect(all().size).toBe(7);
+	expect(all().size).toBe(8);
 	const { length } = server.asked;
 	media.renew("vault"); // What has answered isn't asked again for every change.
 	media.renew("settings");
@@ -353,7 +373,7 @@ test("a media server typed into the settings is asked at once", async () => {
 	host.setting = (key) => (key === "media.server" ? server.url : setting(key));
 	media.renew("settings");
 	await media.ready(context.session);
-	expect(all().size).toBe(7);
+	expect(all().size).toBe(8);
 	media.stop();
 });
 
@@ -383,7 +403,7 @@ async function beside(urls: Record<string, string>, setting = "") {
 
 test("a provider that says it makes media serves every session, with its own key, and one that only lists names doesn't", async () => {
 	const { names, call, media } = await beside({ omni: server.url });
-	expect(names()).toHaveLength(7);
+	expect(names()).toHaveLength(8);
 	expect((await call("list_media_models")).text).toMatch(/^painter: /); // One server: nobody has to be told apart.
 	for (const model of ["painter", "omni/painter"]) {
 		expect(await call("generate_image", { prompt: "A cat", model })).toMatchObject({ ok: true });
@@ -392,7 +412,7 @@ test("a provider that says it makes media serves every session, with its own key
 	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
 	server.ways.unnamed = true;
 	const other = await beside({ omni: server.url });
-	expect(other.names()).toEqual(["read_media"]);
+	expect(other.names()).toEqual(["read_media", "show_media"]);
 	const { length } = server.asked;
 	other.names(); // It said that it has none, so not every turn asks it again.
 	expect(server.asked.length).toBe(length);
@@ -404,7 +424,7 @@ test("several media servers: the one in the settings goes first, the list says w
 	for (const one of [second, third]) await one.start();
 	await vault.set("media/key", "key-of-the-setting", "the test");
 	const { call, names, media } = await beside({ omni: server.url, studio: third.url }, second.url);
-	expect(names()).toHaveLength(7);
+	expect(names()).toHaveLength(8);
 	const { text } = await call("list_media_models");
 	expect(text.split("\n").map((line) => line.split(":")[0])).toEqual(
 		["media", "omni", "studio"].flatMap((name) => ["painter", "speaker", "ears", "filmer"].map((id) => `${name}/${id}`))
@@ -501,15 +521,15 @@ test("a media server at the address of a provider has that one's key as long as 
 test("in Secure there is no media server of the user's network, but the one that its model is on", async () => {
 	for (const [urls, setting] of [[{ omni: server.url }, ""], [{}, server.url]] as const) {
 		const { media, host, names } = await beside(urls, setting);
-		expect(names()).toHaveLength(7);
+		expect(names()).toHaveLength(8);
 		const secure = madeUpContext({ model: { provider: "chat", model: "own" }, asking: "secure" }, host);
-		expect(media.tools(secure.session).map(({ name }) => name)).toEqual(["read_media"]);
+		expect(media.tools(secure.session).map(({ name }) => name)).toEqual(["read_media", "show_media"]);
 		// The switch came during a turn, with the tools that it began with.
 		const { length } = server.asked;
 		const make = media.tools(madeUpSession({ model: { provider: "chat", model: "own" } })).find(({ name }) => name === "generate_image")!;
 		expect((await make.run({ prompt: "A cat", model: "painter" }, secure)).ok).toBe(false);
 		expect(server.asked.length).toBe(length);
-		if (urls.omni) expect(media.tools(madeUpSession({ model: { provider: "omni", model: "x" }, asking: "secure" }))).toHaveLength(7);
+		if (urls.omni) expect(media.tools(madeUpSession({ model: { provider: "omni", model: "x" }, asking: "secure" }))).toHaveLength(8);
 		media.stop();
 	}
 });

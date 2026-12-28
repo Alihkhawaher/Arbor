@@ -12,6 +12,7 @@ import { kindOf, sizeOf } from "./kinds";
 import { type Job, Offers } from "./offers";
 import { asksToRead, load, look, pathOf, placeFor, save, SAVING } from "./places";
 import { ffmpeg, number, partOf, Reader } from "./read";
+import { showTool } from "./show";
 import { type Medium, type MediaServer, Refused } from "./server";
 
 export const MADE = "media.folder";
@@ -188,10 +189,10 @@ export class MediaTools {
 		this.offers.stop();
 	}
 
-	/** Reading always; the others when the server has a model for it. */
+	/** Reading and showing always; the others when the server has a model for it. */
 	tools(session: SessionInfo): Tool[] {
 		const jobs = this.offers.jobs(session);
-		return [this.reader.tool(), ...(jobs.length ? [this.list()] : []), ...jobs.map((job) => this.make(job, session))];
+		return [this.reader.tool(), showTool(), ...(jobs.length ? [this.list()] : []), ...jobs.map((job) => this.make(job, session))];
 	}
 
 	/** Which models the tools name, a line for each kind of work. Of a chat that knows some, only of the kinds that it has tools for. */

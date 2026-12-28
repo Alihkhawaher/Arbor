@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tempFolder } from "../../testing";
 import { until } from "../testing.test";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
@@ -52,6 +54,33 @@ inBrowser("in a browser", () => {
 		expect(await fault(hand.use("run", { script: "nothing.here" }))).toContain("nothing is not defined");
 		expect(hand.kept.map(({ text }) => text).join("\n")).toMatch(/GET 404 Fetch .*gone\.json/);
 	}, 40_000);
+
+	test("a page is shown to the user as a picture; the model gets its title, its address, and what is wrong on a page of this computer", async () => {
+		await hand.use("open", { url: web.at("/more") });
+		const { ok, text, files = [], show } = await hand.whole("show", { url: web.at("/") });
+		expect([ok, text, hand.needs]).toEqual([true, `The user sees it in the chat: Made up, ${web.at("/")}`, []]);
+		expect(show).toEqual({ caption: "Made up", url: web.at("/") });
+		expect([...readFileSync(files[0]).subarray(0, 2)]).toEqual([0xff, 0xd8]);
+		// The model's own page is still the one before, and no screen lists the other one.
+		expect(await hand.use("read")).toContain("More of it");
+		await until(() => hand.tabs.pages.size === 1);
+		expect((await hand.whole("show", { url: web.at("/wrong"), caption: "Not yet right" })).show?.caption).toBe("Not yet right");
+		expect(await hand.use("show", { url: web.at("/wrong") })).toContain("What went wrong on it:\n- Console, error: Bad");
+		// A page of others tells nothing of that, and one in the user's network asks nothing, as the model sees nothing of it.
+		expect(await hand.use("show", { url: web.at("/wrong", "shop.example") })).not.toContain("wrong on it");
+		await hand.use("show", { url: web.at("/", "router.lan") });
+		expect(hand.needs).toEqual([]);
+		// A file has what lies beside it; one outside of the folder asks, as reading it does.
+		writeFileSync(join(hand.folder, "tea.js"), "document.title = 'From beside'");
+		writeFileSync(join(hand.folder, "tea.html"), "<script src=tea.js></script>");
+		expect(await hand.use("show", { url: "tea.html" })).toContain("From beside, file://");
+		expect(hand.needs).toEqual([]);
+		const other = join(tempFolder(), "other.html");
+		writeFileSync(other, "<title>Other</title>");
+		expect((await hand.refused("show", { url: other }))[0]).toContain("outside of the session's folder");
+		expect(await fault(hand.use("show", { url: web.at("/tea.csv") }))).toContain("a download and no page");
+		await until(() => hand.tabs.pages.size === 1);
+	}, 60_000);
 
 	test("frames are read and clicked, also those of another site", async () => {
 		const text = await hand.use("open", { url: web.at("/frames") });

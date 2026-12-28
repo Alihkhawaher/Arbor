@@ -18,6 +18,8 @@ const PAGES = 16;
 /** Windows that a session's page may open by itself. */
 const WINDOWS = 8;
 const DOWNLOAD = 100 * 1024 * 1024;
+/** Whose the pages are that `show_visual` takes a picture of: no session's, and no screen lists them. */
+const ASIDE = "aside-";
 /** A browser without a page ends so many ms later. */
 const IDLE = 30_000;
 
@@ -119,6 +121,9 @@ export class Tabs {
 		this.opening = made.catch(() => {});
 		return made;
 	}
+
+	/** For a picture alone. Who takes it closes it, and with it all `of` its owner. */
+	aside = (incognito: boolean): Promise<Page> => this.create(`${ASIDE}${++this.counted}`, incognito);
 
 	private hear(browser: Connection, session: string, method: string, told: Told): void {
 		if (session) {
@@ -252,7 +257,7 @@ export class Tabs {
 
 	/** For the screens. What the user opens is shown at once, and why it fails says the browser's own page. */
 	readonly browser: Browser = {
-		pages: async () => [...this.pages.values()].map((page) => page.info),
+		pages: async () => [...this.pages.values()].filter(({ owner }) => !owner?.startsWith(ASIDE)).map((page) => page.info),
 		open: async (url) => {
 			const to = address(url);
 			const page = await this.create(null);
