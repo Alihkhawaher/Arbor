@@ -8,6 +8,7 @@
  */
 
 import type { Live } from "./models";
+import type { Private } from "./privacy";
 import type { Place } from "./program";
 import type { Origin, SessionInfo } from "./session";
 import type { SecretUse } from "./vault";
@@ -68,8 +69,9 @@ export type Ask =
 	| { type: "approval"; why: string[]; again: string | null; inPerson?: true
 		warns?: true // One of the reasons is `Need.always`: a plain Enter is no yes to it, on a page and in the terminal.
 		commands?: true } // "Don't ask again" is here for any command of the session (`SessionInfo.commands`): what that means has to stand there.
-	/** The user can always type an answer, also where there are options. `models`: one of the user's models is meant, the options are "provider/model": the screen shows its list of them. */
-	| { type: "question"; question: string; options: string[]; models?: true }
+	/** The user can always type an answer, also where there are options. `models`: one of the user's models is meant, the options are "provider/model": the screen shows its list of them.
+	 * `found`: private things that would become public. Each can be opened, and called fine by itself (`Privacy.fine`). */
+	| { type: "question"; question: string; options: string[]; models?: true; found?: Private[] }
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
 	| { type: "secret"; name: string; why: string }
 	/**

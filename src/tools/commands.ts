@@ -9,6 +9,7 @@ import type { Changes } from "./changes";
 import { lookAt, type Look } from "./guard";
 import { keepFolder, keepOwn, settle, type Kept } from "./kept";
 import type { Copies } from "./losses";
+import type { OwnPrivacy } from "./privacy";
 import { Run } from "./run";
 import { shellFor, type ShellProgram } from "./shells";
 import { survivorsIn, writeDown } from "./survivors";
@@ -23,7 +24,7 @@ export class Commands {
 	private readonly asked = new Map<string, Set<string>>();
 	private readonly left = new Set<Left>();
 
-	constructor(private readonly copies: Copies, private readonly changes: Changes) {}
+	constructor(private readonly copies: Copies, private readonly changes: Changes, private readonly privacy: Pick<OwnPrivacy, "holds"> = { holds: async () => null }) {}
 
 	private shell = ({ host }: Pick<ToolContext, "host">) => shellFor(String(host.setting("commands.shell")));
 
@@ -65,6 +66,8 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		// Files may have come or changed since the user said yes.
 		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
 		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
+		const held = look.steps ? await this.privacy.holds(look.steps.all, look.steps.sure, command, context) : null;
+		if (held !== null) return { ok: false, text: held };
 		const undo = [...look.undo];
 		const kept: Kept[] = [];
 		const end = async (goesOn = false) => (await Promise.all(kept.map((one) => settle(this.changes, one, context, goesOn)))).filter(Boolean).join(" ");

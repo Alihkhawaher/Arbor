@@ -73,6 +73,7 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
+| **Something private in what becomes public**: a key, a value of your vault, a person's data in a push, a package, a release ([tools.md](tools.md#before-something-becomes-public)) | asks, with the list | asks, with the list |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
 | The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy, and the user is told; asks where there can't be one, and after something from outside |
