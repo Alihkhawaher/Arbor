@@ -210,6 +210,8 @@ export class ChatScreen implements View {
 			if (ask.commands) this.terminal.print(...block(`"Don't ask again" lets commands run without a question, but for what can't be undone or leaves this computer.${of ? "" : " /auto takes it back."}`, width, "quiet", 2));
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
+			for (const { what, place } of ask.found?.slice(0, 30) ?? []) print([["", `  ${oneLine(place)}`], ["quiet", `  ${oneLine(what)}`]], 4);
+			if (ask.found && ask.found.length > 30) print([["quiet", `  and ${ask.found.length - 30} more`]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));
 		} else if (ask.type === "use") {
 			const what = [ask.label, ask.about].filter(Boolean).join(", ");

@@ -108,6 +108,7 @@ export type Place =
 	| { page: "notices" | "news" } // All notifications; what each version brought.
 	| { page: "sessions" } // The side bar as a page: VS Code's own, or a narrow browser's.
 	| { page: "files"; folder: string | null } // Null: the folder that is open.
+	| { page: "privacy"; folder: string } // What is private in this project's repository.
 	| { page: "browser"; id: string | null; session?: string }; // `session`: beside its chat, with its page.
 
 /** `kept`: what the page gave to `keep` before it was loaded again. `front`: as the event of that name, for VS Code's side bar only. */

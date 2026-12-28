@@ -218,8 +218,9 @@ function findPlaces(hits: Hits): void {
 	}
 	for (const { 0: address, index } of text.matchAll(INNER)) {
 		const parts = address.split(".");
-		const isOfManuals = OF_MANUALS.has(parts[3]) || text[index + address.length] === "/";
-		if (parts.every((part) => Number(part) < 256) && !isOfManuals && isAlone(text, index, index + address.length)) hits.add(index, index + address.length, "an address inside a network", true);
+		const isOfManuals = OF_MANUALS.has(parts[3]) || /^\/\d/.test(text.slice(index + address.length, index + address.length + 2));
+		const isPart = /[\w.]/.test(text[index - 1] ?? "") || /^\.\d/.test(text.slice(index + address.length, index + address.length + 2)); // Of a version, of a longer number.
+		if (parts.every((part) => Number(part) < 256) && !isOfManuals && !isPart) hits.add(index, index + address.length, "an address inside a network", true);
 	}
 	for (const found of text.matchAll(INNER_NAME)) {
 		if (!/cluster\.local|docker/i.test(found[1]) && !isMadeUp(found[1])) hits.add(...partAt(found, 1), "a server inside a network", true);

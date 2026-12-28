@@ -3503,6 +3503,22 @@ describe("the page", () => {
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
+	inPage("private things: each is fine by itself, and all are taken out only after a question that names the remote", async () => {
+		await openAt({ page: "privacy", folder: "/made-up" });
+		await browser.until("document.querySelectorAll('.sheet .row').length === 2");
+		expect(lastCall(made, "privacy.look")).toEqual(["/made-up"]);
+		await browser.click(".sheet .row > button");
+		expect(lastCall(made, "shell.openFile")).toEqual(["/made-up/src/shop.ts", 12]);
+		await press("This is fine");
+		await browser.until("document.querySelectorAll('.sheet .row').length === 1");
+		expect(lastCall(made, "privacy.fine")).toEqual([["a1"]]);
+		await press("Take all of it out…");
+		await browser.until("document.querySelector('dialog')");
+		await press("Here and on origin", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "privacy.takeOut")).toEqual(["/made-up", ["a1", "b2"], true]);
+	});
+
 	inPage("the history: a line opens to before and after, is brought back, is found by words and two filters, and leads to its session", async () => {
 		const lines = () => run<string[]>("[...document.querySelectorAll('[role=group] > .done > button')].map((each) => each.querySelector('.cut').textContent)");
 		const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes(${JSON.stringify(words)}))`;

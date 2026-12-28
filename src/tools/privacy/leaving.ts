@@ -58,9 +58,10 @@ function openOf(adds: Step[], commit: Step, args: string[]): Open {
 		const paths = pieces.filter((piece, at) => at > end || (!piece.text.startsWith("-") && (isAdd || isThere(piece))));
 		return paths.map((piece) => (piece.stars || /^(?:\.$|:)/.test(piece.text) ? null : filesOf(piece, step)));
 	});
-	if (named.includes(null)) return "all";
+	const isAll = hasLetter(args, "a") || args.includes("--all");
+	if (named.includes(null) || (named.length && isAll)) return "all";
 	if (named.length) return named.flatMap((files) => files ?? []);
-	return hasLetter(args, "a") || args.includes("--all") ? "tracked" : "staged";
+	return isAll ? "tracked" : "staged";
 }
 
 /** `sure`: the line could be read whole. Null: nothing of it becomes public. */
@@ -84,15 +85,16 @@ export async function leavingOf(steps: Step[], sure: boolean, text: string, sess
 			if (/^(?:merge|rebase|cherry-pick|checkout|switch)$/.test(sub)) brings.push(...rest.filter((arg) => !arg.startsWith("-")).map((arg) => arg.split(/\.{2,3}/).at(-1) as string));
 			continue;
 		}
-		const [one = "", two = "", third] = names(args);
+		const [one = "", two = ""] = names(args);
 		if (name === "gh") {
 			if (one === "release" && (two === "upload" || (/^(?:create|edit)$/.test(two) && isFinal(name, args)))) releases.push(step);
 			if (one !== "repo" || !isFinal(name, args) || !/^(?:create|new|edit)$/.test(two)) continue;
 			opens = true;
 			const source = args.find((arg) => arg.startsWith("--source="))?.slice(9) ?? args[args.findIndex((arg) => /^(?:-s|--source)$/.test(arg)) + 1 || args.length];
+			const other = names(args).slice(2).find((word) => /^(?:https:\/\/github\.com\/)?[\w.-]+\/[\w.-]+$/.test(word)); // Not "public", a value.
 			const isThis = async (name: string) => (await ask(at, "remote", "get-url", "--all", "origin"))?.split("\n").some((address) =>
-				repository(address, at)?.toLowerCase() === `github.com/${name.replace(/^(?:https:\/\/)?github\.com\//, "").toLowerCase()}`);
-			if (two === "edit" && (!third || (await isThis(third)))) whole.push(at); // Another one's commits aren't here.
+				repository(address, at)?.toLowerCase() === `github.com/${name.replace("https://github.com/", "").toLowerCase()}`);
+			if (two === "edit" && (!other || (await isThis(other)))) whole.push(at); // Another one's commits aren't here.
 			if (two !== "edit" && source) whole.push(filesOf(source, step)?.[0] ?? at);
 		} else if (published(name, args)?.startsWith("the registry")) {
 			const folder = one === "publish" && two ? filesOf(two, step)?.[0] : null; // `npm publish packages/hats`

@@ -13,7 +13,7 @@ import { type IsPublic, leavingOf } from "./leaving";
 const key = (start: string, length: number) => start + "a7Bq9Zx2Lm4Vt8Rk1Ws6Yd3Pf5Hj0Nc".repeat(5).slice(0, length);
 const TOKEN = key("ghp" + "_", 36);
 const OTHER = key("AI" + "za", 35);
-const PASSWORD = "Tr0ub4dor-made-up";
+const PASSWORD = ["Tr0ub4dor", "7Kite", "xq"].join("-");
 
 const finder = (words = "", vault = new Map<string, string>()) => new Finder({ standsIn: async (text) => [...vault].flatMap(([name, value]) => {
 	const from = text.indexOf(value);
