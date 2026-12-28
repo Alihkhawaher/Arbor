@@ -23,7 +23,13 @@ It works on without a page. Whoever closes its tab closes a view, not the work.
 A project is a name and a folder. A session made in it works in that folder and is listed under it. A session can be moved to
 another project; it goes on in the folder it has. Removing a project leaves its sessions.
 
-A session without a project works in the folder that is open in VS Code, or where `arbor` was started.
+A session without a project works in the folder that is open in VS Code, or where `arbor` was started. Where neither is, **a new session gets a
+folder of its own** in `Arbor` in your own folder, or in the one you choose in the settings (*Sessions*):
+
+- It is made with the first message and not before, and has its first words as its name: `Arbor/Fix the login page`. What Windows takes in no name is
+  left out, letters of any language stay, and a name that is taken gets a number.
+- It gets git by itself, if there is git on this computer, so that *Rewind* can take its files back.
+- When the session is deleted the folder stays, unless it is empty and no other session works in it.
 
 ## Messages
 

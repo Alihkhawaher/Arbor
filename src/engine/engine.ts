@@ -3,13 +3,14 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
-	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
-	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
+	type Checkpoints, type CommandRunner, covers, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
+	ModelError, type Models, type NewSession, type NoteItem, type Origin, OWN, type Secrets, type SessionInfo, type Setting,
 	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
 import { Bypass } from "./bypass";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
+import { baseOf, makeFolder } from "./folders";
 import { History } from "./history";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
@@ -18,7 +19,7 @@ import { Rules, type Way } from "./rules";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
-import { BETWEEN, COMMANDS, type Queued, RANK, Talk } from "./talk";
+import { BETWEEN, COMMANDS, type Queued, Talk } from "./talk";
 import { type How, type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
@@ -288,7 +289,22 @@ export class Core {
 		if (parent && this.store.has(parent) && this.info(parent).state !== (this.#told.get(parent) ?? "idle")) this.touch(parent);
 	}
 
-	create(given: NewSession, origin: Origin): SessionInfo {
+	/** As `create`; one that nothing gives a folder has one of its own from here on. */
+	async make(given: NewSession, origin: Origin): Promise<SessionInfo> {
+		if (given.folder || given.parent || given.project) return this.create(given, origin);
+		const folder = makeFolder(baseOf(String(this.setting(OWN.folder))), given.first ?? "");
+		try {
+			await this.checkpoints.begin?.(folder).catch((error) => console.error(`A new session's folder has no git: ${reason(error)}`));
+			if (this.closing) throw new Error("Arbor is closing.");
+			return this.create({ ...given, folder }, origin, true);
+		} catch (error) {
+			await this.checkpoints.clear?.(folder).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** `own`: Arbor made its folder, for it alone. */
+	create(given: NewSession, origin: Origin, own = false): SessionInfo {
 		const parent = given.parent ? this.info(given.parent) : null;
 		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
 		const project = this.store.projects.get().find(({ id }) => id === projectId);
@@ -304,6 +320,7 @@ export class Core {
 			id: newId(),
 			title: given.title?.trim() ?? "",
 			folder: resolve(folder),
+			...(own && { own }),
 			project: project?.id ?? null,
 			origin,
 			parent: parent?.id ?? null,
@@ -637,9 +654,9 @@ export class Core {
 		this.servers.provider(model.provider); // Fails when it is gone.
 		if (this.closing) throw new Error("Arbor is closing.");
 		const most = parent && (from.by !== "elsewhere" || parent.asking === "secure") ? parent.asking : "auto";
-		const asking = parent && given.asking && RANK[given.asking] < RANK[most] ? given.asking : most;
-		const info = this.create(
-			{ ...given, parent: parent?.id, model, asking, mode: parent?.mode === "plan" ? "plan" : given.mode },
+		const asking = parent && given.asking && covers(most, given.asking) ? given.asking : most;
+		const info = await this.make(
+			{ first: message.text, ...given, parent: parent?.id, model, asking, mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);

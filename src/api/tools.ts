@@ -157,7 +157,13 @@ export interface Checkpoints {
 	restore(session: SessionInfo, item: number): Promise<Restored | null>;
 	/** What `restore` would do now, or without an item `undo`. It changes nothing. */
 	look(session: SessionInfo, item: number | null): Promise<Omit<Restored, "mark"> | null>;
-	undo(session: SessionInfo): Promise<Restored>; // Takes the last restore back, once, by the same rule.
+	/**
+	 * Takes the last restore back by the same rule, or the last undo, also when turns came after it. `since`: only one that began then or
+	 * later, also when it isn't through; null when there is none.
+	 */
+	undo(session: SessionInfo, since?: number): Promise<Restored | null>;
+	begin?(folder: string): Promise<void>; // A repository of its own in the folder that Arbor made for a session. Without git nothing happens.
+	clear?(folder: string): Promise<void>; // Its session was deleted: takes that folder away when it is empty, but for such a repository in which the user did nothing.
 	forget(session: string): Promise<void>;
 	/** What the turn after this message, which has ended, changed besides what its calls told by `did`. Null: nobody knows. */
 	changedIn(session: SessionInfo, item: number): Promise<Changed[] | null>;

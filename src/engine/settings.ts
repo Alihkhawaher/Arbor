@@ -1,4 +1,4 @@
-import type { Setting } from "../api";
+import { OWN, type Setting } from "../api";
 import { WORK } from "./prompt";
 
 /** The engine's own settings; the other parts bring theirs. */
@@ -16,6 +16,10 @@ export const SETTINGS: Setting[] = [
 		key: "chat.compactAt", page: "Models", label: "Make a long chat shorter at", default: 85,
 		kind: { type: "number", min: 30, max: 95, step: 5, unit: "% of the context" },
 		help: "Then the model gets a summary in place of the older part. The chat itself keeps everything.",
+	},
+	{
+		key: OWN.folder, page: "Sessions", label: "Folder for new sessions", kind: { type: "folder" }, default: "",
+		help: "A new session without a project gets a folder of its own in it, named after its first words. Empty: the folder \"Arbor\" in your own one.",
 	},
 	{
 		key: "rules.own", page: "Rules", label: "Your rules", kind: { type: "text", lines: true }, default: "",

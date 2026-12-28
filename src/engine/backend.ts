@@ -12,7 +12,7 @@ import { type Core, isFolder } from "./engine";
 import { settingOf } from "./history";
 import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
 import { dayOf, titleOf } from "./prompt";
-import type { Kept } from "./store";
+import { type Kept, samePath } from "./store";
 import { COMMANDS } from "./talk";
 import { templates, useTemplate } from "./templates";
 
@@ -35,6 +35,7 @@ export function makeBackend(core: Core): Backend {
 		});
 
 	async function remove(id: string) {
+		const { own, folder: at } = store.session(id);
 		for (const { id: child, parent } of store.sessions()) if (parent === id) await remove(child);
 		const talk = core.talk(id);
 		await core.hold(talk);
@@ -55,12 +56,15 @@ export function makeBackend(core: Core): Backend {
 		await core.checkpoints
 			.forget(id)
 			.catch((error) => console.error(`The checkpoints of a session could not be removed: ${reason(error)}`));
+		// What is in it is the user's: only an empty one goes.
+		if (own && !store.sessions().some(({ folder }) => samePath(folder) === samePath(at)))
+			await core.checkpoints.clear?.(at).catch((error) => console.error(`A session's empty folder could not be removed: ${reason(error)}`));
 	}
 
 	return {
 		sessions: async () => core.sessions(),
 		async create(session) {
-			const info = core.create(session, { by: "user" });
+			const info = await core.make(session, { by: "user" });
 			if (session.asking === "bypass") core.bypass.chose(info.id, true);
 			if (session.model) servers.chose(session.model);
 			return info;

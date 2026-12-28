@@ -1,14 +1,13 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import type { Args, Asking, Check, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
+import { type Args, type Asking, type Check, covers, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult, type ToolSource } from "../api";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
 import { lastWords, Log, sentAs } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
 import { samePath } from "./store";
-import { RANK } from "./talk";
 
 /** So that sessions can't keep each other busy without end. */
 const MOST_STARTS = { count: 5, within: 10 * 60_000 };
@@ -76,14 +75,14 @@ export class SessionTools implements ToolSource {
 
 	/** Whether this session may tell it nothing. The one that started it always hears it. */
 	#isAbove(to: SessionInfo, { id, asking, parent }: SessionInfo): boolean {
-		return to.id !== id && to.id !== parent && RANK[to.asking] > RANK[asking];
+		return to.id !== id && to.id !== parent && !covers(asking, to.asking);
 	}
 
 	/** What a new session may do. */
 	#permission(args: Args, { asking }: SessionInfo): Asking {
 		const wanted = text(args, "permission").toLowerCase() || asking;
-		if (!Object.hasOwn(RANK, wanted)) throw new Error(`"${wanted}" is no permission. There are: ${Object.keys(RANK).join(", ")}.`);
-		if (RANK[wanted as Asking] > RANK[asking])
+		if (!Object.hasOwn(NAMES, wanted)) throw new Error(`"${wanted}" is no permission. There are: ${Object.keys(NAMES).join(", ")}.`);
+		if (!covers(asking, wanted as Asking))
 			throw new Error(`Not started: this session is in ${NAMES[asking]}, and one that it starts may do no more than itself. Leave \`permission\` out for the same. Only the user gives a session more, in that session.`);
 		return wanted as Asking;
 	}

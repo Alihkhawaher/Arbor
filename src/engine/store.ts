@@ -7,8 +7,8 @@ import { firstLine, Lines, newId, Programs, putAside, readBack, readOn, Shared, 
 import { dayOf } from "./prompt";
 import { COMMANDS } from "./talk";
 
-/** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
-export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure" };
+/** What is kept of a session. `own`: Arbor made its folder. The rest of `SessionInfo` is only known to the program it works in. */
+export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure"; own?: true };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;

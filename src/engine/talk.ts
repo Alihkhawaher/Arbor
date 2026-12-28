@@ -25,8 +25,6 @@ const GATHER = 30;
 export const BETWEEN = 1e-6;
 /** The key of a yes to any command (`SessionInfo.commands`), for which `src/tools` asks. */
 export const COMMANDS = "commands";
-/** Who may do more. No session starts or tells one that may do more than itself. */
-export const RANK: Record<Asking, number> = { secure: 0, auto: 1, bypass: 2 };
 
 export interface Queued {
 	id: string; message: Message; from: Origin;
