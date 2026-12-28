@@ -136,6 +136,7 @@ A folder with a `SKILL.md`: a name and a line about when to use it at the top, t
 and reads one when it fits. They are looked for in `~/.arbor/skills` first, then in the
 project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among those that come with Arbor. So a project can't put its own in
 the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.
+A new session that has no folder yet has no project's.
 
 In Bypass a session may change those in `~/.arbor/skills` without a question ([asking.md](asking.md)). Before a command that names them, all of
 that folder is copied; afterwards only what changed is written down, and the command's result names it. So *Rewind* at the message puts it back,

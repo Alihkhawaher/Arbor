@@ -148,6 +148,7 @@ export interface Shell extends Spelling {
 }
 
 /** The files a session works on. */
+/** `folder` may be empty, for a session that has none yet: nothing is looked up then in the folder that Arbor itself runs in. */
 export interface Workspace {
 	find(folder: string, words: string, most: number): Promise<string[]>; // For "@" in a message; the best first.
 	exist(folder: string, paths: string[]): Promise<(string | null)[]>; // For links in an answer: the whole path, or null.

@@ -79,6 +79,7 @@ export class OwnPrivacy implements Privacy {
 	};
 
 	private async all(folder: string): Promise<Part> {
+		if (!folder) throw new Error("No folder was given to look at."); // Git would take the one that Arbor runs in.
 		const [finder, top] = [this.finder(), await topOf(folder)];
 		if (!top) return { top, words: [], rows: await lookAtFiles(folder, await filesOfNew(folder, NEVER), finder, NEVER) };
 		return { top, words: ALL, rows: [...await lookAtCommits(top, ALL, finder, NEVER), ...await lookAtOpen(top, "all", finder, NEVER)] };
