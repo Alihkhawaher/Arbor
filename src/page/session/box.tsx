@@ -51,7 +51,7 @@ export const MODES = [
 ];
 const ASKING = [
 	{ value: "auto" as const, label: "Auto", tip: "Asks before it changes something, but for what you have allowed" },
-	{ value: "bypass" as const, label: "Bypass", icon: <Zap size={12} fill="currentColor" />, tip: "Doesn't ask. Only what has no copy, or leaves this computer, still asks" },
+	{ value: "bypass" as const, label: "Bypass", icon: <Zap size={12} fill="currentColor" />, tip: "Doesn't ask. Only what is gone for good, or costs money, still asks" },
 	{ value: "secure" as const, label: "Secure", tip: "Only the project folder; no vault, no connectors, no local network" },
 ];
 

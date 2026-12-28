@@ -42,6 +42,17 @@ inBrowser("the browser itself", () => {
 		expect([dead !== "", id === dead]).toEqual([true, false]);
 		await until(() => !one.tabs.pages.has(dead));
 		await one.tabs.browser.close(id);
+		// Beside a chat it is the session's own page: its model hears of it once, and reads it without a question.
+		const beside = await one.tabs.browser.open(web.at("/more"), "beside");
+		expect(beside.session).toBe("beside");
+		const context = one.context("beside");
+		await until(async () => /More of it/.test(await one.use("read", {}, context)) || null);
+		expect(one.needs).toEqual([]);
+		expect((await one.tabs.browser.open(web.at("/"), "beside")).id).toBe(beside.id);
+		await until(() => one.tabs.current("beside")?.title);
+		expect(await one.use("read", {}, context)).toContain("The user opened");
+		expect(await one.use("read", {}, context)).not.toContain("The user opened");
+		one.tabs.forget("beside");
 		// What the user downloads is theirs: it stays when the browser starts anew.
 		await one.tabs.browser.open(web.at("/tea.csv"));
 		const kept = () => readdirSync(one.folder, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("tea list.csv"));

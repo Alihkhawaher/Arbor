@@ -40,6 +40,7 @@ export type ToolItem = ItemBase & {
 	ask: Ask | null;
 	output: string; // While it runs, what it says on the way (its end, see `OUTPUT_KEPT`); then its result.
 	files: string[]; // Pictures, sound, video or pages it made or read, to show in the row.
+	show?: Show;
 	session: string | null; // The session it started or wrote to: the row leads there.
 	took: number | null; // How long it ran, without the wait for the user, in ms.
 	cut: boolean; // `detail` or `output` is longer than what is here: `Backend.item` has all of it.
@@ -52,6 +53,8 @@ export type ToolItem = ItemBase & {
 	/** Of a "refused" one. "guard": Arbor itself, without a question. "nobody": there was nobody to ask, as with `arbor -p`. */
 	refusedBy?: "user" | "plan" | "hook" | "guard" | "nobody";
 };
+/** The agent shows something to the user: the row's files, large, under this caption. `url`: they are the picture of this page or HTML file, which a press opens. */
+export interface Show { caption: string; url?: string }
 export type Item = MessageItem | TextItem | ThinkingItem | CompactedItem | NoteItem | ToolItem;
 
 /** "writing": the model still writes the call. "waits": see `ask`. "refused": see `refusedBy`; nothing of it ran. */
@@ -63,9 +66,10 @@ export type DetailKind = "text" | "command" | "diff";
 export type Ask =
 	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
 	| { type: "approval"; why: string[]; again: string | null; inPerson?: true
-		warns?: true // One of the reasons is `Need.always`: a plain Enter is no yes to it, on a page and in the terminal.
+		warns?: true // One of the reasons is `Need.always` or `final`: a plain Enter is no yes to it, on a page and in the terminal.
 		commands?: true } // "Don't ask again" is here for any command of the session (`SessionInfo.commands`): what that means has to stand there.
-	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
+	/** The user can always type an answer, also where there are options. `models`: one of the user's models is meant, the options are "provider/model": the screen shows its list of them. */
+	| { type: "question"; question: string; options: string[]; models?: true }
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
 	| { type: "secret"; name: string; why: string }
 	/**
@@ -97,7 +101,7 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "brought" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "notices" | "brought" }
 	| { type: "front"; place: Place | null } // VS Code's side bar only: what the tab in front shows now, null when it is none of Arbor's. First: `Begun.front`.
 	/** One line that comes up in a corner and goes by itself, and never takes the keyboard. What it says stands in the session's chat, too. */
 	| { type: "notice"; session: string; text: string; item?: number; change?: string } // The last two as in `NoteItem`.

@@ -111,7 +111,10 @@ export class Core {
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
 		this.#timer.unref();
-		for (const source of this.sources) source.start?.(this.host);
+		for (const source of this.sources) {
+			const own = new Set(source.settings?.map(({ key }) => key));
+			source.start?.({ ...this.host, set: (key, value) => (own.has(key) ? this.set(key, value) : this.host.set(key, value)) });
+		}
 		this.bypass.follow();
 	}
 
@@ -182,6 +185,14 @@ export class Core {
 		return fits(setting, value) ? value : setting.default;
 	}
 
+	set(key: string, value: SettingValue) {
+		const setting = this.settings.find((one) => one.key === key);
+		if (!setting || !fits(setting, value)) throw new Error(`"${setting?.label ?? key}" can't have this value.`);
+		this.store.set(key, value);
+		this.changed("settings");
+		this.lookAgain();
+	}
+
 	// ---- Sessions
 
 	talk(id: string): Talk {
@@ -223,6 +234,7 @@ export class Core {
 		return {
 			...kept,
 			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
+			stays: kept.stays ?? null,
 			whenFull: kept.whenFull ?? "summary",
 			state: this.#state(id, waiting),
 			web: kept.web ?? true,
@@ -231,7 +243,7 @@ export class Core {
 			commands: talk?.yes.has(COMMANDS) ?? false,
 			now: talk?.turn ? (talk.turn.calls.now ?? { asks: null, title: "", since: talk.turn.began }) : null,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
-			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
+			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message, from }) => ({ id, text: message.text, ...(from.by !== "user" && { by: from.by }) })),
 		};
 	}
 
@@ -309,6 +321,7 @@ export class Core {
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
 			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
+			stays: given.stays !== undefined ? given.stays : parent && sameModel ? parent.stays : null,
 			whenFull: given.whenFull ?? (parent && sameModel ? parent.whenFull : "summary"),
 			mode: given.mode ?? parent?.mode ?? "act",
 			web: given.web ?? parent?.web ?? true,
@@ -651,6 +664,9 @@ export class Core {
 			data: this.store.data,
 			secrets: this.secrets,
 			setting: (key) => core.setting(key),
+			set: (key) => {
+				throw new Error(`"${key}" is no setting of this part's.`);
+			},
 			sessions: () => core.sessions(),
 			projects: () => core.store.projects.get(),
 			items: async (session) => allItems(core.store.log(core.store.session(session).id)),

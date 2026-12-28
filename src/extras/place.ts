@@ -89,9 +89,9 @@ export const keyOf = (place: Place) => `browser:${place.name}`;
 /** One question for each site; a plain yes counts until the session ends. */
 export const forSite = (place: Place, why: string): Need =>
 	place.name === NOBODY ? { why } : { why, once: true, again: { keys: [keyOf(place)], label: `for ${place.name} in this project`, until: "project" } };
-/** Asks each time, in Bypass too. */
+/** Asks each time. */
 export const forFar = (path: string, verb: string): Need => ({ why: `${verb} ${path}, on another computer, which may get your sign-in to Windows`, always: true });
-/** What goes out asks in Bypass too. */
+/** What goes out: once for each place. */
 export const forSending = ({ name }: Place, what: string): Need => ({
 	why: `Sends something to ${name}: ${what}`, always: true,
 	...(name !== NOBODY && { once: true, again: { keys: [`browser.send:${name}`], label: `for what is sent to ${name} in this session`, until: "session" } }),

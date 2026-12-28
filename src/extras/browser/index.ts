@@ -253,9 +253,12 @@ export class Tabs {
 	/** For the screens. What the user opens is shown at once, and why it fails says the browser's own page. */
 	readonly browser: Browser = {
 		pages: async () => [...this.pages.values()].map((page) => page.info),
-		open: async (url) => {
+		open: async (url, session) => {
 			const to = address(url);
-			const page = await this.create(null);
+			const secure = this.host?.sessions().find(({ id }) => id === session)?.asking === "secure";
+			const page = (session && this.current(session)) || (await this.create(session ?? null, secure));
+			if (session) page.news.push(`The user opened ${to} here, beside the chat.`);
+			page.used = Date.now();
 			page.url = to;
 			page.go(to).catch(() => {});
 			return page.info;
@@ -269,6 +272,11 @@ export class Tabs {
 			else await page.history(to === "back" ? -1 : 1);
 		},
 		input: async (id, input) => this.page(id).input(input),
+		sound: () => Promise.reject(new Error("This isn't built yet.")),
+		showAds: () => Promise.reject(new Error("This isn't built yet.")),
+		rules: async () => [],
+		addRule: () => Promise.reject(new Error("This isn't built yet.")),
+		removeRule: () => Promise.reject(new Error("This isn't built yet.")),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
 		offered: async (id, keep) => {

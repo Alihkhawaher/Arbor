@@ -76,7 +76,7 @@ function Strange({ one, onRemove }: { one: ScheduleInfo; onRemove: () => void })
 		["Model", model ? nameOfRef(model) : "The one for new sessions"],
 		["Thinking", THINKING[thinking ?? "default"]],
 		["Mode", MODES.find(({ value }) => value === (mode ?? "act"))?.label],
-		["Asking", asking === "bypass" ? "Bypass: only what has no copy, or leaves this computer, still asks" : null],
+		["Asking", asking === "bypass" ? "Bypass: only what is gone for good, or costs money, still asks" : null],
 	];
 	return (
 		<article className="schedule" aria-label={one.name}>

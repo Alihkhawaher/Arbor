@@ -59,7 +59,7 @@ test("no text takes long to be cleaned, whatever a page makes it of", () => {
 	}
 });
 
-test("a file on another computer is asked for each time, in Bypass too, and not even looked for before", async () => {
+test("a file on another computer is asked for each time, but in Bypass, and not even looked for before", async () => {
 	const folder = tempFolder();
 	const tools = new BrowserTools(new Tabs(folder), folder, () => {});
 	const [open] = tools.tools;
@@ -80,7 +80,7 @@ test("a file on another computer is asked for each time, in Bypass too, and not 
 	for (const url of urls) {
 		for (const asking of ["auto", "bypass"] as const) {
 			const needs = (await open.check({ url }, madeUpContext({ folder, asking }))).needs ?? [];
-			expect([url, needs.map(({ why, always, again }) => [why.includes("on another computer"), always, again])]).toEqual([url, [[true, true, undefined]]]);
+			expect([url, needs.map(({ why, always, again }) => [why.includes("on another computer"), always, again])]).toEqual([url, asking === "auto" ? [[true, true, undefined]] : []]);
 		}
 	}
 	writeFileSync(join(folder, "a.html"), "x");

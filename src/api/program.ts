@@ -3,21 +3,33 @@
  * line. Every method answers with plain data, or fails with an `Error` whose message is for the user, in plain words.
  */
 
+import type { Changed } from "./changed";
 import type { Answer, Chat, Event, Item } from "./chat";
 import type { FileChange, Files, History } from "./files";
 import type { KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
+import type { News, Notices } from "./notices";
+import type { Privacy } from "./privacy";
 import type { Setting, SettingValue } from "./settings";
 import type { Asking, ContextUse, Message, NewSession, Origin, Project, SessionChange, SessionInfo, Total } from "./session";
+import type { Stayed } from "./tools";
 import type { Vault } from "./vault";
 
 export interface Program {
 	listen(hear: (event: Event) => void): () => void; // Until the function it returns is called.
 	backend: Backend; history: History; // `src/engine`
 	shell: Shell; // `src/vscode` and `src/cli`, each its own; one for each page.
-	workspace: Workspace; files: Files; // `src/tools`
+	workspace: Workspace; files: Files; privacy: Privacy; // `src/tools`
 	mcp: McpServers; // `src/connect`
 	vault: Vault; connectors: Connectors; // `src/connect`
-	memory: Memory; browser: Browser; schedules: Schedules; // `src/extras`
+	memory: Memory; browser: Browser; schedules: Schedules; notices: Notices; // `src/extras`
+}
+
+/** What going back would do, told before anything is done. */
+export interface Rewind {
+	back: Changed[]; // The files that go back, and what that does to each. "gone": the session made it, and it goes away.
+	stays: Stayed[];
+	beyond: string[]; // What no copy takes back, each in the user's words: "Pushed to github.com/a/b", "Started the session “Tests”".
+	why: string; // Not empty: no file can go back, and this says why. The chat can.
 }
 
 /** Of a chat's file. HTML is one file that loads nothing. */
@@ -46,8 +58,14 @@ export interface Backend {
 	allowJob(session: string, job: string, whole: string): Promise<void>; // The user's yes to what `Job.waits` showed as `whole`. Fails when it is another by now.
 	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late fails.
 	compact(session: string): Promise<void>;
-	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
-	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, once.
+	sendNow(session: string): Promise<void>; // All that waits in `queued` goes in at once: what the turn does is broken off, and the same turn goes on with them.
+	rewind(session: string, item: number | null): Promise<Rewind>; // Looks what `restore` would do, or without an item `undoRestore`, and changes nothing.
+	/**
+	 * Only while it rests. The page offers chat and files, or only the chat. Gives the files that stayed as they are; the chat names them. `seen`: what
+	 * the user said yes to; when more would stay by now, it fails and nothing has changed.
+	 */
+	restore(session: string, item: number, what: { files: boolean; chat: boolean }, seen?: Rewind): Promise<string[]>;
+	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, also after new messages, which leave the chat then. It can be taken back in turn.
 	/**
 	 * The whole chat to keep outside of Arbor, as it is now, the same in each form; `name`: for its file, one that every system takes. Without
 	 * the system prompt and what the model thought, and with no secret that the chat doesn't show either.
@@ -87,9 +105,10 @@ export type Place =
 	| { page: "vault"; name?: string } // This entry, or a new one of this name when there is none.
 	| { page: "memory" | "connectors" | "schedules" }
 	| { page: "history"; session?: string } // Of this session, or of all.
+	| { page: "notices" | "news" } // All notifications; what each version brought.
 	| { page: "sessions" } // The side bar as a page: VS Code's own, or a narrow browser's.
 	| { page: "files"; folder: string | null } // Null: the folder that is open.
-	| { page: "browser"; id: string | null };
+	| { page: "browser"; id: string | null; session?: string }; // `session`: beside its chat, with its page.
 
 /** `kept`: what the page gave to `keep` before it was loaded again. `front`: as the event of that name, for VS Code's side bar only. */
 export interface Begun { where: "vscode" | "browser"; version: string; place: Place; kept: unknown; folders: string[]; front?: Place | null }
@@ -123,6 +142,7 @@ export interface Shell extends Spelling {
 	fileUrl(path: string): Promise<string>; // An address from which this page can load a picture, sound or video of the disk.
 	/** Saves `Backend.chatFile`, whole or not at all. VS Code asks where to and says that it is done: null. A browser downloads it from the address this gives. */
 	saveChat(session: string, as: ChatForm): Promise<string | null>;
+	news(): Promise<News[]>; // The newest version first.
 }
 
 /** The files a session works on. */
@@ -232,7 +252,11 @@ export interface BrowserPage {
 	id: string; session: string | null; url: string; title: string;
 	loading: boolean; back: boolean; forward: boolean;
 	incognito?: true; // Of a session in Secure: it has no sign-ins of the other pages, leads to the internet only, and nothing of it is kept.
-	ads?: { count: number; names: string[]; shown: boolean }; // What was left out of it, and whether the user lets ads in here. Missing: neither.
+	/** What was left out of it, by network, the most first, and whether this site's ads are let in. Missing: nothing is left out here, as on pages of this computer. */
+	ads?: { count: number; by: { name: string; count: number }[]; shown: boolean };
+	sound?: boolean; // Whether it is heard: at first no page is. Missing: this one can't be.
+	/** Who is at work on it now. The user's first click or key takes it, and counts; the model waits until they are done, and is told. Missing: nobody. */
+	hand?: "user" | "model";
 	/** A sign-in that the user typed and sent on this page, and the vault doesn't have so. `site`: its origin. `changed`: it has another password for this user. */
 	offer?: { site: string; user: string; changed: boolean };
 }
@@ -245,13 +269,21 @@ export type BrowserInput =
 	| { type: "key"; what: "down" | "up"; key: string; code: string; keys: number }
 	| { type: "text"; text: string };
 
+/** Beside the lists, and before them. In the lists' own way of writing: `||ads.example^` leaves out, `@@||cdn.example^` lets through, `shop.example##.banner` hides. */
+export interface BrowserRule { id: string; text: string; by: "user" | "model"; at: number; site: string } // `site`: where it was added; empty: in the settings.
+
 export interface Browser {
 	pages(): Promise<BrowserPage[]>;
-	open(url: string): Promise<BrowserPage>;
+	open(url: string, session?: string): Promise<BrowserPage>; // `session`: it is that session's, as if its model had opened it; the page it has goes there.
 	close(id: string): Promise<void>;
 	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
 	input(id: string, input: BrowserInput): Promise<void>;
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
+	sound(id: string, on: boolean): Promise<void>; // For this page, until it closes.
+	showAds(id: string, shown: boolean): Promise<void>; // For its site, for good (`OWN.ads`), and loads it again.
+	rules(): Promise<BrowserRule[]>; // The newest first.
+	addRule(text: string, site: string): Promise<BrowserRule>; // Fails with what is wrong with it.
+	removeRule(id: string): Promise<void>;
 	/** The user's answer to `BrowserPage.offer`: into the vault with it, or not now. "Never for this site" puts its origin into the setting "browser.neverKept", too. */
 	offered(id: string, keep: boolean): Promise<void>;
 	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */

@@ -94,7 +94,7 @@ function readAnswer(event: HookEvent, out: string): { end: End; tells: string; o
 	else if (decision === "block") end.no = words(why);
 	else if (permissionDecision === "deny") end.no = words(permissionDecisionReason);
 	else if (permissionDecision === "ask")
-		end.needs.push({ why: `A hook wants you to look at it: ${short(words(permissionDecisionReason) || "it gave no reason.", TOLD)}`, always: true });
+		end.needs.push({ why: `A hook wants you to look at it: ${short(words(permissionDecisionReason) || "it gave no reason.", TOLD)}`, always: true, final: true });
 	const context = words(additionalContext);
 	const takes = event === "UserPromptSubmit" || event === "PostToolUse";
 	if (takes) end.more = context;
@@ -457,7 +457,7 @@ export class Hooks {
 		});
 		const ends = await Promise.all(hooks.map(async (hook) => {
 			const { command, seconds } = hook;
-			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, inPerson: true, ...need }] }];
+			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, final: true, inPerson: true, ...need }] }];
 			const failed = (how: string, error = ""): End[] => {
 				if (event === "PreToolUse") {
 					const why = `A guard could not do its work: it ${how}\n${visible(command)}${error && `\n${visible(error)}`}`;

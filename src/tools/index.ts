@@ -2,7 +2,7 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Files, Host, Setting, Tool, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Files, FindPrivate, Host, Privacy, Setting, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
@@ -46,7 +46,7 @@ const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(too
 
 /** `files`: the folder of what comes with this part, its skills. `servers`: the names of the MCP servers that are on. */
 export function openTools({ data, files, servers }: { data: string; files: string; servers?: () => string[] }): { source: ToolSource; workspace: Workspace;
-	files: Files; checkpoints: Checkpoints; commands: CommandRunner } {
+	files: Files; checkpoints: Checkpoints; commands: CommandRunner; privacy: Privacy; findPrivate: FindPrivate } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const trash = ownTrash();
@@ -82,7 +82,8 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 	};
 	const runner = runnerWith(shell);
-	return { source, workspace, files: new Hand(data, trash), checkpoints, commands: { shell: runner.shell, run(command, how) {
+	const later = () => Promise.reject(new Error("This isn't built yet.")); // `claude/privacy-filter` builds it.
+	return { source, workspace, files: new Hand(data, trash), checkpoints, privacy: { look: later, fine: later, takeOut: later }, findPrivate: async () => [], commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

@@ -125,6 +125,7 @@ inBrowser("whose a page is", () => {
 			await click(target);
 			for (const asking of ["auto", "bypass"]) {
 				const { inPlan, needs = [] } = await reload({ asking });
+				expect(needs.at(-1)?.final).toBe(target === "Buy now" ? true : undefined);
 				expect(typeof inPlan).toBe("string");
 				expect(needs.at(-1)).toMatchObject({ why: `${why} ${shop}: "the form that led to this page, once more"`, always: true });
 				const script = (await hand.tools.tools.find(({ name }) => name === "browser_run")?.check({ script: "location.reload()" }, hand.context("one", { asking })))?.needs ?? [];
@@ -152,13 +153,13 @@ inBrowser("whose a page is", () => {
 		expect(typeof (await reload()).inPlan).toBe("string");
 	}, 60_000);
 
-	test("with words from elsewhere Bypass doesn't count, and what was given then ends with them", async () => {
+	test("what was given in a turn with words from elsewhere ends with them; Bypass asks for none of it", async () => {
 		const file = join(tempFolder(), "a.html");
 		writeFileSync(file, "<p>Outside");
 		const at = { url: pathToFileURL(file).href };
 		const bypass = hand.context("one", { asking: "bypass" });
-		const foreign = { ...bypass, foreign: true };
-		expect(await hand.refused("open", at, bypass)).toEqual([]);
+		const foreign = { ...hand.context(), foreign: true };
+		for (const more of [{}, { foreign: true }]) for (const url of [at.url, web.at("/", "router.lan")]) expect(await hand.refused("open", { url }, { ...bypass, ...more })).toEqual([]);
 		expect(await hand.refused("open", at, foreign)).toEqual([`Opens ${file}, outside of the session's folder`]);
 		expect((await hand.refused("open", { url: web.at("/", "router.lan") }, foreign)).length).toBe(1);
 		await hand.whole("open", at, foreign);

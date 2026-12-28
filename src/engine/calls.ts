@@ -307,7 +307,7 @@ export class Calls {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
-				...(left.some((need) => need.always) && { warns: true as const }),
+				...(left.some((need) => need.always || need.final) && { warns: true as const }),
 				...(commands && { commands: true as const }),
 			});
 			if (signal.aborted) return null; // The caller looks for that first.
@@ -324,12 +324,12 @@ export class Calls {
 	}
 
 	/** Who lets it without a question; null: nobody. */
-	#lets({ again, allowedBy, always }: Need, bypass: boolean): Exclude<HistoryRow["by"], "user" | "itself"> | null {
+	#lets({ again, allowedBy, final }: Need, bypass: boolean): Exclude<HistoryRow["by"], "user" | "itself"> | null {
 		const { core, talk } = this.turn;
 		// A yes to any command is for those that come: a tool looks for it before it asks, and the user has this one in front of them.
 		if (again?.keys.length && again.keys.every((key) => key !== COMMANDS && core.isAllowed(talk.id, key))) return "earlier";
 		if (allowedBy && core.setting(allowedBy) === true) return "setting";
-		return bypass && !always ? "bypass" : null;
+		return bypass && !final ? "bypass" : null;
 	}
 
 	/** What a yes is for beyond this call. */
