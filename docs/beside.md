@@ -149,8 +149,7 @@ As the words are the user's own, what they allowed for good counts in it.
   If Arbor ends just between the two, this time is left out: better none than two. The page says so.
 - **Passed over** is a time at which the session of the last time still works or waits for the user, or a sub session of it does. A command or
   a timer that it left running doesn't count.
-- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page, and it stays on for its next time. One for a single time is off
-  after that time, whatever came of it.
+- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page, and it stays on for its next time. One for a single time is off after that time, whatever came of it.
 - **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
 - **By hand** it begins at once, also when it is off, and its times stay as they are.
 - **Only what the user saved begins,** by a seal as with the timers, over all but the time from which on it counts. One that another program
@@ -165,6 +164,20 @@ As the words are the user's own, what they allowed for good counts in it.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
+
+## The bell
+
+What happened while the user looked at something else. Behind the bell stands what is still open, and on a page of its own all that was, by day, the newest
+5,000. It is kept over a restart, for all windows together, in `~/.arbor/extras/notices.jsonl`.
+
+- **What it tells of:** a schedule that failed, a session that finished, failed, or waits for an answer, and a new version of Arbor. Of a sub
+  session only that it waits. `arbor -p` and the plain terminal tell nothing, as the user sees there what comes of it.
+- **The same again is the same row,** with how often and since when: one for each schedule that fails, also when its sessions break off, with the last
+  reason; and one for the good ends of each schedule.
+- **Open until it is dealt with:** a question until it is answered, a session's end until the user looks at the session or it goes on, a
+  schedule until it runs well, is saved or removed. The number at the bell is of the open rows that nobody has seen.
+- **To find something:** words, the kind, the project, what is new, and from when on.
+- A deleted session takes its rows along.
 
 ## Files
 
