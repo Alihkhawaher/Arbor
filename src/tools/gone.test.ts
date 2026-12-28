@@ -288,7 +288,7 @@ test("a command deletes, says where the copies are, and a restore brings it all 
 	const commands = new Commands(p.points, p.changes, TAKES_ALL);
 	const { text } = await commands.tool(shellFor("bash"), 60).run({ command: "rm a.txt x.log ../b.txt && rm -r logs" }, p.context);
 	expect(["work/a.txt", "work/x.log", "b.txt", "work/logs"].filter(p.has)).toEqual([]);
-	const copies = [...text.matchAll(/ as (\S+?)(?=[,.]? |[.\]]*$)/gm)].map(([, path]) => readFileSync(path, "utf8")).sort();
+	const copies = [...text.slice(text.indexOf("What it deleted has a copy: ")).matchAll(/ as (\S+?)(?=[,.]? |[.\]]*$)/gm)].map(([, path]) => readFileSync(path, "utf8")).sort();
 	expect(copies).toEqual(["b.txt", "work/logs/y.log", "work/x.log"]);
 	p.points.ended(p.session, true);
 	await p.points.rest();

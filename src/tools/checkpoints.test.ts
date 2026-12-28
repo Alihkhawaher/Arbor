@@ -369,6 +369,31 @@ test("a restore that fails halfway, many files, and submodules", async () => {
 		"there is another repository in it", "it is in another repository", null]);
 });
 
+test("when a restore fails and can't be put back either, the next try and its undo go by how it was before the first", async () => {
+	for (const undoes of [true, false]) {
+		const p = await made({ "a.txt": "1", "gone.txt": "1" });
+		await p.points.make(p.session, 1, never);
+		for (const name of ["a.txt", "gone.txt", "made.txt"]) p.write(name, "2");
+		await p.ends(true);
+		const all = () => ["a.txt", "gone.txt", "made.txt"].map(p.text);
+		const own = p.points as unknown as { put: () => Promise<void> };
+		const { put } = own;
+		own.put = async () => {
+			p.write("a.txt", "1");
+			throw new Error("locked");
+		};
+		await expect(p.points.restore(p.session, 1)).rejects.toThrow("Some files went back");
+		expect(all()).toEqual(["1", "2", "2"]);
+		own.put = put;
+		if (!undoes) {
+			expect((await p.points.restore(p.session, 1))?.stayed).toEqual([]);
+			expect(all()).toEqual(["1", "1", null]);
+		}
+		expect((await p.points.undo(p.session))?.stayed).toEqual([]);
+		expect(all()).toEqual(["2", "2", "2"]);
+	}
+});
+
 test("a restore that the program didn't live to end can be done again, and undone", async () => {
 	for (const undoes of [false, true]) {
 		const p = await made({ "a.txt": "1", "b.txt": "1", "c.txt": "1", "d.txt": "1" });

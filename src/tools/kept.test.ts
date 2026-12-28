@@ -48,7 +48,7 @@ function made() {
 		host.settings["commands.timeout"] = seconds;
 		const tool = commands.tool(shellFor("bash"), seconds);
 		const { needs = [] } = await tool.check({ command }, contexts[n]);
-		expect(needs.filter(({ always }) => always), command).toEqual([]);
+		expect(needs.filter(({ always, final }) => always || final), command).toEqual([]);
 		return (await tool.run({ command }, contexts[n])).text;
 	};
 	return { data, own: slashes(join(data, "skills")), at, write, text, sessions, changes, points, host, commands, contexts, run };
@@ -267,7 +267,7 @@ test("without git a file is copied before a command writes over it, and goes bac
 	const lone = async (line: string, asking: "auto" | "bypass" = "bypass") => {
 		for (const name of Object.keys(temporary)) process.env[name] = elsewhere;
 		const { needs } = await lookAt(line, "bash", { ...context, session: { ...session, asking } }, p.points);
-		return needs.filter(({ always }) => always).map(({ why }) => why).join();
+		return needs.filter(({ always, final }) => (asking === "bypass" ? final : always)).map(({ why }) => why).join();
 	};
 	mkdirSync(at("more"));
 	writeFileSync(at("more/b.txt"), "b");

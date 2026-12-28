@@ -104,6 +104,9 @@ function timeOf(at: number): string {
 	return day.toDateString() === today.toDateString() ? time : `${day.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}, ${time}`;
 }
 
+/** Whether the last thing done was a restore of all files, or its undo, that ended in the middle. */
+const isHalf = ({ turns }: State) => turns.at(-1)?.part !== undefined && turns.at(-1)?.was !== undefined;
+
 export class OwnCheckpoints implements Copies {
 	host: Host | null = null;
 	private readonly running = new Map<string, Promise<unknown>>();
@@ -649,7 +652,7 @@ export class OwnCheckpoints implements Copies {
 			open.push(one.path);
 		}
 		this.changes.add(session.id, []);
-		delete turn.part;
+		turn.part = "some";
 		this.save(session.id, state);
 		return open;
 	}
@@ -765,7 +768,9 @@ export class OwnCheckpoints implements Copies {
 			after: copy && print(this.changes.content(session.id, copy)), ...(copy && { goal: copy }) }));
 		const mark = turns.length;
 		if (how === "look") return { stayed, changed: await this.changesOf(session, [...turns, turn], mark, true, own), mark: "", outcome, later };
-		if (!one && how === "do") [turn.was, state.undo] = [state.undo, mark];
+		if (!one) turn.was = how === "mend" ? turns[first].was ?? null : state.undo;
+		// One Undo is for all that it took to get through: what a try left halfway is nobody's wish.
+		if (!one && how === "do" && (state.undo === null || !isHalf(state))) state.undo = mark;
 		turns.push(turn);
 		this.changes.add(session.id, own);
 		this.save(session.id, state);
@@ -785,7 +790,7 @@ export class OwnCheckpoints implements Copies {
 		});
 		rules(false);
 		if (failed) stuck.push(...await this.settle(session, state, repository, true));
-		delete turn.part;
+		if (!stuck.length) delete turn.part;
 		this.save(session.id, state);
 		if (stuck.length) throw new Error(`Another program has these open, or they can't be written: ${some(stuck)}${failed ? ` (${(failed as Error).message.split("\n")[0]})` : ""}.`);
 		return { stayed, changed: await this.changesOf(session, turns, mark, true).catch(() => []), mark: String(mark), outcome, later };
@@ -843,7 +848,7 @@ export class OwnCheckpoints implements Copies {
 			return first < 0 ? null : this.mend(session, state, first);
 		}
 		if (state.undo === null) throw new Error("There is no restore to take back.");
-		return this.whole(session, state, state.undo);
+		return isHalf(state) ? this.mend(session, state, state.undo) : this.whole(session, state, state.undo);
 	});
 
 	begin = async (folder: string): Promise<void> => void (this.host?.setting("checkpoints.on") !== false && await beginIn(folder));
