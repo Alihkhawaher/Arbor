@@ -122,7 +122,8 @@ function parseBlock(lines: string[], at: number, open: boolean, depth: number): 
 	while (end < lines.length && !blank(lines[end]) && !interrupts(lines[end]) && !isTable(lines[end], lines[end + 1])) {
 		end++;
 	}
-	const text = lines.slice(at, end).map((each) => each.trimStart());
+	// After an end of a line that counts, code that somebody pasted without a fence keeps its steps.
+	const text = lines.slice(at, end).map((each) => (each.endsWith("  ") ? each : each.trimStart()));
 	// The head of a table comes before the line that makes it one.
 	const first = text[0].trim();
 	if (isOpen(end) && text.length <= 2 && /^\|.*\|/.test(first) && /^[\s|:-]*$/.test(text[1] ?? "")) {

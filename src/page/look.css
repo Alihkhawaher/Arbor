@@ -41,6 +41,8 @@ body {
 	--code-number: light-dark(#9a5300, #edb25a);
 	--code-name: light-dark(#1f5f8b, #8fc1e8);
 	--code-remark: var(--faint);
+	--inline: light-dark(#94305f, #f2a5c6);
+	--inline-ground: color-mix(in srgb, var(--inline) 13%, var(--ground));
 
 	/* Files and folders, by their kinds: the only colours that have no other meaning. What is drawn on one has 3 : 1 on it. */
 	--file-on: #fff; --file-dark: #453800; --file-ink: light-dark(#4d5a61, #6f7f88);
@@ -428,14 +430,16 @@ button.step-line:hover > .verb { color: var(--text); }
 .text hr { height: 1px; border: 0; margin: 16px 0; background: var(--line); }
 .text a { color: var(--accent); text-decoration: none; }
 .text a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.text code {
-	padding: 1px 5px; border-radius: 4px; background: var(--raised); color: inherit; font: 12.5px/18px var(--mono);
-	unicode-bidi: isolate;
+.text code, .note code, .why code {
+	padding: 1px 5px; border-radius: 4px; background: var(--inline-ground); color: var(--inline); font: 12.5px/18px var(--mono);
+	unicode-bidi: isolate; box-decoration-break: clone;
 }
 .text .file {
 	color: var(--accent); cursor: pointer; border-radius: 4px; font: inherit; text-align: inherit;
 	unicode-bidi: isolate;
 }
+.text .file code { color: inherit; }
+.vscode-high-contrast :is(.text, .note, .why) code { outline: 1px solid var(--line); }
 .text .file:hover { text-decoration: underline; text-underline-offset: 2px; }
 .text img { max-width: 100%; max-height: 420px; border-radius: 8px; vertical-align: middle; }
 .text .table { overflow-x: auto; }
@@ -500,6 +504,10 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 
 .composer > p { padding: 4px 6px 0; }
 .mine > .from { margin-bottom: 4px; font: 12px/18px var(--read); color: var(--quiet); }
+.woken > .from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 6px; font: 12px/18px var(--read); color: var(--quiet); }
+.woken > .from > b { font: 600 13px/18px var(--head); color: var(--text); }
+.woken > * + :is(.text, .output, .link) { margin-top: 6px; }
+.mine .code > pre, .mine .output { background: var(--ground); }
 .mine > .attached { margin-top: 8px; }
 .media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding-bottom: 8px; }
 .media img, .media video { display: block; max-width: min(320px, 100cqi - 60px); max-height: 320px; border-radius: 8px; }
@@ -527,7 +535,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The menu's button floats beside it. */
 .mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
-.mine > .words { unicode-bidi: plaintext; }
+.mine .text :is(p, li) { unicode-bidi: plaintext; }
+.mine > .text + .quoted, .mine > .quoted + .text { margin-top: 8px; }
 .quoted:hover { border-color: var(--accent); color: var(--text); }
 .float.marking { min-width: 0; padding: 2px; }
 ::highlight(piece) { background: color-mix(in srgb, var(--accent) 35%, transparent); }

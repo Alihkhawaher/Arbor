@@ -1,7 +1,7 @@
 /** Markdown written out: as plain text, or as HTML in which nothing that somebody wrote is a tag. */
 
-import type { Block } from "./blocks";
-import { directionOf, type Inline, wordsOf } from "./inline";
+import { type Block, parse } from "./blocks";
+import { type Inline, wordsOf } from "./inline";
 
 /** As the page has it: every other address leads nowhere. */
 const NET = /^https?:/i;
@@ -78,13 +78,20 @@ export function htmlOf(blocks: Block[], dressed = false): string {
 	}).join("\n");
 }
 
-/** What the user typed is no Markdown for the page: its lines alone, and what they quote. */
-export const typed = (text: string): Block[] =>
-	text.trim().split(/\n\s*\n/).map((part): Block => {
-		const [dir, lines] = [directionOf(part), part.split("\n")];
-		if (lines.every((line) => /^>( |$)/.test(line))) return { type: "quote", dir, blocks: typed(lines.map((line) => line.slice(2)).join("\n")) };
-		return { type: "paragraph", dir, inside: lines.flatMap((line, at): Inline[] => (at ? [{ type: "break" }, line] : [line])) };
-	});
+/** What the user typed, for the reader: the end of each line counts, but in a block of code, which ends in its own line. */
+export function lineByLine(text: string): string {
+	let fence = "";
+	return text.split(/\r?\n/).map((line) => {
+		const [, ticks = "", rest = ""] = /^\s*(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line) ?? [];
+		if (fence) {
+			if (ticks.startsWith(fence) && !rest.trim()) fence = "";
+			return line;
+		}
+		fence = ticks;
+		return ticks || !line.trim() ? line : `${line}  `;
+	}).join("\n");
+}
+export const typed = (text: string): Block[] => parse(lineByLine(text));
 
 /** For a file, which stands alone: a picture is a link, and an address that leads nowhere outside of Arbor stands beside its words. */
 export const linked = (blocks: Block[]): Block[] => JSON.parse(JSON.stringify(blocks), (_, one) => {

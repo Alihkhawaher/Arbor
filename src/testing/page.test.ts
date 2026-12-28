@@ -951,6 +951,46 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openFile")).toEqual([far[0], null]);
 	});
 
+	inPage("an opened command is there whole, to mark and to copy, also a refused one", async () => {
+		const line = `cat <<'END' > notes.txt\n${"word ".repeat(60)}\nEND`;
+		for (const [state, own] of [["done", "ls -la"], ["refused", line]] as const) {
+			await open("done", (program) => (program.chats.done = numbered([command(own, { state, title: own.split("\n")[0] })])));
+			await run("document.querySelector('.step-line[aria-expanded=false]').click()");
+			await browser.until("document.querySelector('.step-inside .code')");
+			expect(await run("[...document.querySelectorAll('.step-inside .code > pre > div')].map((each) => each.textContent).join('\\n')")).toBe(own);
+			expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.step-inside .code > pre'))")).toBe(0);
+			await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (words) => { window.copied = words; } } })");
+			await run("document.querySelector('.step-inside .code [aria-label^=Copy]').click()");
+			await browser.until("window.copied");
+			expect(await run("window.copied")).toBe(own);
+		}
+	});
+
+	inPage("the user's own message is drawn formatted and keeps its lines; code in a line stands out, light and dark", async () => {
+		await open("done", (program) => (program.chats.done = numbered([ask("Two things:\n1. **First** `npm test`\n2. then this\nand\nthat"), say("It is `here`.")])));
+		expect(await run("['strong', 'code', 'ol > li'].map((each) => document.querySelectorAll(`.mine ${each}`).length)")).toEqual([1, 1, 2]);
+		expect(await run("document.querySelectorAll('.mine br').length")).toBe(2);
+		for (const code of [".mine .text code", ".said .text code"]) {
+			const [ink, ground, around] = await run<string[]>(`(() => { const code = document.querySelector("${code}"), { color, backgroundColor } = getComputedStyle(code); return [color, backgroundColor, getComputedStyle(code.closest(".text")).color]; })()`);
+			expect(ink).not.toBe(around);
+			expect(ground).not.toBe("rgba(0, 0, 0, 0)");
+		}
+	});
+
+	inPage("a timer and a command that ended have a head: what it is, when, its note", async () => {
+		const woke = (text: string): Item => ({ type: "message", id: 0, at: Date.now(), from: { by: "itself" }, text, files: [] });
+		await open("done", (program) => (program.chats.done = [
+			woke("The timer you set at 2026-03-02 08:05 went off: Look at the **seeds**"),
+			woke("The command `npm run due` that was left running failed with exit code 1, after 12 seconds. All its output is in /made-up/due.log; it ends so:\nno such day"),
+		].map((item, index) => ({ ...item, id: index + 1 }))));
+		expect(await run("[...document.querySelectorAll('.woken > .from')].map((each) => [Boolean(each.querySelector('svg')), ...[...each.querySelectorAll('b, span')].map((one) => one.textContent)])"))
+			.toEqual([[true, "Timer", "set 2026-03-02 08:05"], [true, "Command", "failed with exit code 1, after 12 seconds"]]);
+		expect(await run("document.querySelector('.woken strong').textContent")).toBe("seeds");
+		expect(await run("[document.querySelector('.woken .code > pre').textContent, document.querySelector('.woken .output').textContent]")).toEqual(["npm run due", "no such day"]);
+		await run("document.querySelectorAll('.woken')[1].querySelector('.link').click()");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/due.log");
+	});
+
 	inPage("a refused change says how much it was, and that it was refused", async () => {
 		await open("done", (program) => (program.chats.done = numbered([tool("edit", "Edit src/due.ts", { state: "refused", detail: EDIT, detailKind: "diff" })])));
 		expect(await run("document.querySelector('.step-line .end').textContent")).toBe("+2 −1 Refused");

@@ -1,7 +1,7 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
 import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
-import { RotateCcw } from "../../view/icons";
+import { Clock, RotateCcw, Terminal } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
 import { Button, Link } from "../parts/button";
@@ -12,7 +12,7 @@ import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, notice, run, useClock, useSession } from "../program";
 import { lasted, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
-import { Change, type Leads, Text, useCopying } from "../text/text";
+import { Change, Code, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
@@ -56,12 +56,36 @@ const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
 	: origin.by === "schedule" ? <>From the schedule <Link onPress={() => go({ page: "schedules" })}><bdi>{origin.name}</bdi></Link></> : origin.by === "elsewhere" ? `From ${origin.name}` : null;
 
-/** The user's own words as they were typed; what they quote leads to its place. */
-function Typed({ item, hand }: { item: MessageItem; hand: Hand }): Child {
-	const parts = partsOf(item.text);
-	return parts.some(({ quote }) => quote) ? parts.map(({ quote, text }, index) => (quote ? (
+/** The user's own words; what they quote leads to its place. */
+const Typed = ({ item, hand }: { item: MessageItem; hand: Hand }): Child =>
+	partsOf(item.text).map(({ quote, text }, index) => (quote ? (
 		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{text}</button>
-	) : <div key={index} className="words">{text}</div>)) : item.text;
+	) : <Text key={index} text={text} leads={hand.leads} typed />));
+
+/** What woke the session: Arbor's own words about it, taken apart. Null: it says something else. */
+export function wokenBy(text: string): { what: "timer" | "command"; when: string; note: string; says: string; log: string; output: string; bad: boolean } | null {
+	const [, set, note, more = ""] = /^The timer you set at (\S+ \S+) went off: (.*)(?:\n([^]*))?$/.exec(text) ?? [];
+	if (set) return { what: "timer", when: `set ${set}`, note, says: more, log: "", output: "", bad: false };
+	const [, line, how, rest] = /^The command `(.+?)` (that was left running .+?, after [\d,]+ \w+|has ended, but .+?|was stopped by the user|that went on .+?)\. ([^]*)$/.exec(text) ?? [];
+	if (!line) return null;
+	const [, says, log, output] = /^([^]*?)All its output is in (.+?); it ends so:\n([^]*)$/.exec(rest) ?? ["", rest, "", ""];
+	return { what: "command", when: how.replace(/^that was left running |^that /, ""), note: line, says: says.trim(), log, output, bad: /^that was left running failed/.test(how) };
+}
+
+/** A timer that went off, or a command that ended: what it is, when, and its note or its line. */
+function Woken({ item, leads }: { item: MessageItem; leads: Leads }): Child {
+	const woken = useMemo(() => wokenBy(item.text), [item.text]);
+	if (!woken) return <><div className="from">{from(item.from)}</div><Text text={item.text} leads={leads} /></>;
+	const { what, when, note, says, log, output, bad } = woken;
+	return (
+		<div className="woken">
+			<div className="from">{what === "timer" ? <Clock size={14} /> : <Terminal size={14} />}<b>{what === "timer" ? "Timer" : "Command"}</b><span className={bad ? "less" : undefined}>{when}</span></div>
+			{what === "timer" ? <Text text={note} leads={leads} typed /> : <Code text={honest(note)} language="sh" whole />}
+			{says && <Text text={says} leads={leads} typed />}
+			{output && <pre className="output">{output}</pre>}
+			{log && <Link onPress={() => void run(arbor.shell.openFile(log, null))}>Open its output</Link>}
+		</div>
+	);
 }
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
@@ -69,8 +93,9 @@ function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const { entries, buttons } = useCopying(item.text, own);
 	return (
 		<Mine items={() => [...entries(), ...(own ? hand.menu(item) : [])]}>
-			{!own && <div className="from">{from(item.from)}</div>}
-			{own ? <Typed item={item} hand={hand} /> : <Text text={item.text} leads={hand.leads} />}
+			{own ? <Typed item={item} hand={hand} /> : item.from.by === "itself" || item.from.by === "elsewhere" ? <Woken item={item} leads={hand.leads} /> : (
+				<><div className="from">{from(item.from)}</div><Text text={item.text} leads={hand.leads} /></>
+			)}
 			<Attached files={item.files} />
 			{buttons}
 		</Mine>
@@ -251,9 +276,8 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	const [verb, what] = titleOf(item);
 	const words = { ...(parts.has("numbers") && { writing: `${short(item.written)} letters` }), refused: "Refused", stopped: "Stopped" } as Record<string, string>;
 	const end = words[item.state] ?? (parts.has("numbers") && (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took)));
-	const long = item.kind === "command" && item.title.trim() !== item.detail.trim();
 	const inside = [
-		(long || item.kind !== "command") && item.detail && <Detail key="detail" item={item} />,
+		item.detail && (item.detailKind === "command" ? <Code key="detail" text={honest(item.detail)} language="sh" whole /> : <Detail key="detail" item={item} />),
 		leaves(item) && <div key="to" className="quiet"><bdi>{honest(leaves(item))}</bdi></div>,
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,

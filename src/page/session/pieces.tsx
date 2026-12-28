@@ -22,8 +22,10 @@ export function written(pieces: readonly Piece[], text: string): string {
 /** A text in its quotations and what stands between them. */
 export function partsOf(text: string): { quote: boolean; text: string }[] {
 	const parts: { quote: boolean; lines: string[] }[] = [];
+	let code = false;
 	for (const line of text.split("\n")) {
-		const quote = /^>( |$)/.test(line);
+		if (/^\s*(```[^`]*|~~~.*)$/.test(line)) code = !code;
+		const quote = !code && /^>( |$)/.test(line);
 		if (parts.at(-1)?.quote !== quote) parts.push({ quote, lines: [] });
 		parts.at(-1)!.lines.push(quote ? line.slice(2) : line);
 	}

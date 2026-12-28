@@ -4,6 +4,7 @@ import { ago, isSafe, lasted, many, money, nameOf, pathOf, short, siteOf, size, 
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
+import { wokenBy } from "./items";
 import { showIn } from "./named";
 import { holderOf, partsOf, trimmed, unwritten, written } from "./pieces";
 import { leaves, plain, type Shows } from "./shows";
@@ -208,6 +209,18 @@ test("the failure at the end of a chat is the last one, with nothing but notes a
 	expect(rows([first, second], false, new Map(before.map((row) => [row.key, row])))[0]).not.toBe(before[0]);
 });
 
+test("what woke the session is taken apart, and other words stay whole", () => {
+	const timer = { what: "timer", when: "set 2026-03-02 08:05", note: "Look at `a.ts`", says: "", log: "", output: "", bad: false } as const;
+	expect(wokenBy("The timer you set at 2026-03-02 08:05 went off: Look at `a.ts`")).toEqual(timer);
+	expect(wokenBy("The timer you set at 2026-03-02 08:05 went off: Look at `a.ts`\nIt was for\nlong ago")).toEqual({ ...timer, says: "It was for\nlong ago" });
+	const command = { what: "command", when: "ended well, after 1,204 seconds", note: "echo `date`", says: "It had no output.", log: "", output: "", bad: false } as const;
+	expect(wokenBy("The command `echo `date`` that was left running ended well, after 1,204 seconds. It had no output.")).toEqual(command);
+	expect(wokenBy("The command `echo `date`` that was left running failed with exit code 2, after 1 second. All its output is in /made-up/a.b.log; it ends so:\none. two\nthree"))
+		.toEqual({ ...command, when: "failed with exit code 2, after 1 second", says: "", log: "/made-up/a.b.log", output: "one. two\nthree", bad: true });
+	expect(wokenBy("The command `npm test` was stopped by the user. Its output is lost.")).toMatchObject({ note: "npm test", when: "was stopped by the user", says: "Its output is lost." });
+	expect(wokenBy("A change: the timer you set")).toBeNull();
+});
+
 describe("replies to pieces of the chat", () => {
 	const code = "First this:\n\nconst a = 1;\n\tif (a) go();";
 	test("one message: each piece as a quotation with its reply, then the rest; lines, empty ones and code stay", () => {
@@ -223,6 +236,7 @@ describe("replies to pieces of the chat", () => {
 			const back = unwritten(text);
 			expect(written(back.pieces, back.text)).toBe(text);
 		}
+		expect(partsOf("```\n> a\n```")).toEqual([{ quote: false, text: "```\n> a\n```" }]);
 		expect(partsOf("Look:\n> a\n> b\nSo?")).toEqual([{ quote: false, text: "Look:" }, { quote: true, text: "a\nb" }, { quote: false, text: "So?" }]);
 	});
 	test("a piece is found by its letters, whatever Markdown stands between them; the last one counts", () => {
