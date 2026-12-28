@@ -57,7 +57,7 @@ describe("inline", () => {
 		["see https://x.org/a?b=1. And (https://x.org/b).", "see <a https://x.org/a?b=1>https://x.org/a?b=1</a>. And (<a https://x.org/b>https://x.org/b</a>)."],
 		["<https://x.org> <me@x.org>", "<a https://x.org>https://x.org</a> <a mailto:me@x.org>me@x.org</a>"],
 		["\\*not\\* C:\\temp", "*not* C:\\temp"],
-		["one  \ntwo\nthree<br>four", "one  <br>two three<br>four"],
+		["one  \ntwo\nthree<br>four", "one<br>two three<br>four"],
 		["<b>x</b> <script>alert(1)</script>", "<b>x</b> <script>alert(1)</script>"],
 		["[ ] and [x]", "[ ] and [x]"],
 	];

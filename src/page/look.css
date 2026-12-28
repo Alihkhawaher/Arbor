@@ -42,7 +42,7 @@ body {
 	--code-name: light-dark(#1f5f8b, #8fc1e8);
 	--code-remark: var(--faint);
 	--inline: light-dark(#94305f, #f2a5c6);
-	--inline-ground: color-mix(in srgb, var(--inline) 13%, var(--ground));
+	--inline-ground: color-mix(in srgb, light-dark(#94305f, #f2a5c6) 13%, var(--ground));
 
 	/* Files and folders, by their kinds: the only colours that have no other meaning. What is drawn on one has 3 : 1 on it. */
 	--file-on: #fff; --file-dark: #453800; --file-ink: light-dark(#4d5a61, #6f7f88);
