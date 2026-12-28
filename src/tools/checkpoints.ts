@@ -8,6 +8,7 @@ import type { Changed, Host, Restored, SessionInfo, Stayed, WayBack } from "../a
 import { count, reason } from "./args";
 import { notKept } from "./kept";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
+import { beginIn, clearIn } from "./begin";
 import { neverDeleted } from "./delete";
 import { atOnce, entryAt, foundAt, isFar, isInside, isTop, itselfAt, pathOf, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
@@ -33,7 +34,7 @@ const BUILT = set("target dist build out node_modules __pycache__ .next coverage
 
 interface State {
 	turns: Turn[];
-	undo: number | null; // The restore that can be taken back, by its place among the turns.
+	undo: number | null; // The last restore of all files, or its undo, which can be taken back, by its place among the turns.
 	told: string[]; // What the user was told: once is enough.
 }
 const DAY = 24 * 3600 * 1000;
@@ -491,8 +492,9 @@ export class OwnCheckpoints implements Copies {
 		return found;
 	}
 
-	/** What happened to each file in these turns, by its whole path. `now`: the files as they are, for a turn whose end nobody saw. */
-	private async steps(session: SessionInfo, repository: Repository | null, turns: Turn[], first: number, now: string | null):
+	/** What happened to each file in these turns, by its whole path. `now`: the files as they are, for a turn whose end nobody saw.
+	 * `more`: copies that aren't on the session's list yet. */
+	private async steps(session: SessionInfo, repository: Repository | null, turns: Turn[], first: number, now: string | null, more: Before[] = []):
 		Promise<ByPath<Step[]>> {
 		const found = new ByPath<Step[]>();
 		const add = (path: string, step: Step) => void found.set(path, [...(found.get(path) ?? []), step]);
@@ -512,14 +514,14 @@ export class OwnCheckpoints implements Copies {
 			}
 		}
 		const listed = (name?: string | null) => (name && existsSync(this.file(session.id, name)) ? readFileSync(this.file(session.id, name), "utf8").split("\0").filter(Boolean) : []);
-		const [copies, folder] = [this.changes.of(session.id), realPath(session.folder)];
+		const [copies, folder] = [[...this.changes.of(session.id), ...more], realPath(session.folder)];
 		for (let at = first; at < turns.length; at++) {
 			const { item, to, alone, plain, out } = turns[at];
 			const isClear = to !== null && alone;
 			const written = new Map(copies.filter(({ turn }) => turn === at).map((one) => [spelled(realPath(one.path)), one]));
-			const byTool = ({ path, copy, mode, after, mixed }: Before) => add(found.nameOf(realPath(path)), {
+			const byTool = ({ path, copy, mode, after, mixed, goal }: Before) => add(found.nameOf(realPath(path)), {
 				before: copy === null ? null : { print: print(this.changes.content(session.id, copy)), copy, mode },
-				after: after === undefined || after === "?" ? "?" : after === null ? null : { print: after }, sure: !mixed && after !== undefined, own: true });
+				after: after === undefined || after === "?" ? "?" : after === null ? null : { print: after, ...(goal && { copy: goal }) }, sure: !mixed && after !== undefined, own: true });
 			const rows = [...diffs.get(inGit[at] ?? "") ?? []];
 			const wasThere = rows.length ? among(listed(out)) : () => false;
 			const turned = new Set(inGit[at] || (repository && item === null) ? listed(turns[at].turned) : []);
@@ -643,19 +645,21 @@ export class OwnCheckpoints implements Copies {
 			const is = isHeld(one.path) ? before : printOf(one.path);
 			if (is === one.after || (!isNow && is !== before && is)) continue;
 			one.after = is;
+			delete one.goal;
 			open.push(one.path);
 		}
 		this.changes.add(session.id, []);
-		turn.part = "some";
+		delete turn.part;
 		this.save(session.id, state);
 		return open;
 	}
 
 	/**
-	 * Takes back what the session did since a turn began. A file stays when something else changed it, or may have. All is written down
-	 * before anything is changed, as a turn of its own: that is the way back, also when it fails halfway. Then it can be done again.
+	 * Takes back what the session did since a turn began. A file stays when something else changed it, or may have, or when there is no copy
+	 * of it. All is written down before anything is changed, as a turn of its own: that is the way back, also when it fails halfway.
+	 * "look": only what it would do. "mend": it takes back what failed, and is no restore that the user could undo.
 	 */
-	private async back(session: SessionInfo, state: State, first: number, isUndo: boolean, one?: One): Promise<Restored & { outcome: Outcome; later: boolean }> {
+	private async back(session: SessionInfo, state: State, first: number, how: "do" | "look" | "mend", one?: One): Promise<Restored & { outcome: Outcome; later: boolean }> {
 		const { turns } = state;
 		const trees = [...new Set(turns.slice(first).flatMap(({ from, to }) => [from, to]).filter((tree) => tree !== null))];
 		const repository = trees.length ? await this.repository(session) : null;
@@ -663,6 +667,8 @@ export class OwnCheckpoints implements Copies {
 		if (repository && (await this.objects(repository, trees.map((tree) => `${tree}^{tree}`))).slice(0, trees.length).includes(null))
 			throw new Error("The copy of the files is damaged, so nothing was changed.");
 		const nameOf = (path: string) => slashes(relative(repository?.top ?? "", path));
+		const nameAs = (path: string) => shown(realPath(session.folder), path);
+		const some = (all: string[]) => all.slice(0, 10).map(nameAs).join(", ") + (all.length > 10 ? ` and ${count(all.length - 10, "other")}` : "");
 		await this.settle(session, state, repository);
 		let taken = repository && (await this.take(session, repository));
 		const steps = await this.steps(session, repository, turns, first, taken?.tree ?? null);
@@ -710,13 +716,22 @@ export class OwnCheckpoints implements Copies {
 				said = bytes && !bytes.equals(readFileSync(path)) ? "back" : "same";
 			}
 			const isCopied = said !== "back" || !taken?.left.includes(nameOf(path)); // How it is now.
-			if (!isCopied) said = "unclear";
+			const isLost = !isCopied || (said === "back" && before === "?");
 			outcome = !isCopied ? "uncopied" : said === "back" ? (before === "?" ? "none" : before === null ? "goes" : "back") : said;
-			if (said === "changed" || said === "unclear") stayed.push({ path: shown(realPath(session.folder), path), why: said });
-			if (said !== "back" || before === "?") continue;
+			if (isLost) stayed.push({ path: nameAs(path), why: "noCopy" });
+			else if (said === "changed" || said === "unclear") stayed.push({ path: nameAs(path), why: said });
+			if (isLost || said !== "back" || before === "?") continue;
 			if (!own) files.set(nameOf(path), before);
 			else copies.push({ turn: turns.length, path, copy: before && "copy" in before ? before.copy ?? null : null,
 				...(before && "copy" in before && { mode: before.mode }) });
+		}
+		if (stuck.length && !one) throw new Error(`Another program has these open, or they can't be read: ${some(stuck)}. Nothing goes back before that is closed.`);
+		// Too large, too many or not to be read, and changed since then: of how it was nobody has anything.
+		const looked = new Set(paths.map(spelled));
+		for (const name of one ? [] : taken?.left ?? []) {
+			const path = join(repository?.top ?? "", name);
+			const found = looked.has(spelled(path)) ? undefined : entryAt(path);
+			if (found && Math.max(found.mtimeMs, found.birthtimeMs) >= turns[first].began) stayed.push({ path: nameAs(path), why: "noCopy" });
 		}
 		const goes = new Set([...[...files].filter(([, side]) => !side).map(([name]) => join(repository?.top ?? "", name)),
 			...copies.filter(({ copy }) => !copy).map(({ path }) => path)]);
@@ -734,7 +749,7 @@ export class OwnCheckpoints implements Copies {
 			...copies.filter(({ copy }) => copy).map(({ path }) => path)].filter(isBlocked));
 		for (const path of blocked) {
 			files.delete(nameOf(path));
-			stayed.push({ path: shown(realPath(session.folder), path), why: "changed" });
+			stayed.push({ path: nameAs(path), why: "changed" });
 		}
 		copies = copies.filter(({ path }) => !blocked.has(path));
 		const later = one !== undefined && (steps.get(paths[0])?.length ?? 0) > 1;
@@ -747,9 +762,10 @@ export class OwnCheckpoints implements Copies {
 			to: repository && taken ? await this.treeOf(session, repository, taken.tree, files) : null,
 			out: taken && this.list(session.id, taken.out), turned: taken && this.list(session.id, taken.turned), plain: !taken, alone: true, part: "open" };
 		const own = copies.map(({ path, copy }): Before => ({ ...this.changes.copyOf(session.id, turns.length, path),
-			after: copy && print(this.changes.content(session.id, copy)) }));
-		// The same Undo is for all that it took to get through.
-		if (!isUndo && !one && (state.undo === null || !turns.at(-1)?.part)) state.undo = turns.length;
+			after: copy && print(this.changes.content(session.id, copy)), ...(copy && { goal: copy }) }));
+		const mark = turns.length;
+		if (how === "look") return { stayed, changed: await this.changesOf(session, [...turns, turn], mark, true, own), mark: "", outcome, later };
+		if (!one && how === "do") [turn.was, state.undo] = [state.undo, mark];
 		turns.push(turn);
 		this.changes.add(session.id, own);
 		this.save(session.id, state);
@@ -769,40 +785,69 @@ export class OwnCheckpoints implements Copies {
 		});
 		rules(false);
 		if (failed) stuck.push(...await this.settle(session, state, repository, true));
-		if (stuck.length && !one) turn.part = "some";
-		else delete turn.part;
+		delete turn.part;
 		this.save(session.id, state);
-		if (stuck.length) {
-			const some = stuck.slice(0, 10).map((path) => shown(realPath(session.folder), path)).join(", ") + (stuck.length > 10 ? ` and ${count(stuck.length - 10, "other")}` : "");
-			const why = failed ? ` (${(failed as Error).message.split("\n")[0]})` : "";
-			throw new Error(`Not back yet, as another program has them open or they can't be written: ${some}${why}. Everything else is. Close what uses them, and do the same again.`);
-		}
-		const mark = turns.length - 1;
+		if (stuck.length) throw new Error(`Another program has these open, or they can't be written: ${some(stuck)}${failed ? ` (${(failed as Error).message.split("\n")[0]})` : ""}.`);
 		return { stayed, changed: await this.changesOf(session, turns, mark, true).catch(() => []), mark: String(mark), outcome, later };
 	}
 
-	look = (_session: SessionInfo, _item: number | null): Promise<Omit<Restored, "mark"> | null> => Promise.reject(new Error("This isn't built yet."));
-
-	restore(session: SessionInfo, item: number): Promise<Restored | null> {
-		return this.alone(session.id, async () => {
-			await this.close(session).catch(() => {});
-			const state = this.state(session.id);
-			const first = state.turns.findLastIndex((turn) => turn.item === item);
-			if (first < 0 || (!state.turns[first].from && !this.changes.since(session.id, first).length)) return null;
-			return this.back(session, state, first, false);
-		});
+	/** All files or none: what fails in the middle is put back at once. */
+	private async whole(session: SessionInfo, state: State, first: number): Promise<Restored> {
+		const at = state.turns.length;
+		try {
+			return await this.back(session, state, first, "do");
+		} catch (error) {
+			if (!state.turns[at]) throw error; // It hadn't begun.
+			await this.mend(session, state, at).catch((other) => {
+				throw new Error(`${reason(error)} Some files went back, and can't be as they were yet: ${reason(other)}`);
+			});
+			throw new Error(`Nothing was taken back. ${reason(error)}`);
+		}
 	}
 
-	undo(session: SessionInfo): Promise<Restored> {
-		return this.alone(session.id, async () => {
-			const state = this.state(session.id);
-			if (state.undo === null) throw new Error("There is no restore to take back.");
-			const done = await this.back(session, state, state.undo, true); // Until it is through, it can be tried again.
-			state.undo = null;
-			this.save(session.id, state);
-			return done;
-		});
+	/** As it was before this restore or undo began. */
+	private async mend(session: SessionInfo, state: State, first: number): Promise<Restored> {
+		const { was = null } = state.turns[first];
+		const done = await this.back(session, state, first, "mend");
+		state.undo = was;
+		this.save(session.id, state);
+		return done;
 	}
+
+	/** The turn of this message; -1 when there is no copy from before it. */
+	private placeOf(session: SessionInfo, { turns }: State, item: number): number {
+		const first = turns.findLastIndex((turn) => turn.item === item);
+		return first >= 0 && (turns[first].from || this.changes.since(session.id, first).length) ? first : -1;
+	}
+
+	private atRest = <Result>(session: SessionInfo, run: (state: State) => Promise<Result>): Promise<Result> => this.alone(session.id, async () => {
+		await this.close(session).catch(() => {});
+		return run(this.state(session.id));
+	});
+
+	look = (session: SessionInfo, item: number | null): Promise<Omit<Restored, "mark"> | null> => this.atRest(session, async (state) => {
+		const first = item === null ? state.undo ?? -1 : this.placeOf(session, state, item);
+		if (first < 0) return null;
+		const { stayed, changed } = await this.back(session, state, first, "look");
+		return { stayed, changed };
+	});
+
+	restore = (session: SessionInfo, item: number): Promise<Restored | null> => this.atRest(session, async (state) => {
+		const first = this.placeOf(session, state, item);
+		return first < 0 ? null : this.whole(session, state, first);
+	});
+
+	undo = (session: SessionInfo, since?: number): Promise<Restored | null> => this.atRest(session, async (state) => {
+		if (since !== undefined) {
+			const first = state.turns.findIndex(({ was, began }) => was !== undefined && began >= since);
+			return first < 0 ? null : this.mend(session, state, first);
+		}
+		if (state.undo === null) throw new Error("There is no restore to take back.");
+		return this.whole(session, state, state.undo);
+	});
+
+	begin = async (folder: string): Promise<void> => void (this.host?.setting("checkpoints.on") !== false && await beginIn(folder));
+	clear = clearIn;
 
 	bringBack(session: SessionInfo, from: number | string, name: string, does: boolean): Promise<WayBack & { mark?: string }> {
 		return this.alone(session.id, async () => {
@@ -827,7 +872,7 @@ export class OwnCheckpoints implements Copies {
 				if (!turn) return no(WHY.none);
 				const real = realPath(path);
 				change = await this.changeIn(session, state.turns, first, real);
-				const { outcome, later, mark } = await this.back(session, state, first, false, { path: real, does });
+				const { outcome, later, mark } = await this.back(session, state, first, "do", { path: real, does });
 				const when = typeof from === "number" ? `your message of ${timeOf(turn.began)}` : `the restore of ${timeOf(turn.began)}`;
 				if (outcome === "back" || outcome === "goes") return { can: true, change, ...(does && { mark }),
 					says: `${outcome === "back" ? `Back to before ${when}.` : `It goes, as it wasn't there before ${when}.`}${later ? " Its later changes go too." : ""}` };
@@ -878,10 +923,10 @@ export class OwnCheckpoints implements Copies {
 		});
 	}
 
-	/** What a turn changed, for the history. `all`: also what the tools have told themselves. */
-	private async changesOf(session: SessionInfo, turns: Turn[], at: number, all: boolean): Promise<Changed[]> {
+	/** What a turn changed, for the history. `all`: also what the tools have told themselves, and what has only other line ends. */
+	private async changesOf(session: SessionInfo, turns: Turn[], at: number, all: boolean, more: Before[] = []): Promise<Changed[]> {
 		const repository = turns[at].from ? await this.repository(session) : null;
-		const steps = [...await this.steps(session, repository, turns.slice(0, at + 1), at, null)].map(([path, [step]]) => ({ path, ...step })).filter(({ sure }) => sure);
+		const steps = [...await this.steps(session, repository, turns.slice(0, at + 1), at, null, more)].map(([path, [step]]) => ({ path, ...step })).filter(({ sure }) => sure);
 		const told = new Map(all ? [] : this.changes.of(session.id).filter(({ turn, after }) => turn === at && after !== undefined).map(({ path, after }) => [spelled(realPath(path)), after]));
 		const asked = steps.filter(({ path, after }) => told.has(spelled(path)) && after && after !== "?" && "id" in after).map(({ after }) => (after as { id: string }).id);
 		const prints = new Map(repository && asked.length ? [...await this.contents(repository, asked)].map(([id, bytes]) => [id, print(bytes)]) : []);
@@ -890,7 +935,7 @@ export class OwnCheckpoints implements Copies {
 			const tool = told.get(spelled(path));
 			return !all && (own || (tool !== undefined && tool !== "?" && isSame(after, tool === null ? null : { print: tool }, prints)));
 		};
-		const rows = await this.counted(session, repository, steps.filter((step) => !isTold(step)));
+		const rows = await this.counted(session, repository, steps.filter((step) => !isTold(step)), all);
 		return Promise.all(rows.map(async ({ path, before, after, added, removed }): Promise<Changed> => {
 			const [one, two] = added === null ? await this.textsOf(session, path, { before, after }) : [];
 			const size = told.has(spelled(path)) ? { added: 0, removed: 0 } : added !== null ? { added, removed: removed ?? 0 }
@@ -923,8 +968,8 @@ export class OwnCheckpoints implements Copies {
 		});
 	}
 
-	/** With their lines, where git has both sides, and without those that differ in nothing but line ends. */
-	private async counted(session: SessionInfo, repository: Repository | null, rows: { path: string; before: Side; after: Side }[]) {
+	/** With their lines, where git has both sides, and unless it is for `all`, without those that differ in nothing but line ends. */
+	private async counted(session: SessionInfo, repository: Repository | null, rows: { path: string; before: Side; after: Side }[], all = false) {
 		const isGits = (side: Side) => side === null || (side !== "?" && "id" in side);
 		const both = new Set(repository ? rows.filter(({ before, after }) => isGits(before) && isGits(after)) : []);
 		const sizes = new Map<string, [string, string]>();
@@ -941,8 +986,8 @@ export class OwnCheckpoints implements Copies {
 			const row = { path, before, after };
 			if (!isGits(before) || !isGits(after) || !repository) return { ...row, added: null, removed: null };
 			const size = sizes.get(slashes(relative(repository.top, path)));
-			if (!size || (before && after && size.join() === "0,0")) return [];
-			return { ...row, added: Number(size[0]) || 0, removed: Number(size[1]) || 0 };
+			if (!all && (!size || (before && after && size.join() === "0,0"))) return [];
+			return { ...row, added: Number(size?.[0]) || 0, removed: Number(size?.[1]) || 0 };
 		});
 	}
 

@@ -63,7 +63,7 @@ async function made(files: Record<string, string>, isGit = true) {
 			await points.rest();
 		},
 		back: async (item: number) => ((await points.restore(info(id), item))?.stayed ?? []).map(({ path, why }) => `${path} ${why}`).sort(),
-		forth: async () => (await points.undo(info(id))).stayed.map(({ path, why }) => `${path} ${why}`).sort(),
+		forth: async () => ((await points.undo(info(id)))?.stayed ?? []).map(({ path, why }) => `${path} ${why}`).sort(),
 		list: async () => (await workspace.changes(id)).map(({ path, state }) => `${path} ${state}`),
 		change: (path: string) => workspace.change(id, path),
 	});
@@ -97,7 +97,6 @@ for (const isGit of [true, false]) {
 		p.write("user.txt", "u2");
 		expect(await p.a.forth()).toEqual([]);
 		expect([p.text("note.txt"), ...others()]).toEqual(["a1", "b2", "b1", "b1", "u2"]);
-		expect(p.a.forth()).rejects.toThrow("no restore");
 
 		// Also of the very file that the restore took away.
 		expect(await p.a.back(1)).toEqual([]);

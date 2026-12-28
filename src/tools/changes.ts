@@ -11,9 +11,9 @@ export const LARGE = 100 * 2 ** 20;
 /**
  * `turn`: its place in the session's list, see `checkpoints.ts`. `copy`: null when the file wasn't there. `after`: the print of what
  * the session's tools made of it, null when they took it away; missing when nothing came of it. `mixed`: something else changed it
- * between two of their changes.
+ * between two of their changes. `goal`: the copy that a restore made it again.
  */
-export interface Before { turn: number; path: string; copy: string | null; mode?: number; after?: string | null; mixed?: true }
+export interface Before { turn: number; path: string; copy: string | null; mode?: number; after?: string | null; mixed?: true; goal?: string }
 
 /** The same for the same text, however its lines end: git may turn them. */
 export const print = (bytes: Buffer) =>
@@ -118,7 +118,8 @@ export class Changes {
 		return { turn, path, copy, mode: found.mode };
 	}
 
-	content = (session: string, copy: string) => readFileSync(join(this.folder, session, "copies", copy));
+	placeOf = (session: string, copy: string) => join(this.folder, session, "copies", copy);
+	content = (session: string, copy: string) => readFileSync(this.placeOf(session, copy));
 
 	/** Puts a file back as this copy is. */
 	restore(session: string, { path, copy, mode }: Before): void {

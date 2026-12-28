@@ -32,11 +32,11 @@ export function isSkill(where: Where, path: string): boolean {
 	return isInside(skillsIn(where), real) && [path, real].some((one) => isArbors(where, one));
 }
 const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
-/** What changing them asks. Bypass runs it, but not where the wish may come from a page, or when there is a `trouble`. */
-export function asksForSkills({ outside }: Where, at = "", trouble = ""): Need {
+/** What changing them asks. A lasting yes counts for it, but not where the wish may come from a page, or when there is a `trouble`. */
+export function asksForSkills(where: Where, at = "", trouble = ""): Need {
 	const why = CHANGES_SKILLS + at + (trouble && `, and no copy would hold all of it: ${trouble}`);
-	return outside ? { beyond: true, why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, always: true }
-		: { why, beyond: true, ...(trouble ? { always: true } : {}) };
+	return where.outside ? { beyond: true, why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, always: true }
+		: { why, beyond: true, ...(trouble && { always: true }) };
 }
 
 /** The user's own folder, as a shell or a program's code writes it. */

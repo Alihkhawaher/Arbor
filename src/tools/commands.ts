@@ -3,11 +3,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Args, Host, Message, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
+import type { Args, Host, Message, Need, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, neededText, oneLine, schema, stopIfAsked } from "./args";
 import type { Changes } from "./changes";
 import { lookAt, type Look } from "./guard";
-import { keepFolder, keepOwn, settle, type Kept } from "./kept";
+import type { Bin } from "./gone";
+import { keepFolder, keepGone, keepOwn, settle, type Kept } from "./kept";
 import type { Copies } from "./losses";
 import type { OwnPrivacy } from "./privacy";
 import { Run } from "./run";
@@ -19,12 +20,18 @@ const TAIL = 2_000; // Characters of its output in the message at its end.
 
 interface Left { session: string; stop(): Promise<void> }
 
+/** What the user has to have seen before it runs. */
+const warns = ({ session }: ToolContext) => ({ always, final }: Need) => final || (always && session.asking !== "bypass");
+
 export class Commands {
 	/** Why each command asked, by session and command: what is new when it runs wasn't seen by anybody. */
 	private readonly asked = new Map<string, Set<string>>();
 	private readonly left = new Set<Left>();
 
-	constructor(private readonly copies: Copies, private readonly changes: Changes, private readonly privacy: Pick<OwnPrivacy, "holds"> = { holds: async () => null }) {}
+	constructor(
+		private readonly copies: Copies, private readonly changes: Changes, private readonly bin: Bin | null = null,
+		private readonly privacy: Pick<OwnPrivacy, "holds"> = { holds: async () => null },
+	) {}
 
 	private shell = ({ host }: Pick<ToolContext, "host">) => shellFor(String(host.setting("commands.shell")));
 
@@ -45,7 +52,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			check: async (args, context) => {
 				const command = neededText(args, "command");
 				const { needs, inPlan, changes, to } = await this.look(command, args, context);
-				const why = needs.filter((need) => need.always).map((need) => need.why);
+				const why = needs.filter(warns(context)).map((need) => need.why);
 				this.asked.set(`${context.session.id} ${command}`, new Set(why));
 				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes, to };
 			},
@@ -54,7 +61,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 	}
 
 	private look = (command: string, args: Args, context: ToolContext): Promise<Look> =>
-		lookAt(command, this.shell(context).kind, context, this.copies, isTrue(args, "run_in_background"));
+		lookAt(command, this.shell(context).kind, context, this.copies, isTrue(args, "run_in_background"), this.bin);
 
 	private async run(args: Args, context: ToolContext): Promise<ToolResult> {
 		const { session, host, signal } = context;
@@ -64,7 +71,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const known = this.asked.get(key);
 		this.asked.delete(key);
 		// Files may have come or changed since the user said yes.
-		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
+		const fresh = look.needs.filter(warns(context)).find((need) => !known?.has(need.why));
 		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
 		const held = look.steps ? await this.privacy.holds(look.steps.all, look.steps.sure, command, context) : null;
 		if (held !== null) return { ok: false, text: held };
@@ -75,11 +82,14 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			await end();
 			throw new Error(`Nothing was run: it may ${what}, and no copy of them could be made: ${error.message}`);
 		};
-		if (look.copy.length) {
+		const { copy, over = [], own = [] } = look;
+		if (copy.length || over.length) {
 			const isHeld = await this.copies.hasGit?.(session) ?? true;
-			await (isHeld ? this.copies.now(session, look.copy, signal).then((how) => undo.push(how))
-				: keepOwn(this.changes, session.id, look.copy).then((one) => kept.push(one))).catch(failed("take away files"));
+			const hold = async (paths: string[]) => void (isHeld ? undo.push(await this.copies.now(session, paths, signal)) : kept.push(await keepOwn(this.changes, session.id, paths)));
+			// Nothing waits for a copy of what is only written over.
+			await (over.length ? hold([...copy, ...over]).catch(() => (copy.length ? hold(copy) : undefined)) : hold(copy)).catch(failed("take away files"));
 		}
+		if (own.length) await keepGone(this.changes, session.id, own).then((one) => kept.push(one), failed("take away files"));
 		if (look.keeps) await keepFolder(this.changes, session.id, look.keeps).then((one) => kept.push(one), failed("change the user's skills"));
 		const id = randomUUID().slice(0, 8);
 		const begin = () => {

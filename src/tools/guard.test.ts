@@ -44,7 +44,7 @@ beforeAll(() => {
 });
 
 const look = (line: string, shell: Shell = "bash") => lookAt(line, shell, context, copies);
-/** In short: "always" and "once" as they ask in Bypass, "instead" for a plain delete, "copy" and "undo". */
+/** In short: "always" and "once" as they warn in Auto, "instead" for a plain delete, "copy" and "undo". */
 const short = ({ needs, copy, undo }: Look) => {
 	const all = needs.filter((need) => need.always).map((need) => (need.instead ? "instead" : need.once ? "once" : "always"));
 	return [...new Set([...all, ...(copy.length ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");

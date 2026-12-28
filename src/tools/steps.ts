@@ -25,6 +25,7 @@ export interface Step {
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
 	blind: boolean; // It is a shell with code that can't be read here.
 	by: Step | null; // The shell whose code this stands in: it may get what comes to that one.
+	from?: Step; // The `find` that starts it for what it finds.
 	goes: string[] | null; // Of a `cd`: the folders it may lead to, null when only the shell knows.
 	changed: Set<string>; // Variables that have another value here than outside.
 	home: string; // The session's folder, which may be on another computer.
@@ -305,7 +306,9 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	for (let from = args.findIndex(isExec); from >= 0; ) {
 		const end = args.findIndex((arg, n) => n > from && /^[;+]$/.test(arg));
 		const words = pieces.slice(from + 1, end < 0 ? undefined : end);
-		readInside(add(alone(command, words), shell, at, all, lookedIn(step)), depth, all);
+		const started = add(alone(command, words), shell, at, all, lookedIn(step));
+		started.from = step;
+		readInside(started, depth, all);
 		from = end < 0 ? -1 : args.findIndex((arg, n) => n > end && isExec(arg));
 	}
 }
