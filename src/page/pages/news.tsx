@@ -2,7 +2,8 @@
 
 import type { News } from "../../api";
 import { Sheet } from "../parts/sheet";
-import { arbor, begun, useAsked } from "../program";
+import { Button } from "../parts/button";
+import { arbor, begun, go, useAsked } from "../program";
 import { Text } from "../text/text";
 import { useEffect } from "../view";
 
@@ -13,7 +14,7 @@ export function NewsScreen() {
 	// Who reads it needs no row at the bell about it any more.
 	useEffect(() => void arbor.notices.settle("news").catch(() => {}), []);
 	return (
-		<Sheet title="What's new" about={`This is Arbor ${begun.version}.`}>
+		<Sheet title="What's new" about={`This is Arbor ${begun.version}.`} end={<Button onPress={() => go({ page: "guide" })}>Read the guide</Button>}>
 			{all?.map((one) => (
 				<section key={one.version} className="version" aria-label={`Arbor ${one.version}`}>
 					<h2>{one.version} <span className="quiet">{new Date(`${one.day}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</span></h2>

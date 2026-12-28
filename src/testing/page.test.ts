@@ -1535,6 +1535,14 @@ describe("the page", () => {
 		expect(lastCall(made, "notices.settle")).toEqual(["news"]);
 	});
 
+	inPage("the guide can be read before there is a model", async () => {
+		await open(null, (program) => ((program.providersNow = []), (program.values = {})));
+		await press("Read the guide");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "guide" }]);
+		await openAt({ page: "guide" });
+		expect(await run("[...document.querySelectorAll('.sheet :is(h1, h2, h3, li)')].map((each) => each.textContent)")).toEqual(["The guide", "The first time", "Connect a model."]);
+	});
+
 	inPage("where a folder is open, a new session works in it, or in a new one of its own", async () => {
 		await open(null, (program) => void (program.begins.folders = ["/made-up/mail"]));
 		const where = () => run<string>("document.querySelector('.column .title-line + .quiet').textContent");
@@ -4165,7 +4173,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "Browser", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" }, { page: "news" },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" }, { page: "news" }, { page: "guide" },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));

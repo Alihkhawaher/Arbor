@@ -9,6 +9,7 @@ import { Tips } from "./parts/tip";
 import { Aside, BrowserScreen } from "./pages/browser";
 import { ConnectorsScreen } from "./pages/connectors";
 import { FilesScreen } from "./pages/files";
+import { GuideScreen } from "./pages/guide";
 import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
 import { NewsScreen } from "./pages/news";
@@ -56,7 +57,7 @@ function Screen({ at }: { at: Place }): Child {
 		case "news":
 			return <NewsScreen />;
 		case "guide":
-			return <Empty title="This page isn't built yet" />;
+			return <GuideScreen />;
 	}
 }
 

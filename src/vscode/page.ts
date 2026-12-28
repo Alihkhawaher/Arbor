@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import { type Begun, type Place, type Program, serve, type Shell, type Spelling, type ToProgram } from "../api";
 import { isStrange } from "../net";
-import { NEWS } from "../program";
+import { GUIDE, NEWS } from "../program";
 import { writeWhole } from "./moving";
 
 export const TAB = "arbor.page";
@@ -76,7 +76,7 @@ export function shellOf(
 		return (await vscode.window.showWarningMessage(`${path} is on another computer.`, { modal: true, detail }, "Open")) === "Open";
 	};
 	return {
-		news: async () => NEWS, guide: async () => "",
+		news: async () => NEWS, guide: async () => GUIDE,
 		openFile: async (path, line) => {
 			if (!(await mayOpen(path))) return;
 			const what = await stat(path).catch(() => null);

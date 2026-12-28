@@ -56,7 +56,7 @@ function FirstStart({ settings: { table, values }, model, onModel }: { settings:
 	return (
 		<div className="start">
 			<h1>Connect your model</h1>
-			<p className="quiet">A server of your own (llama.cpp, LM Studio, Ollama, any address), or a provider with a key.</p>
+			<p className="quiet">A server of your own (llama.cpp, LM Studio, Ollama, any address), or a provider with a key. <Button kind="plain" onPress={() => go({ page: "guide" })}>Read the guide</Button></p>
 			<Step first>
 				<Count count={1} state={done ? "done" : "now"} />
 				<h2>Server</h2>
