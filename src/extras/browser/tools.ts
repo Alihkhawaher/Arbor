@@ -4,11 +4,12 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Args, Check, Item, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { number, text } from "../args";
+import { date, number, text, toldOf } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
 import { forFar, forSending, forSite, isBeyond, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
+import { hostOf } from "./ads";
 import { address, type Tabs } from "./index";
 import { type About, type Element, LEFT_OUT, type Page, type Paying, type Request } from "./page";
 import { onlyReads } from "./reads";
@@ -33,6 +34,7 @@ export const REACHES = new RegExp([
 const PLAIN = /\b(?:fetch|sendBeacon|WebSocket|EventSource|open|import|Worker)\(\s*(["'`])([^"'`$\\]*)\1\s*(?=[,)])/g;
 const WORST: About["does"][] = ["", "sends", "buys"];
 
+const ADS = ["look", "off", "on", "add", "remove"];
 const GIVES = "It gives the page's text, in it what can be used as [7] button \"Save\", and what went wrong since the last look: errors in the console, requests that failed or were answered 400 or more.";
 const SEEN = "The user sees the page live and can use it too.";
 
@@ -460,7 +462,71 @@ export class BrowserTools {
 				});
 			},
 		},
+		{
+			name: "browser_ads", kind: "browser",
+			about: "What the browser leaves out of pages: ads and trackers, and what the own rules say, yours and the user's. Look first when a page lacks something, looks broken, or shows what it shouldn't. Nothing here needs a yes; the user sees each rule and whose it is.",
+			schema: {
+				type: "object", required: ["action"], additionalProperties: false,
+				properties: {
+					action: { type: "string", enum: ADS, description: '"look": what was left out of the open page, by network, and the own rules. "off": lets everything in on the page\'s site from now on, and loads the page again. "on": leaves it out there again. "add", "remove": one own rule.' },
+					rule: { type: "string", description: "With add and remove, in the writing of ad blockers' lists: ||ads.example^ leaves an address out, also ||shop.example/ads/*$script,domain=shop.example; @@||cdn.example^ lets one through; shop.example##.banner hides a place by a CSS selector, and shop.example#@#.banner shows it again." },
+				},
+			},
+			check: async (args, context) => {
+				const action = text(args, "action");
+				if (!ADS.includes(action)) throw new Error(`"action" is one of ${ADS.join(", ")}.`);
+				const rule = text(args, "rule");
+				if (/add|remove/.test(action) && !rule) throw new Error('"rule" is missing.');
+				const page = /off|on/.test(action) ? await this.usable(context) : this.mine(context);
+				const site = page ? short(page.url).split("/")[0] : "";
+				const title = { look: "Look at what is left out", off: `Let ads in on ${site}`, on: `Leave ads out on ${site}`, add: `Add the rule ${rule}`, remove: `Remove the rule ${rule}` }[action] ?? "";
+				return { title: clip(title, 200), inPlan: action === "look" || "In Plan mode it can only be looked at what is left out.", needs: [] };
+			},
+			run: async (args, context) => {
+				const action = text(args, "action"), rule = text(args, "rule");
+				if (action === "look") return this.leftOut(context);
+				const did = (before: string | null, after: string | null, name = "Rules of the browser") => context.did({ changed: [toldOf("setting", name, "changed", before, after)] });
+				if (action === "add") {
+					// Where a private page was is written down nowhere.
+					const page = this.mine(context);
+					const { site } = this.tabs.addRule(rule, "model", page && !page.incognito ? hostOf(page.url) : "");
+					did(null, rule);
+					const off = page && this.tabs.isLetIn(page) ? ` It does nothing on ${site || "this site"} now, where everything is let in: "on" changes that.` : "";
+					return { ok: true, text: `Added. A place is hidden at once; what is fetched changes when a page is loaded again.${off}` };
+				}
+				if (action === "remove") {
+					this.tabs.removeRule(rule);
+					did(rule, null);
+					return { ok: true, text: "Removed. It counts when a page is loaded again." };
+				}
+				const page = this.page(context);
+				return this.work(context, page, async () => {
+					await this.free(page, context);
+					await this.usable(context);
+					const site = this.tabs.show(page, action === "off");
+					if (!page.incognito) did(null, null, `Ads on ${site}`);
+					const now = action === "off" ? `Everything is let in on ${site} now.` : `Ads are left out on ${site} again.`;
+					if (page.resends) return { ok: true, text: `${now} It counts when the page is loaded again. That would send the form again that led to it, so it wasn't done.` };
+					await page.reload();
+					await page.settle(context.signal);
+					return this.reading(context, page, undefined, [now]);
+				});
+			},
+		},
 	];
+
+	/** What the page here goes without, and the own rules. */
+	private async leftOut(context: ToolContext): Promise<ToolResult> {
+		const page = this.mine(context);
+		const refusal = page && (await this.refusal(context, page.shows(false)));
+		if (refusal) return { ok: false, text: refusal };
+		const ads = page?.info.ads;
+		const here = !page ? "No page is open." : !ads ? "Nothing is left out of this page: it is the user's own, or they have switched that off."
+			: ads.shown ? `Everything is let in on ${hostOf(page.url)}. "on" leaves ads out there again.`
+			: ads.count ? `Left out of this page so far, by network or own rule:\n${ads.by.map(({ name, count }) => `- ${name}: ${count}`).join("\n")}` : "Nothing had to be left out of this page so far.";
+		const rules = this.tabs.own.list().map(({ text, by, at, site }) => `- ${text} (${by === "user" ? "the user's" : "yours, or another session's"}${at ? `, ${date(at)}` : ""}${site && `, added on ${site}`})`);
+		return { ok: true, text: `${here}\n\n${rules.length ? `The own rules, the newest first:\n${rules.join("\n")}` : "There are no own rules."}` };
+	}
 
 	/** A script of the model's and a password of the vault are never on the same page: it could read that there and say it in any other form. */
 	private apart({ session }: ToolContext, from: "script" | "vault"): void {

@@ -3,12 +3,13 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Browser, Host, SessionInfo } from "../../api";
+import { type Browser, type BrowserPage, type BrowserRule, type Host, OWN, type SessionInfo } from "../../api";
 import { nearby } from "../../net";
 import { toldOf } from "../args";
 import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
-import { networkOf } from "./ads";
+import { HIDE, OwnRules } from "./own";
+import { hostOf, isGuarded, isLetIn, letIn, networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
 import { type Around, Page } from "./page";
 import { madeIn, Sound } from "./sound";
@@ -56,10 +57,12 @@ export class Tabs {
 
 	/** Those of the user's own pages, and in a folder of its own those of each session, which go with it. */
 	readonly loaded: string;
+	readonly own: OwnRules;
 
 	/** `more`: switches for the browser, for tests. */
 	constructor(private readonly folder: string, private readonly more: string[] = [], private readonly way = new Way()) {
 		this.loaded = join(folder, "downloads");
+		this.own = new OwnRules(join(folder, "rules.txt"));
 	}
 
 	/** The page a session works on: the last one that was opened for it or by it. */
@@ -69,6 +72,7 @@ export class Tabs {
 
 	private async launch(): Promise<Connection> {
 		this.sound = null;
+		this.own.look();
 		const part = this.silent ? "" : madeIn(join(this.folder, "sound"));
 		const browser = await Connection.start(this.folder, this.more, part);
 		try {
@@ -166,7 +170,9 @@ export class Tabs {
 		const owner = opener ? opener.owner : (expected?.owner ?? null);
 		const around: Around = {
 			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
-			network: (url, page) => (this.host ? networkOf(url, page, this.host.setting) : undefined),
+			network: (url, type, page) => this.leftOut(url, type, page),
+			ads: (page) => this.ads(page),
+			rules: (page) => ({ watch: this.own.watch, hides: `${HIDE}(${JSON.stringify(this.own.places)}, ${JSON.stringify([page.letIn, ...this.letIn()].filter(Boolean))})` }),
 			signedIn: (page, site, user, password) => void (page.incognito || this.offer(page, site, user, password).catch(() => {})), // Without the vault nothing is offered.
 			mute: async (page) => (page.incognito ? null : (this.sound?.mute(page.target) ?? null)),
 			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
@@ -184,6 +190,54 @@ export class Tabs {
 			this.expected = null; // The next one may be a window that a page opens.
 		}
 		this.changed();
+	}
+
+	private letIn = () => (this.host ? letIn(this.host.setting).map(({ name }) => name) : []);
+	/** On such a page nothing is left out and nothing hidden, by an own rule neither. */
+	isLetIn = (page: Page): boolean => (!!page.letIn && page.letIn === hostOf(page.url)) || (!!this.host && isLetIn(page.url, this.host.setting));
+
+	/** Whose this is, when the page goes without it. The own rules come first, and count on the user's own pages as well. */
+	private leftOut(url: string, type: string, page: Page): string | undefined {
+		if (!this.host || this.isLetIn(page)) return;
+		return (this.own.judge(url, type, page.url) ?? networkOf(url, page.url, this.host.setting)) || undefined;
+	}
+
+	private ads(page: Page): BrowserPage["ads"] {
+		const by = [...page.out].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+		const shown = this.isLetIn(page);
+		if (!this.host || !hostOf(page.url) || !(by.length || shown || isGuarded(page.url, this.host.setting))) return;
+		return { count: by.reduce((sum, { count }) => sum + count, 0), by, shown };
+	}
+
+	/** Lets the ads of the page's site in, or keeps them out again: for good, but of a private page only until it closes. It counts from its next load on. */
+	show(page: Page, shown: boolean): string {
+		const site = hostOf(page.url);
+		if (!site || !this.host) throw new Error("This page is of no site.");
+		if (page.incognito) page.letIn = shown ? site : "";
+		else if (shown !== this.isLetIn(page)) {
+			const all = letIn(this.host.setting);
+			// What stood there for a wider site counts for its others no more, either: else this one would stay let in.
+			this.host.set(OWN.ads, shown ? [...all.map(({ entry }) => entry), site.replace(/^www\./, "")] : all.filter(({ name }) => site !== name && !site.endsWith(`.${name}`)).map(({ entry }) => entry));
+		}
+		this.ruled();
+		return site;
+	}
+
+	/** What is left out or hidden has changed: all pages hear of it. */
+	ruled(): void {
+		for (const page of this.pages.values()) page.ruled();
+		this.changed();
+	}
+
+	addRule(text: string, by: BrowserRule["by"], site: string): BrowserRule {
+		const rule = this.own.add(text, by, site);
+		this.ruled();
+		return rule;
+	}
+
+	removeRule(id: string): void {
+		this.own.remove(id);
+		this.ruled();
 	}
 
 	private lose(page: Page): void {
@@ -301,10 +355,22 @@ export class Tabs {
 			page.heard = await this.sound.turn(page.tab, on);
 			this.changed();
 		},
-		showAds: () => Promise.reject(new Error("This isn't built yet.")),
-		rules: async () => [],
-		addRule: () => Promise.reject(new Error("This isn't built yet.")),
-		removeRule: () => Promise.reject(new Error("This isn't built yet.")),
+		showAds: async (id, shown) => {
+			const page = this.page(id);
+			const site = this.show(page, shown);
+			if (!page.incognito) this.host?.userDid(shown ? `Let ads in on ${site}` : `Left ads out on ${site} again`, [toldOf("setting", `Ads on ${site}`, "changed")]);
+			await page.reload();
+		},
+		rules: async () => this.own.list(),
+		addRule: async (text, site) => {
+			const rule = this.addRule(text, "user", site);
+			this.host?.userDid("Added a rule for the browser", [toldOf("setting", "Rules of the browser", "changed", null, rule.text)]);
+			return rule;
+		},
+		removeRule: async (id) => {
+			this.removeRule(id);
+			this.host?.userDid("Removed a rule of the browser", [toldOf("setting", "Rules of the browser", "changed", id)]);
+		},
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
 		offered: async (id, keep) => {

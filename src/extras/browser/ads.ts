@@ -1,6 +1,6 @@
-/** Ads are left out: what a page of others wants from the large networks for ads and for watching visitors isn't fetched. */
+/** Ads are left out: what a page of others wants from the large networks for ads and for watching visitors isn't fetched. Before that the own rules count. */
 
-import type { Setting, SettingValue } from "../../api";
+import { OWN, type Setting, type SettingValue } from "../../api";
 import { nearby } from "../../net";
 import { isOwn } from "../place";
 import list from "./ads.txt" with { type: "text" };
@@ -18,8 +18,8 @@ export const SETTINGS: Setting[] = [{
 	help: "The browser loads nothing from the big ad networks, so pages come faster and the model doesn't read the ads. Pages of this computer and of your own network are never touched.",
 	kind: { type: "switch" }, default: true,
 }, {
-	key: "browser.adsShown", page: "Browser", label: "Sites with ads",
-	help: "Ads are left in on these sites, for one that doesn't work without them. example.com counts for shop.example.com as well.",
+	key: OWN.ads, page: "Browser", label: "Sites with ads",
+	help: "Nothing is left out on these sites, for one that doesn't work without its ads. example.com counts for shop.example.com as well. The page \"Browser\" and the model change this, too.",
 	kind: { type: "list" }, default: [],
 }, {
 	key: "browser.neverKept", page: "Browser", label: "Sites whose sign-ins aren't kept",
@@ -27,14 +27,18 @@ export const SETTINGS: Setting[] = [{
 	kind: { type: "list" }, default: [],
 }];
 
-const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, "") : "");
+export const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, "") : "");
 const among = (host: string, names: string[]) => names.find((name) => host === name || host.endsWith(`.${name}`));
 
+export type Settings = (key: string) => SettingValue;
+/** The sites whose ads are let in, by their names, and what stands in the settings for each. */
+export const letIn = (setting: Settings) => (setting(OWN.ads) as string[]).map((entry) => ({ entry, name: hostOf(entry.includes("://") ? entry : `http://${entry}`).replace(/^www\./, "") })).filter(({ name }) => name);
+export const isLetIn = (page: string, setting: Settings) => !!among(hostOf(page), letIn(setting).map(({ name }) => name));
+/** Whether the list counts on a page at this address: not on the user's own, on those of their network, and where they want none of it. */
+export const isGuarded = (page: string, setting: Settings) => !(isOwn(page) || nearby(page) || /\.(home|intranet|corp|test)$/.test(hostOf(page)) || setting("browser.ads") !== true);
+
 /** The network whose ad this is, for a page at this address that goes without it. A network's own pages keep what is theirs. */
-export function networkOf(url: string, page: string, setting: (key: string) => SettingValue): string | undefined {
+export function networkOf(url: string, page: string, setting: Settings): string | undefined {
 	const network = among(hostOf(url), NETWORKS);
-	const site = hostOf(page);
-	if (!network || isOwn(page) || nearby(page) || /\.(home|intranet|corp|test)$/.test(site) || among(site, [network, ...TOOLS]) || setting("browser.ads") !== true) return;
-	const shown = (setting("browser.adsShown") as string[]).map((name) => hostOf(name.includes("://") ? name : `http://${name}`).replace(/^www\./, ""));
-	return among(site, shown.filter(Boolean)) ? undefined : network;
+	return !network || !isGuarded(page, setting) || among(hostOf(page), [network, ...TOOLS]) || isLetIn(page, setting) ? undefined : network;
 }

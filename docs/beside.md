@@ -6,7 +6,7 @@ The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, w
 are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well.
 
 - **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
-  console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
+  console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage), `browser_ads` (what is left out). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Beside a chat** the user opens a page for its session: the model hears of it once, and goes on with that page as with one it opened itself.
 - **The user's hand comes first:** their first click, key or address on a page takes it, and counts at once. The model's next deed there waits, as
@@ -40,7 +40,14 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
   hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
   and of the user's own network, a network's own site, Google's tools for advertisers, and a page that a click
   on an ad leads to. The model hears of it once for each site, and the list of requests says "left out (ad)". Settings, "Browser": a
-  switch, and the sites that keep their ads. No tool of the model's changes these.
+  switch, and the sites that keep their ads.
+  - **Site by site:** the page *Browser* says how much was left out of the page that is open, by network. *Let in* loads it anew with everything, own
+    rules included, and counts for the site from then on; the same way back. Of a private page it holds until that closes and is written down nowhere.
+  - **Own rules** come before the list, and count on the user's own pages too. They have the writing of ad blockers' lists: `||ads.example^`
+    leaves an address out, `@@||cdn.example^` lets one through, `shop.example##.banner` hides a place on a page, `shop.example#@#.banner` shows it again.
+    After a `$` may stand the kind (`script`, `image`, `xhr`, `frame` and so on), `third-party`, and `domain=`. What can't be read, or would be nearly every
+    address, is refused with the reason. They stand in `~/.arbor/extras/browser/rules.txt`, over each who added it, when and on which site; the file may be edited by hand.
+  - **The model** does all of this as well, with `browser_ads` and without a question. The user sees each rule and whose it is, and the history has it.
 - **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go

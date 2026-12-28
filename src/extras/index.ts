@@ -41,7 +41,10 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 				browser.turnEnded(session.id, items);
 			},
 			switched: (session) => tabs.suit(session),
-			changed: (what) => memory.source.changed?.(what),
+			changed: (what) => {
+				memory.source.changed?.(what);
+				if (what === "settings") tabs.ruled();
+			},
 			sessionGone: (session) => {
 				// A picture that another program holds open can't be deleted: it goes at the next start. The timers must go all the same.
 				for (const forget of [() => timers.source.sessionGone?.(session), () => tabs.forget(session), () => browser.forget(session)]) {
