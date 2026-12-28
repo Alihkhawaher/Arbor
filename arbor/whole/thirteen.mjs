@@ -600,20 +600,26 @@ async function update() {
 		return found
 	})
 	await step("A sub session gets as much or less; an adviser is asked by /advisor and sees the question alone", async () => {
-		const found = {}, question = "Which felt lasts longer?"
+		const found = {}, question = "Does fur felt or wool felt keep its shape for longer?", advice = "Fur felt lasts longer."
 		found.higher = await begin("Start one in Bypass", [{ calls: [start("Say hush", { title: "Higher", permission: "bypass" })] }], "It may not.")
 		found.said = result().slice(0, 200)
 		found.begun = (await code.rows()).some((row) => row.includes("Higher"))
-		w.server.script(question, { say: "Fur felt lasts longer." })
-		await page.fill(WORDS.message, `/advisor ${question}`)
+		// The agent writes the question. Its first try is sent back once, with what an adviser isn't to get.
+		const asks = { calls: [call("arbor", { command: `/advisor ${question}` })] }
+		w.server.script("/advisor Which felt", [asks, asks, { say: "I have asked." }])
+		w.server.script(question, { say: advice })
+		w.server.script(advice, { say: "So we take fur felt." })
+		await page.fill(WORDS.message, "/advisor Which felt")
 		await page.key("Enter")
 		const choice = '.ask [role="combobox"]'
-		await until("the choice of a model, or the answer", async () => (await page.has(choice)) || /Fur felt lasts longer/.test(await page.text()), 20_000)
-		if (await page.has(choice)) await page.click(choice), await page.click("option", "birch-large"), await page.click(".ask button", "Take this one")
-		await page.sees("Fur felt lasts longer.", 30_000)
+		await until("the choice of a model", () => page.has(choice), 30_000)
+		await page.click(choice)
+		await page.click("option", "birch-large")
+		await page.click(".ask button", "Take this one")
+		await page.sees("So we take fur felt.", 60_000)
 		await shot("39-adviser")
 		const asked = w.server.of(question).find(({ body }) => !body.tools?.length)
-		found.alone = Boolean(asked) && !asked.raw.includes("Start one in Bypass") && !asked.raw.includes(JSON.stringify(w.project).slice(1, -1))
+		found.alone = asked?.body.model === "birch-large" && !asked.raw.includes("Start one in Bypass") && !asked.raw.includes(JSON.stringify(w.project).slice(1, -1))
 		must(!found.begun && found.alone, found)
 		return found
 	})
