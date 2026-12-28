@@ -3,6 +3,7 @@ import type { Item, ToolItem } from "../../api";
 import { ago, isSafe, lasted, many, money, nameOf, pathOf, short, siteOf, size, speed, tokensOf } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
+import { ofPage } from "./commands";
 import { failureOf, rowsOf, type Shown } from "./follow";
 import { wokenBy } from "./items";
 import { showIn } from "./named";
@@ -149,7 +150,13 @@ test("what is written before the caret asks for a file or a skill", () => {
 	expect(wantedAt("look at @src/du", 15)).toEqual({ sign: "@", words: "src/du", from: 8 });
 	expect(wantedAt("@", 1)).toEqual({ sign: "@", words: "", from: 0 });
 	expect(wantedAt("/rel", 4)).toEqual({ sign: "/", words: "rel", from: 0 });
-	for (const [words, caret] of [["me@example.org", 14], ["a /rel", 6], ["/src/a", 6], ["@a b", 4], ["look @src", 4]] as const) expect(wantedAt(words, caret)).toBeNull();
+	expect(wantedAt("ask /mod", 8)).toEqual({ sign: "/", words: "mod", from: 4 });
+	for (const [words, caret] of [["me@example.org", 14], ["and/or", 6], ["/src/a", 6], ["@a b", 4], ["look @src", 4]] as const) expect(wantedAt(words, caret)).toBeNull();
+});
+
+test("the page does its own commands; the adviser's, a skill's and words that would be lost go on as they are", () => {
+	const named = (text: string) => ofPage(text)?.command.name;
+	expect(["/help", "/model birch", "/plan", "/plan the garden", "/advisor how?", "/release", "see /help"].map(named)).toEqual(["help", "model", "plan", undefined, undefined, undefined, undefined]);
 });
 
 test("a dropped file's address is its path", () => {

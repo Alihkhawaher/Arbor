@@ -30,6 +30,10 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
   box: *Edit* takes it back into the box, *Remove* takes it away. *Send now* sends all that wait at once: what it is doing is broken off as by a
   stop, what it wrote stays, and the same turn goes on with your messages.
+- **Commands** come up as soon as you type `/`. Arrows choose, Tab or a click fills one in, Enter runs it. `/help` says all of them, `/models birch` opens the
+  list of models with those that have *birch* in their name, `/model birch` takes that model when it is the only one, `/plan`, `/act` and `/permission bypass`
+  switch the session, `/compact` makes the chat shorter, `/rewind` goes back, and `/advisor` asks a stronger model one question. Within a sentence only those
+  come up that the agent can run itself. Any other word after the slash goes to the agent as it is: so a skill is called.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Pictures** that you paste, drop or pick stand in the message box as pictures. A press on one shows it over the whole window, to draw on

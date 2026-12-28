@@ -176,6 +176,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 								if (went) list.current?.toEnd();
 								return went;
 							}} onWrites={onWrites}
+							onSession={(does) => does === "compact" && void run(arbor.backend.compact(id))}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} always={context} />}
 						/>

@@ -1067,9 +1067,65 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.composer textarea').value")).toBe('Look at @src/loan.ts @"notes for spring.md" ');
 		await run("document.querySelector('.composer textarea').select()");
 		await browser.type("/re");
-		await browser.until("document.querySelectorAll('.float [role=option]').length === 2");
+		await browser.until("document.querySelectorAll('.float [role=option]').length === 3");
 		await browser.key("Escape");
 		expect(await run("document.querySelector('.float [role=option]')")).toBeNull();
+	});
+
+	inPage("commands after a slash: arrows, Tab fills in, Enter runs; within a sentence only what the agent can give", async () => {
+		await open("done");
+		const typed = () => run("document.querySelector('.composer textarea').value");
+		const names = () => run("[...document.querySelectorAll('.float [role=option] > :first-child')].map((each) => each.textContent)");
+		const listed = (count: number) => browser.until(`document.querySelectorAll('.float [role=option]').length === ${count}`);
+		const anew = async (words: string) => {
+			await run("document.querySelector('.composer textarea').focus(), document.querySelector('.composer textarea').select()");
+			await browser.type(words);
+		};
+		await anew("/mo");
+		await listed(2);
+		expect(await names()).toEqual(["/models", "/model"]);
+		await browser.key("ArrowDown");
+		await browser.key("Tab");
+		expect(await typed()).toBe("/model ");
+		// Nothing has to follow it: Enter in the list does it at once.
+		await anew("/pl");
+		await listed(1);
+		await browser.key("Enter");
+		await browser.rest();
+		expect([lastCall(made, "backend.change"), await typed()]).toEqual([["done", { mode: "plan" }], ""]);
+		await anew("/permission secure");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { asking: "secure" }]);
+		// What is wrong stays to be put right.
+		await anew("/permission all");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([await typed(), await run("document.body.textContent.includes('It is /permission auto')")]).toEqual(["/permission all", true]);
+		await anew("/compact");
+		await browser.key("Escape");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.compact")).toEqual(["done"]);
+		await anew("/help ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.dialog .slashes')");
+		expect(await run("[...document.querySelectorAll('.slashes caption')].map((each) => each.textContent)")).toEqual(["You and the agent", "Only you", "Skills"]);
+		await browser.key("Escape");
+		await anew("/models ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.composer .choice[aria-label^=Model][aria-expanded=true]')");
+		await browser.key("Escape");
+		await anew("Show me /");
+		await listed(3);
+		expect(await names()).toEqual(["/help", "/models", "/advisor"]);
+		await browser.key("Escape");
+		// The engine asks the stronger model: it gets this as it is.
+		expect(lastCall(made, "backend.send")).toBeUndefined();
+		await anew("/advisor Is it so?");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.send")).toEqual(["done", { text: "/advisor Is it so?", files: [] }]);
 	});
 
 	inPage("what is pasted or picked goes along as files", async () => {

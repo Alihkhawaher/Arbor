@@ -262,6 +262,10 @@ svg { flex: none; display: block; }
 .dialog.whole { width: calc(100vw - 24px); max-width: none; height: calc(100vh - 24px); max-height: none; padding: 14px 16px; }
 .dialog.whole[open] { display: flex; flex-direction: column; }
 .dialog.whole > .foot { align-items: center; margin-top: 12px; }
+.slashes { max-height: 60vh; overflow-y: auto; }
+.slashes caption { padding: 10px 0 4px; font: 600 13px/18px var(--head); text-align: start; }
+.slashes td { padding: 3px 0; vertical-align: top; }
+.slashes td:first-child { padding-inline-end: 16px; }
 .sight { display: grid; place-items: center; flex: 1; min-height: 0; container-type: size; }
 .sight > div { position: relative; }
 .sight img { display: block; width: 100%; border-radius: 8px; user-select: none; }

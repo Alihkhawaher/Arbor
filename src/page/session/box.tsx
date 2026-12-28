@@ -1,6 +1,6 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
-import type { Asking, Message, Mode, ModelRef, SessionChange, Thinking } from "../../api";
+import { type Asking, type Message, type Mode, type ModelRef, offered, type SessionChange, type Thinking } from "../../api";
 import { ArrowUp, Brain, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
@@ -13,6 +13,7 @@ import { arbor, run } from "../program";
 import { kindOf } from "../files";
 import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
+import { type OfSession, ofPage, useCommands } from "./commands";
 import { Draw } from "./draw";
 import { Attached } from "./media";
 import { type Piece, written } from "./pieces";
@@ -27,7 +28,7 @@ export const THINKING: Record<Thinking, string> = { default: "Thinks as it likes
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking; web?: boolean; browser?: boolean }
 
 /** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
-export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: string; onChange: (change: SessionChange) => void }) {
+export function Choices({ chosen, usual, opens, onChange }: { chosen: Chosen; usual?: string; opens?: { typed: string } | null; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
 	const { options, groups } = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
@@ -35,7 +36,7 @@ export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: s
 	return (
 		<>
 			<Choice
-				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} groups={groups} value={value || undefined}
+				opens={opens} bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} groups={groups} value={value || undefined}
 				 onChange={(name) => onChange({ model: refOf(name) ?? undefined })}
 			/>
 			{isSwitch ? (
@@ -81,6 +82,8 @@ interface BoxProps {
 	onChange: (change: SessionChange, message: Message) => void;
 	/** Gives whether it went: only then the box is empty. */
 	onSend: (message: Message) => Promise<boolean>;
+	/** `/compact` and `/rewind`. Missing: the session isn't there yet. */
+	onSession?: (does: OfSession) => void;
 	/** Something was begun in the box, or it is empty again. */
 	onWrites?: (on: boolean) => void;
 	/** The session works: with an empty box the button stops it. */
@@ -175,8 +178,17 @@ export function MessageBox(p: BoxProps) {
 		} else return;
 		event.preventDefault();
 	};
+	const [opens, setOpens] = useState<{ typed: string } | null>(null);
+	// What stands in the box is the command: nothing of it goes along.
+	const commands = useCommands({ folder: p.folder, onChange: (next) => p.onChange(next, { text: "", files: [] }), onSession: p.onSession, onModels: (typed) => setOpens({ typed }) });
+	const isCommand = !message.files.length && !message.pieces.length && Boolean(ofPage(message.text));
 	const send = async () => {
 		if (busy.current) return;
+		const { text, files, pieces } = latest.current;
+		if (!files.length && !pieces.length && ofPage(text)) {
+			if (commands.does(text)) change(NOTHING);
+			return;
+		}
 		busy.current = true;
 		setSending(true);
 		await deliver();
@@ -203,7 +215,7 @@ export function MessageBox(p: BoxProps) {
 		addEventListener("drop", listen);
 		return () => removeEventListener("drop", listen);
 	}, []);
-	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }));
+	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }), () => void send());
 	const { pieces } = message;
 	return (
 		<div className={names("composer", p.chosen.asking === "bypass" && "free")} ref={box}>
@@ -228,13 +240,14 @@ export function MessageBox(p: BoxProps) {
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
 			{suggested}
-			{p.effect && !empty && !message.files.length && <p className="quiet" role="status">{p.effect}</p>}
+			{commands.window}
+			{p.effect && !empty && !message.files.length && !isCommand && <p className="quiet" role="status">{p.effect}</p>}
 			{!isKept(p.draft) && <p className="quiet" role="status">This text is too long to be kept: it is gone when you leave this page.</p>}
 			<div className="tools">
 				<div>
 					<IconButton icon={<Plus size={16} />} label="Add files or pictures" onPress={() => void run(arbor.shell.pickFiles().then(addFiles))} />
 					{p.first}
-					<Choices chosen={p.chosen} onChange={(next) => p.onChange(next, whole(latest.current))} />
+					<Choices chosen={p.chosen} opens={opens} onChange={(next) => p.onChange(next, whole(latest.current))} />
 				</div>
 				{p.fill}
 				<div className="how">
@@ -256,16 +269,21 @@ export function MessageBox(p: BoxProps) {
 	);
 }
 
-/** What is being written right before the caret: "@" and a part of a file's name, or "/" and one of a skill's at the very beginning. */
+/** What is being written right before the caret: "@" and a part of a file's name, or "/" and one of a command's or a skill's. */
 export function wantedAt(text: string, caret: number): { sign: "@" | "/"; words: string; from: number } | null {
 	const before = text.slice(0, caret);
-	const found = /(?:^|\s)@([^\s@]*)$/.exec(before) ?? /^\/([^\s/]*)$/.exec(before);
+	const found = /(?:^|\s)@([^\s@]*)$/.exec(before) ?? /(?:^|\s)\/([^\s/]*)$/.exec(before);
 	return found && { sign: found[0].includes("@") ? "@" : "/", words: found[1], from: caret - found[1].length - 1 };
 }
 
-/** Files after "@", skills after "/". The keyboard stays in the message; arrows, Enter and Tab are for the list while it is there. */
-function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | null }, onText: (text: string) => void) {
-	const [found, setFound] = useState<{ text: string; from: number; to: number; list: { value: string; about: string }[] } | null>(null);
+/** `runs`: Enter does it at once, as nothing has to follow. */
+interface Suggested { value: string; about: string; runs?: boolean }
+/**
+ * Files after "@", commands and skills after "/"; within a sentence only the commands that the agent can give. The keyboard stays in the message; arrows,
+ * Enter and Tab are for the list while it is there. `onRun`: the text is a whole command now.
+ */
+function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | null }, onText: (text: string) => void, onRun: () => void) {
+	const [found, setFound] = useState<{ text: string; from: number; to: number; list: Suggested[] } | null>(null);
 	const [on, setOn] = useState(0);
 	const asked = useRef(0);
 	const caret = useRef(-1);
@@ -279,10 +297,15 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		const wanted = box && box.selectionStart === box.selectionEnd ? wantedAt(box.value, box.selectionStart) : null;
 		if (!wanted || !box) return setFound(null);
 		const to = box.selectionStart, text = box.value;
-		const list = await (wanted.sign === "@"
+		const within = text.slice(0, wanted.from).trim() !== "";
+		const commands = wanted.sign === "@" ? [] : offered(wanted.words, within).map(({ name, words, about }) => ({ value: `/${name}`, about: words ? `${words}: ${about}` : about, runs: !within && (!words || words.startsWith("[")) }));
+		const list: Suggested[] = await (wanted.sign === "@"
 			? arbor.workspace.find(folder, wanted.words, 12).then((paths) => paths.map((path) => ({ value: `@${path}`, about: "" })))
-			: arbor.workspace.skills(folder).then((skills) => skills.filter(({ name }) => name.toLowerCase().includes(wanted.words.toLowerCase())).slice(0, 12).map(({ name, about }) => ({ value: `/${name}`, about })))
-		).catch(() => []);
+			: within ? Promise.resolve(commands) : arbor.workspace.skills(folder).then((skills) => [
+				...commands,
+				...skills.filter(({ name }) => name.toLowerCase().includes(wanted.words.toLowerCase()) && !commands.some(({ value }) => value === `/${name}`)).slice(0, 12).map(({ name, about }) => ({ value: `/${name}`, about })),
+			])
+		).catch(() => commands);
 		if (own !== asked.current) return;
 		setOn(0);
 		setFound(list.length ? { text, from: wanted.from, to, list } : null);
@@ -296,7 +319,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		box?.addEventListener("click", soon);
 		return () => (clearTimeout(timer), box?.removeEventListener("input", soon), box?.removeEventListener("click", soon));
 	}, [folder]);
-	const pick = (value: string) => {
+	const pick = ({ value, runs }: Suggested, goes = false) => {
 		const box = field.current;
 		if (!found || !box) return;
 		const written = /\s/.test(value) ? `${value[0]}"${value.slice(1)}"` : value;
@@ -304,6 +327,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		onText(`${box.value.slice(0, found.from)}${written} ${box.value.slice(found.to).replace(/^ /, "")}`);
 		setFound(null);
 		box.focus();
+		if (goes && runs) onRun();
 	};
 	const onKeyDown = (event: Happening<KeyboardEvent>) => {
 		// The list comes a moment after the letter. Until then Enter picks nothing from the one before, and after a space it is for the message.
@@ -311,7 +335,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		if (!found || !box || event.nativeEvent.isComposing || !wantedAt(box.value, box.selectionStart)) return;
 		const to = event.key === "Home" || event.key === "End" ? -1 : nextIndex(event.key, on, found.list.length);
 		if (to >= 0) setOn(to);
-		else if (event.key === "Enter" || event.key === "Tab") box.value === found.text && pick(found.list[on].value);
+		else if (event.key === "Enter" || event.key === "Tab") box.value === found.text && pick(found.list[on], event.key === "Enter");
 		else return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -319,8 +343,8 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 	const suggested = found && field.current && (
 		<Float at={field.current} onClose={() => setFound(null)}>
 			<div role="listbox" aria-label="Suggestions">
-				{found.list.map(({ value, about }, index) => (
-					<div key={value} role="option" aria-selected={index === on} className={names("item", index === on && "on")} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(value)}>
+				{found.list.map((one) => [one, one.value, one.about] as const).map(([one, value, about], index) => (
+					<div key={value} role="option" aria-selected={index === on} className={names("item", index === on && "on")} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(one)}>
 						<span className="cut">{value.startsWith("@") ? nameOf(value.slice(1)) : value}</span>
 						<span className="quiet cut end">{about || (nameOf(value) === value.slice(1) ? "" : value.slice(1))}</span>
 					</div>
