@@ -40,7 +40,7 @@ export interface SessionChange {
 /** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
 export interface NewSession extends Omit<SessionChange, "commands"> {
 	folder?: string; parent?: string;
-	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's; when that turn is `foreign` Auto, but Secure stays. */
+	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or a lower one that it asks for. */
 	asking?: Asking;
 }
 

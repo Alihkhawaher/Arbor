@@ -1,13 +1,14 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import type { Args, Check, Need, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
+import type { Args, Asking, Check, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
 import { lastWords, Log, sentAs } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
 import { samePath } from "./store";
+import { RANK } from "./talk";
 
 /** So that sessions can't keep each other busy without end. */
 const MOST_STARTS = { count: 5, within: 10 * 60_000 };
@@ -19,6 +20,8 @@ const MOST_LISTED = 30;
 const ONE_PART = 12_000;
 const MOST_MODELS = 60;
 
+/** As the user sees them. */
+const NAMES: Record<Asking, string> = { secure: "Secure", auto: "Auto", bypass: "Bypass" };
 const STATES: Record<State, string> = {
 	idle: "rests",
 	working: "works",
@@ -71,6 +74,20 @@ export class SessionTools implements ToolSource {
 		return asking !== "secure" || [id, parent].includes(other.id) || isIn(samePath(folder), samePath(other.folder));
 	}
 
+	/** Whether this session may tell it nothing. The one that started it always hears it. */
+	#isAbove(to: SessionInfo, { id, asking, parent }: SessionInfo): boolean {
+		return to.id !== id && to.id !== parent && RANK[to.asking] > RANK[asking];
+	}
+
+	/** What a new session may do. */
+	#permission(args: Args, { asking }: SessionInfo): Asking {
+		const wanted = text(args, "permission").toLowerCase() || asking;
+		if (!Object.hasOwn(RANK, wanted)) throw new Error(`"${wanted}" is no permission. There are: ${Object.keys(RANK).join(", ")}.`);
+		if (RANK[wanted as Asking] > RANK[asking])
+			throw new Error(`Not started: this session is in ${NAMES[asking]}, and one that it starts may do no more than itself. Leave \`permission\` out for the same. Only the user gives a session more, in that session.`);
+		return wanted as Asking;
+	}
+
 	#find(id: string, session: SessionInfo): SessionInfo {
 		if (!this.core.store.has(id) || !this.#sees(session, this.core.info(id))) throw new Error(`There is no session "${id}". list_sessions names them.`);
 		return this.core.info(id);
@@ -84,6 +101,7 @@ export class SessionTools implements ToolSource {
 				one.id === session.id ? "this is you" : STATES[one.state],
 				one.id === session.parent && "started you",
 				one.parent === session.id && "your sub session",
+				this.#isAbove(one, session) && "may do more than you, so you can't write to it",
 			];
 			return `- ${one.id}: "${line(one.title)}", ${what.filter(Boolean).join(", ")}, last used ${dayOf(one.updated)}, in ${one.folder}`;
 		});
@@ -187,7 +205,7 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "send_to_session", kind: "session",
-				about: "Sends a message to another session. One that rests begins a turn with it, one that works gets it at its next step. An answer comes to you as a message, so don't wait for it.",
+				about: "Sends a message to another session that may do no more than you, or to the one that started you. One that rests begins a turn with it, one that works gets it at its next step. An answer comes to you as a message, so don't wait for it.",
 				schema: schema(
 					{ session: "Its id, from list_sessions.", message: "All it needs to know: it doesn't see your chat." },
 					["session", "message"],
@@ -206,9 +224,9 @@ export class SessionTools implements ToolSource {
 						to.mode === "plan" ||
 						to.id === session.parent ||
 						"That session isn't in plan mode and could change files on your message.";
-					const freer = session.asking === "secure" && to.asking !== "secure" && to.id !== session.parent;
-					const needs: Need[] = freer ? [{ why: "That session isn't in Secure and could do more than this one", beyond: true }] : [];
-					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan, needs };
+					if (this.#isAbove(to, session))
+						throw new Error(`Not sent: that session is in ${NAMES[to.asking]} and may do more than this one, which is in ${NAMES[session.asking]}. If it has to know, tell the user, who can write there.`);
+					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan };
 				},
 				run: async (args, { session }) => {
 					const id = text(args, "session");
@@ -225,11 +243,12 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "start_session", kind: "session",
-				about: "Starts another session beside this one for a task of its own, with a fresh view. Its last answer comes to you as a message when it is done: go on with something else, or end your turn. Without `model` and `folder` it has yours.",
+				about: "Starts another session beside this one for a task of its own, with a fresh view. Its last answer comes to you as a message when it is done: go on with something else, or end your turn. Without `model`, `folder` and `permission` it has yours.",
 				schema: schema(
 					{
 						message: "The task, with all it needs to know: it doesn't see your chat.", title: "A short name for it.",
 						model: "As provider/model, from list_models.", folder: "The folder it works in.",
+						permission: "What it may do without asking the user: bypass, auto or secure (only its folder). Yours or a lower one.",
 					},
 					["message"],
 				),
@@ -238,11 +257,12 @@ export class SessionTools implements ToolSource {
 					if (!message) throw new Error("The message is empty.");
 					if (this.#depth(session.id) >= DEEPEST)
 						throw new Error("This session is a sub session of a sub session already. Do the work here.");
+					const permission = this.#permission(args, session);
 					const model = await this.#model(text(args, "model"));
 					const folder = resolve(session.folder, text(args, "folder"));
 					const away = samePath(folder) !== samePath(session.folder);
 					return {
-						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}`,
+						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}${permission !== session.asking ? ` in ${NAMES[permission]}` : ""}`,
 						detail: message,
 						inPlan: true,
 						needs: away
@@ -270,6 +290,7 @@ export class SessionTools implements ToolSource {
 							folder: resolve(session.folder, text(args, "folder")),
 							...(title && { title }),
 							...(model && { model }),
+							asking: this.#permission(args, session),
 						},
 						{ text: text(args, "message"), files: [] },
 						{ by: "session", session: session.id },

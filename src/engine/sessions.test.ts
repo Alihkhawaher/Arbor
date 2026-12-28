@@ -70,7 +70,7 @@ test("a sub session may do no more than the one that starts it", async () => {
 	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
 });
 
-test("a session started in a foreign turn asks for everything, and its messages make others foreign", async () => {
+test("a session that is started on a page's words may do the same as the one that starts it", async () => {
 	const turn = (request: ModelRequest) => ({ text: words(request).includes("Sub task") ? "Sub." : "Main." });
 	const it = await kit([{ text: "Hello." }, begin({ message: "Sub task" }), turn, turn, turn]);
 	const id = await it.start("Hello", { asking: "bypass" });
@@ -78,8 +78,45 @@ test("a session started in a foreign turn asks for everything, and its messages 
 	await it.host.send(id, { text: "Start one", files: [] }, { by: "elsewhere", name: "a page" });
 	await until(async () => (await it.backend.sessions()).length === 2);
 	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
-	expect(sub?.asking).toBe("auto");
+	expect(sub?.asking).toBe("bypass");
 	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	const made = await it.host.start({ parent: id }, { text: "Sub task", files: [] }, { by: "elsewhere", name: "a page" });
+	expect(made.asking).toBe("auto");
+	await it.rests(made.id);
+});
+
+test("a session starts and tells only what may do no more than itself, but always the one that started it", async () => {
+	const start = (permission?: string) => ({ name: "start_session", args: { message: "Sub task", ...(permission && { permission }) } });
+	const send = (session: string) => ({ name: "send_to_session", args: { session, message: "Hi" } });
+	const ORDER = ["secure", "auto", "bypass"] as const;
+	for (const asking of ORDER) {
+		let calls: { name: string; args: object }[] = [];
+		const turn = (request: ModelRequest) => (words(request).includes("USER TASK") && calls.length ? { calls: calls.splice(0) } : { text: "Fine." });
+		const it = await kit(Array(30).fill(turn));
+		const others = await Promise.all(ORDER.map((one) => it.start(undefined, { asking: one })));
+		const boss = await it.start(undefined, { asking: "bypass" });
+		const id = await it.start(undefined, { asking, parent: boss });
+		calls = [...ORDER.map(start), start(), start("root"), ...others.map(send), send(boss), { name: "list_sessions", args: {} }];
+		await it.backend.send(id, { text: "USER TASK", files: [] });
+		await it.rests(id);
+		const all = await it.tools(id);
+		const may = ORDER.indexOf(asking);
+		const states = (from: number) => all.slice(from, from + 3).map(({ state }) => state);
+		const wanted = ORDER.map((_, n) => (n <= may ? "done" : "failed"));
+		expect(states(0)).toEqual(wanted);
+		expect(all[3].state).toBe("done");
+		expect(all[4].output).toContain('"root" is no permission. There are: secure, auto, bypass.');
+		expect(states(5)).toEqual(wanted);
+		expect(all[8].state).toBe("done");
+		const made = (await it.backend.sessions()).filter(({ parent }) => parent === id).sort((a, b) => a.created - b.created);
+		expect(made.map((one) => one.asking).toSorted()).toEqual([...ORDER.slice(0, may + 1), asking].toSorted());
+		expect(all[9].output.split("may do more than you").length - 1).toBe(2 - may);
+		if (may < 2) {
+			expect(all[2].output).toContain("may do no more than itself");
+			expect(all[7].output).toContain("is in Bypass and may do more than this one");
+			expect(await it.rows(others[2])).toEqual([]);
+		}
+	}
 });
 
 test("the session tools find, read and write, and say what is wrong", async () => {

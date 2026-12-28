@@ -93,7 +93,8 @@ the new one is done, its last answer comes back as a message, whether it finishe
 again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
-- It may do no more than its parent: Bypass only if that has it, Plan if that plans, Secure if that is in Secure. Work in another folder asks first.
+- It has the permission of its parent (Bypass, Auto or Secure), or a lower one that the model asks for with `permission`. A higher one is refused, with the
+  reason. It plans if its parent plans. Work in another folder asks first.
 - Three levels at most, five starts within ten minutes, six messages within one.
 - After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
   each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.
@@ -101,7 +102,8 @@ again before Arbor is closed, its parent hears of that end, too.
 - The user can start one too, from the list of sessions, and can talk to any of them.
 
 Any session can read what another one said last, and send it a message (`list_sessions`, `read_session`, `send_to_session`). The
-answer comes as a message as well; nobody waits in a loop.
+answer comes as a message as well; nobody waits in a loop. **Nobody writes upwards:** a message to a session that may do more than the one that
+writes is refused, with the reason, and `list_sessions` says so before. Only the session that started this one always gets its answers.
 
 **Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer

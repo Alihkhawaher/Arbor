@@ -18,7 +18,7 @@ import { Rules, type Way } from "./rules";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
-import { BETWEEN, COMMANDS, type Queued, Talk } from "./talk";
+import { BETWEEN, COMMANDS, type Queued, RANK, Talk } from "./talk";
 import { type How, type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
@@ -332,13 +332,11 @@ export class Core {
 
 	// ---- Messages
 
-	/** Whether a session may act on another one's words as on its user's. Its own sub session and the one that started it may, */
+	/** Whether a session may act on another one's words as on its user's: a sub session and the one that started it, and two in Bypass. */
 	#trusts(session: string, from: string): boolean {
 		if (!this.store.has(from) || this.talk(from).foreign) return false;
-		if (this.store.session(from).parent === session) return true;
-		// but none gets done by a session in Bypass what it would have to ask for itself. With both in Bypass there is no such thing.
-		if (this.info(session).asking === "bypass") return this.info(from).asking === "bypass";
-		return this.store.session(session).parent === from;
+		return this.store.session(from).parent === session || this.store.session(session).parent === from
+			|| [session, from].every((id) => this.info(id).asking === "bypass");
 	}
 
 	send(session: string, message: Message, from: Origin, lead = "") {
@@ -627,7 +625,7 @@ export class Core {
 	}
 
 	/**
-	 * A session that no page starts. Whatever is asked for, it may do no more than the one that starts it, and one of a schedule has none
+	 * A session that no page starts. It may do the same as the one that starts it, or less when that is asked for, and one of a schedule has none
 	 * above it. Its first turn needs a model: without one there is no session.
 	 */
 	async start(given: NewSession, message: Message, from: Origin): Promise<SessionInfo> {
@@ -636,9 +634,10 @@ export class Core {
 		if (!model) throw new Error("No model is set up yet. Add a provider in the settings.");
 		this.servers.provider(model.provider); // Fails when it is gone.
 		if (this.closing) throw new Error("Arbor is closing.");
-		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
+		const most = parent && (from.by !== "elsewhere" || parent.asking === "secure") ? parent.asking : "auto";
+		const asking = parent && given.asking && RANK[given.asking] < RANK[most] ? given.asking : most;
 		const info = this.create(
-			{ ...given, parent: parent?.id, model, asking: free || parent?.asking === "secure" ? parent?.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			{ ...given, parent: parent?.id, model, asking, mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);
