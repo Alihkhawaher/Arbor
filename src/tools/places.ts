@@ -43,8 +43,12 @@ export function asksForSkills({ outside }: Where, at = "", trouble = ""): Need {
 const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|userprofile|[$%{'".:]home(?:path|drive)?\b/i; // Not `/home/ana/project`.
 
 const asPattern = (name: string) => name.replace(/[^\w-]/g, "\\$&");
+/** `~/.arbor/skills/hats`, `Path.home() / ".arbor" / "skills"`, `join(home, '.arbor', 'skills')`; then what stands behind it. */
+const ofSkills = (data: string) => new RegExp(`${asPattern(basename(data))}(?:[\\\\/]+|["']\\s*[,/]\\s*["'])skills(?![\\w.-])((?:[\\\\/]+[\\w.-]+)*)`, "gi");
 /** The line without the places where it names the shared skills: what `namesArbors` still finds in it is something else of Arbor's. */
-export const withoutSkills = (line: string, data: string) => line.replace(new RegExp(`${asPattern(basename(data))}[\\\\/]+skills(?![\\w.-])`, "gi"), " ");
+export const withoutSkills = (line: string, data: string) => line.replace(ofSkills(data), (_, rest: string) => ` ${rest}`);
+/** Those places themselves, as far as the words go. */
+export const skillsNamed = (line: string, data: string) => [...line.matchAll(ofSkills(data))].map(([, rest]) => join(data, "skills", rest));
 
 /**
  * Whether a line has Arbor's folder in it by any spelling: `python -c "open(expanduser('~/.arbor/a'), 'w')"`. A project has a `.arbor`, too,
