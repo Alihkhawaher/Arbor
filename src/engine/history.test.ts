@@ -105,6 +105,18 @@ describe("What is in it", () => {
 		expect(words(await all(k))).toEqual(["other: done, bypass", "free: done, setting", "npm test: done, earlier", "npm test: done, user"]);
 	});
 
+	test("a part changes its own settings and no others; the history leaves it to the part to say who did it", async () => {
+		const settings = [{ key: "free.all", page: "Approvals", label: "Free", help: "", kind: { type: "switch" as const }, default: true }];
+		const k = await kit([], [], { source: { settings } });
+		k.host.set("free.all", false);
+		expect(k.host.setting("free.all")).toBe(false);
+		expect((await k.backend.settings()).values["free.all"]).toBe(false);
+		expect(k.events.at(-1)).toEqual({ type: "changed", what: "settings" });
+		expect(() => k.host.set("free.all", "no")).toThrow("can't have this value");
+		expect(() => k.host.set("chat.compactAt", 50)).toThrow("no setting of this part's");
+		expect(await all(k)).toEqual([]);
+	});
+
 	test("a call that is stopped has a row, and none while it runs; what it tells late counts", async () => {
 		let context: ToolContext | undefined;
 		const k = await kit([call("run")], [command({ run: (_, given) => ((context = given), forever(given)) })]);

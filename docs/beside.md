@@ -9,6 +9,7 @@ the user is at it, the model waits.
 - **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
   console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
+- **Beside a chat** the user opens a page for its session: the model hears of it once, and goes on with that page as with one it opened itself.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
   one in the user's name asks once for each place, sending something asks in Bypass too, and buying asks each time. What a button
   does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it

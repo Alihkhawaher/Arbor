@@ -86,6 +86,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			if (!(key in host.settings)) throw new Error(`The test gives no setting "${key}".`);
 			return host.settings[key];
 		},
+		set: (key, value) => void (host.settings[key] = value),
 		sessions: () => host.list,
 		projects: () => [],
 		items: async (session) => structuredClone(host.chats[session] ?? []),
