@@ -51,9 +51,12 @@ called back.
   isn't run, and the model hears what changed. "All of it is fine" is kept for good, and never asked again. "Don't send it", or any words of
   yours, stops the command. In `arbor run` nobody can be asked, so nothing is sent.
 - **Taking out** leaves a file that has no business there, as a `.env`, in your folder, and git no longer takes it. The old commits stay in this
-  repository under `refs/arbor/before-taking-out/`, the files as they were in `~/.arbor/privacy/before/`. In the middle of a merge or a rebase it
-  refuses. When a whole repository becomes public, the remotes get the new commits in place of the old.
-- **What isn't covered**: a push by VS Code's own button or your own terminal, and what a script sends by itself.
+  repository under `refs/arbor/before-taking-out/`, the files as they were in `~/.arbor/privacy/before/`. The signature of a
+  commit or a tag that is written anew is gone. In the middle of a merge or a rebase it refuses. When a whole repository becomes public, the
+  remotes get the new commits in place of the old.
+- **The look by hand**: *Look for private things* in a project's menu, or `/private` in the terminal, goes through all branches, tags and their history, and
+  what isn't committed. There, each thing can be opened, called fine or taken out, here alone or on the remotes, too.
+- **What isn't covered**: a push by VS Code's own button or your own terminal, and what a script sends by itself. The look by hand is for these.
 
 A question to an adviser goes through the same look, with the user names of the vault as well.
 

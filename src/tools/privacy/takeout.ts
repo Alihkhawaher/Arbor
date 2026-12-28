@@ -92,7 +92,7 @@ export async function takeOut(top: string, words: string[], rows: Row[], keep: (
 				// The commits of a tag stand under its name as well: one with a message of its own comes first.
 				const tag = name.startsWith("refs/tags/") ? await refAt(top, `refs/tags/${NEW_TAG}${name.slice(10)}`) : null;
 				const now = tag ? await underItsName(top, tag) : await refAt(top, NEW + name);
-				if (!now || now === old) continue;
+				if (!now || now === old || (tag && await isSame(top, old, now, out))) continue;
 				moves += `create ${BEFORE}${stamp}/${name} ${old}\n`;
 				if (!name.startsWith("refs/remotes/")) moves += `update ${name} ${now} ${old}\n`; // Those move with the push.
 				moved.push({ name, old, now });
@@ -111,6 +111,10 @@ export async function takeOut(top: string, words: string[], rows: Row[], keep: (
 	await inOpen(top, open, touch);
 	return { files: files.size, moved };
 }
+
+/** Whether nothing of a tag changed but its signature, which `fast-export` leaves out. */
+const isSame = async (top: string, old: string, now: string, out: Out) =>
+	(await refAt(top, `${old}^{}`)) === (await refAt(top, `${now}^{}`)) && !out.of(await need(top, ["cat-file", "tag", old]));
 
 /** The same tag, which says its own name within as well: `git describe` reads it there. */
 async function underItsName(top: string, tag: string): Promise<string> {
@@ -242,12 +246,12 @@ async function inOpen(top: string, rows: Row[], touch: (file: string) => void): 
 	const left: string[] = [];
 	for (const [name, all] of Map.groupBy(rows, ({ file }) => file as string)) {
 		if (all.some(({ line }) => line === 0)) {
-			await need(top, ["--literal-pathspecs", "rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", name]);
+			await need(top, ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", name]);
 			left.push(name);
 			continue;
 		}
 		const out = new Out(all);
-		const [, mode, id] = /^(\d+) (\w+) 0\t/.exec((await need(top, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", name])).toString()) ?? [];
+		const [, mode, id] = /^(\d+) (\w+) 0\t/.exec((await need(top, ["ls-files", "-s", "-z", "--", name])).toString()) ?? [];
 		const now = id ? out.of(await need(top, ["cat-file", "blob", id])) : null;
 		if (now) await intoIndex(top, [`${mode} ${(await need(top, ["hash-object", "-w", "--stdin"], { input: now })).toString().trim()}\t${name}`]);
 		change(top, name, out, touch);

@@ -73,7 +73,8 @@ export class Finder {
 		// Programs have their words with two bytes a sign, too.
 		const plain = bytes.toString("latin1");
 		const all = await Promise.all([plain, plain.replaceAll("\0", "")].map(async (text) => (await this.inVault(text, false)).map(({ from, to, what }) => ({ what, value: text.slice(from, to) }))));
-		return all.flat().map(({ what, value }) => ({ what, personal: false, line: 1, value, raw: value }));
+		const each = new Map(all.flat().map(({ what, value }) => [`${what} ${value}`, { what, personal: false, line: 1, value, raw: value }]));
+		return [...each.values()];
 	}
 
 	private async known(hits: Hits, toSomebody: boolean): Promise<void> {

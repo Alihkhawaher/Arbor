@@ -17,13 +17,13 @@ const LARGEST = 16 * 2 ** 20; // A larger file that is no text is a film or a pr
 const PART = 2 ** 20; // So much is looked through at once: other work goes on in between.
 const AT_ONCE = 50; // Commits.
 /** Whatever the user's settings of git say. */
-const QUOTES = ["--literal-pathspecs", "-c", "core.quotePath=false"];
+const QUOTES = ["-c", "core.quotePath=false"];
 const DIFF = ["--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--submodule=short", "--inter-hunk-context=0", "-U0"];
 
 /** What git gives; fails with its reason. */
 export async function need(folder: string, args: string[], more: Parameters<typeof git>[2] = {}): Promise<Buffer> {
 	const answer = await git(folder, args, { seconds: 600, ...more });
-	if (!answer.ok) throw new Error(answer.error.split("\n")[0] || `git ${args.find((arg) => /^[a-z]/.test(arg) && !arg.includes("="))} failed`);
+	if (!answer.ok) throw new Error(answer.error.split("\n")[0] || `git ${args[0]} failed`);
 	return answer.out;
 }
 const listed = (out: Buffer) => out.toString().split("\0").filter(Boolean);
