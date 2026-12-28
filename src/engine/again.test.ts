@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { type CommandRunner, ModelError, type ModelRequest } from "../api";
 import { MODEL, PROVIDER } from "../testing";
-import { end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+import { end, fails, kit, type Kit, tool, until } from "./kit.test";
 
 afterEach(end);
 
@@ -177,7 +177,8 @@ test("a hook isn't asked again about a message it has seen, but about one that w
 });
 
 test("words from elsewhere stay that, after a start too, and also when the user writes instead", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
+	const seen: boolean[] = [];
+	const act = tool("do", { check: { needs: [{ why: "It must" }] }, run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
 	for (const way of ["again", "message"] as const) {
 		const before = await kit([done, down()], [act]);
 		const id = await before.start("Go", { asking: "bypass" });
@@ -187,16 +188,12 @@ test("words from elsewhere stay that, after a start too, and also when the user 
 		await before.engine.close();
 		const it = await kit([one(), done, one(), done], [act], { data: before.data });
 		await it.backend.change(id, { asking: "bypass" });
-		const ran = act.ran.length;
 		await (way === "again" ? it.backend.again(id) : it.backend.send(id, { text: "Go on", files: [] }));
-		const item = await it.waits(id);
-		expect(act.ran).toHaveLength(ran);
-		await it.backend.answer(id, item.id, yes);
 		await it.rests(id);
 		// These words are answered now, so the next message is the user's alone.
 		await it.backend.send(id, { text: "Now I ask", files: [] });
 		await it.rests(id);
-		expect(act.ran).toHaveLength(ran + 2);
+		expect(seen.splice(0)).toEqual([true, false]);
 	}
 });
 

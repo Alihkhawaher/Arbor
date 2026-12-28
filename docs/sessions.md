@@ -105,12 +105,11 @@ answer comes as a message as well; nobody waits in a loop.
 
 **Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
-that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
+that such words led to, or from another window do not: until the user writes again, that turn asks as if nothing had been allowed, and a lasting
 yes given in it ends with the user's next message. If such a turn failed, its words are still unanswered: the turn that goes on with
 them asks as well, also when the user writes something. All this holds also for a message from another window that says it is the user's: any
-program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to
-a sub session in Bypass: it can't have things done there that it would have to ask for itself. Two sessions that are both in Bypass take each other's
-words as the user's, unless the one that writes works on words from elsewhere itself.
+program could have written it. The files that it names don't count as given by the user. All this is for Auto and Secure: a session
+in Bypass asks before the same things, whoever wrote.
 
 A message that waited when Arbor closed asks more for the same reason, also when the user wrote it. It lies in a file, and a command that an
 agent runs can write such a file, too, and read whatever Arbor could sign it with. Taken back into the message box and sent again, it is the

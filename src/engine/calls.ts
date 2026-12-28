@@ -292,7 +292,7 @@ export class Calls {
 			const refused = refusedBySecure(turn.info(), tool, check);
 			if (refused) return { text: refused, refusedBy: "guard" };
 			if (mode === "plan" && check.inPlan !== true) return { text: `Refused, as the session is in plan mode. ${check.inPlan}`, refusedBy: "plan" };
-			const bypass = asking === "bypass" && !talk.foreign;
+			const bypass = asking === "bypass";
 			const needs = [...(check.needs ?? []), ...ofHooks];
 			const let_ = needs.map((need) => this.#lets(need, bypass));
 			const left = needs.filter((_, n) => !let_[n]);
@@ -305,7 +305,7 @@ export class Calls {
 			const again = commands ? labels.replaceAll(", until this session ends", "") : labels; // "in this session and in C:\work" says it.
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
-				again: again && talk.foreign ? `${again}, until your next message` : again,
+				again: again && talk.isStrict ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
 				...(left.some((need) => need.always) && { warns: true as const }),
 				...(commands && { commands: true as const }),
@@ -338,8 +338,8 @@ export class Calls {
 		for (const need of needs) {
 			if (!need.again || !(again || need.once)) continue;
 			const { keys, label, until } = need.again;
-			for (const key of keys) (talk.foreign ? talk.foreignYes : talk.yes).add(key);
-			if (talk.foreign || !again || until === "session") continue;
+			for (const key of keys) (talk.isStrict ? talk.foreignYes : talk.yes).add(key);
+			if (talk.isStrict || !again || until === "session") continue;
 			try {
 				core.store.allow(keys, label, until === "ever" ? null : folder);
 				// Beside what is kept, this list would go on allowing what the user takes back in the settings.

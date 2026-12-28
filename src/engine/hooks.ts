@@ -447,7 +447,7 @@ export class Hooks {
 		if (!hooks.length) return [];
 		await this.#findShell();
 		const session = turn.info();
-		const bypass = talk.asking === "bypass" && !talk.foreign;
+		const bypass = talk.asking === "bypass";
 		const input = JSON.stringify({
 			session_id: session.id,
 			cwd: session.folder,

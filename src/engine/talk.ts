@@ -47,6 +47,10 @@ export class Talk {
 	readonly foreignYes = new Set<string>();
 	foreign = false;
 	outside = false; // As `ToolContext.outside`.
+	/** Whether what the user allowed doesn't count now. In Bypass nobody asks whose words a turn has. */
+	get isStrict() {
+		return this.foreign && this.asking !== "bypass";
+	}
 	/** The session that started this one waits for its report. */
 	owes = false;
 	/** That one was told only of a failure: if this session goes on after all, it hears how it ended. */

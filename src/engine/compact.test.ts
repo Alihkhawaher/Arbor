@@ -243,7 +243,8 @@ test("no longer answer is asked for than the model can give", async () => {
 });
 
 test("words from elsewhere stay foreign when they are put away, also after a restart, until the user writes", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
+	const seen: boolean[] = [];
+	const act = tool("do", { check: { needs: [{ why: "It must" }] }, run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
 	let tries = false;
 	const turn = reader(12);
 	const answer = (request: ModelRequest) => {
@@ -260,10 +261,8 @@ test("words from elsewhere stay foreign when they are put away, also after a res
 	const wake = { text: "npm test ended", files: [] };
 	tries = true;
 	await it.host.send(id, wake, { by: "itself" });
-	await it.waits(id);
-	await it.backend.stop(id);
 	await it.rests(id);
-	expect(act.ran).toHaveLength(0);
+	expect(seen).toEqual([true]);
 	// Put away once more, so that only the summary can tell, and opened by another program.
 	await it.backend.compact(id);
 	await it.rests(id);
@@ -272,14 +271,12 @@ test("words from elsewhere stay foreign when they are put away, also after a res
 	await again.backend.change(id, { asking: "bypass" });
 	tries = true;
 	await again.host.send(id, wake, { by: "itself" });
-	await again.waits(id);
-	await again.backend.stop(id);
 	await again.rests(id);
-	expect(act.ran).toHaveLength(0);
+	expect(seen).toEqual([true, true]);
 	tries = true;
 	await again.backend.send(id, { text: "Now I ask", files: [] });
 	await again.rests(id);
-	expect(act.ran).toHaveLength(1);
+	expect(seen).toEqual([true, true, false]);
 });
 
 // ---- A limit of the session's own, and what one step may take

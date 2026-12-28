@@ -80,7 +80,7 @@ export interface ToolContext {
 	/**
 	 * A result from outside (`isOutside`) came in since the user's last message that began a turn, here or in a session whose words are in this
 	 * one. Neither what they write while it runs ends that, nor a chat made shorter, nor a message after a failed turn in which no answer had
-	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
+	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks each time in Auto.
 	 */
 	outside: boolean;
 	signal: AbortSignal; // The user's stop.
