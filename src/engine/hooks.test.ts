@@ -1053,3 +1053,20 @@ test("a project's guard that nobody said yes to and that fails holds nothing up 
 	expect((await approval(it, id)).why).toHaveLength(1);
 	expect(edit.ran).toHaveLength(2);
 });
+
+test("an answer about hooks counts for what it says when the user chooses Bypass in the same moment", async () => {
+	for (const said of ["Run them", "Not now"]) {
+		const { it, log, question, answer } = await withScript([call("look"), done, call("look"), done]);
+		const id = await it.start("Go");
+		const { item } = await question(id);
+		await Promise.all([answer(id, item, said), it.backend.change(id, { asking: "bypass" })]);
+		await it.rests(id);
+		const ran = said === "Run them" ? 1 : 0;
+		expect(read(log)).toHaveLength(ran);
+		// Auto has the yes as well, and the no: nobody is asked again.
+		await it.backend.change(id, { asking: "auto" });
+		await it.backend.send(id, { text: "Go", files: [] });
+		await it.rests(id);
+		expect(read(log)).toHaveLength(ran * 2);
+	}
+});

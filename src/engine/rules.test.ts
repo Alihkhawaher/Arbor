@@ -355,7 +355,7 @@ test("a changed skill is told like the rules: on the list, in the chat, by a not
 
 test("a changed skill counts as the user's when they said yes to this call, also in Bypass, and as Bypass's else; a call that fails counts", async () => {
 	const { it: one } = teach({
-		check: ({ ask }: any) => ({ title: "Teach", needs: ask ? [{ why: "No copy can be made", always: true }] : [] }),
+		check: ({ ask }: any) => ({ title: "Teach", needs: ask ? [{ why: "No copy can be made", always: true, final: true }] : [] }),
 		run: async (_: object, context: any) => {
 			context.did({ changed: [skill(context.host.data, "deploy")] });
 			throw new Error("Stopped halfway");
