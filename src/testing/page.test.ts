@@ -4317,7 +4317,7 @@ describe("the page", () => {
 			// Once it asks each time, it does so in Bypass too, and only the user's own press is a yes.
 			await run(`[...document.querySelectorAll('.row')].find((each) => each.textContent.includes('${user}')).querySelector("[aria-label='Change it']").click()`);
 			await browser.until("document.querySelector('dialog [role=switch]')");
-			await browser.click("dialog .tick");
+			await browser.click("dialog [role=switch]");
 			await press("Save", "document.querySelector('dialog')");
 			await browser.until("!document.querySelector('dialog') && document.body.textContent.includes('asks each time')");
 			const answers = async (words: string) => {

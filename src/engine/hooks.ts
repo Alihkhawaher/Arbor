@@ -442,11 +442,14 @@ export class Hooks {
 			const ask = { type: "question" as const, question, options: [RUN, NOT_NOW] };
 			const answer = await turn.calls.wait(item.id, ask, AbortSignal.any([signal, again.signal]));
 			core.askingHooks.delete(again);
-			yes = isSettled();
-			if (yes || signal.aborted) break;
-			if (answer?.type !== "question") continue;
-			if (answer.text.trim() !== RUN) break;
-			yes = true;
+			// An answer counts for what it says, also where the user chose Bypass right after it.
+			if (answer?.type !== "question") {
+				yes = isSettled();
+				if (signal.aborted) break;
+				continue;
+			}
+			yes = answer.text.trim() === RUN;
+			if (!yes) break;
 			core.store.hooks.change((all) => ({ ...all, ...Object.fromEntries(marks.map((mark) => [samePath(mark.path), mark.hash])) }));
 			for (const other of core.askingHooks.keys()) other.abort();
 		}
