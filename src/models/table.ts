@@ -1,6 +1,6 @@
 /** Every provider Arbor knows by name. What one needs beyond its format stands in its line, never in an `if` elsewhere. */
 
-import type { KnownProvider, Provider, ProviderField, Thinking } from "../api";
+import type { KnownProvider, ModelInfo, Provider, ProviderField, Thinking } from "../api";
 import type { Json } from "./common";
 import type { Limits } from "./files";
 import { geminiLevels } from "./gemini";
@@ -60,9 +60,9 @@ export interface Line {
 type Words = Partial<Record<Thinking, string>>;
 type Way = (on: boolean, word: string) => Json;
 
-const effort: Way = (_, word) => ({ reasoning_effort: word });
-const reasoning: Way = (_, word) => ({ reasoning: { effort: word } });
 const extended = (word: string) => (word ? { reasoning_effort: word } : {});
+const effort: Way = (_, word) => extended(word);
+const reasoning: Way = (_, word) => ({ reasoning: { effort: word } });
 const enabled: Way = (on, word) => ({ reasoning: { enabled: on }, ...extended(word) });
 const thinking: Way = (on, word) => ({ thinking: { type: on ? "enabled" : "disabled" }, ...extended(word) });
 const flag: Way = (on, word) => ({ enable_thinking: on, ...extended(word) });
@@ -93,6 +93,21 @@ const GPT = {
 		[/gpt-(5\.6|6-sol|6-luna|6\.1-terra)/, reasoning, { ...LEVELS, max: "max" }], [/./, reasoning, { ...ALWAYS, max: "max" }],
 	],
 } satisfies Partial<Line>;
+const TO_XHIGH_4: Words = { off: "none", low: "low", high: "high", max: "xhigh" };
+const ON_OFF: Words = { off: "none", high: "high" };
+
+/** What the makers say of their models, for the servers that have models of many and don't say it themselves. The first that fits. */
+const MAKERS: [name: RegExp, words: Words][] = [
+	[/gpt-oss|mistral-large|step-3(?!\.5)/, ALWAYS],
+	// These always think, and the next ones never do.
+	[/qwq|-r1|thinking|reasoning|magistral|minimax-m2|kimi-k2(?!\.[5-9])/, {}],
+	[/llama-?[23]|gemma-?[23](?!\d)|phi-?[34]|qwen-?2|qwen-?3-coder|codestral|devstral|ministral|mixtral|mistral-(7b|nemo)|gpt-[34]/, {}],
+	[/mistral-(medium|small)/, ON_OFF], [/step-3\.5/, { low: "low", high: "high" }],
+	[/glm-5\.[34]|kimi-k3/, TO_MAX], [/glm-5\.2|deepseek-(v4|flash)/, { off: "none", ...TO_MAX }],
+	[/qwen-?4/, TO_XHIGH_4], [/minimax-m3(?!\.)/, ON_OFF], [/minimax/, { ...ALWAYS, max: "max" }],
+	[/qwen-?3|glm-|kimi|gemma-?[4-9]|nemotron|deepseek/, ON_OFF],
+];
+
 const OWN = { format: "chat", local: true, llama: "ask" } as const;
 const OPENS = /qwq|qwen3.*thinking/i; // Their cards say so; vLLM without a parser for thinking gives the text as it is.
 const AWS_REGION = field("region", "Region", "The AWS region to use, such as us-east-1", { default: "us-east-1" });
@@ -107,7 +122,7 @@ const GLM = {
 } satisfies Partial<Line>;
 const QWEN = {
 	about: "Qwen and others, from Alibaba Cloud", format: "chat", maxOutput: COMPLETION,
-	think: [[/qwen-?4/, effort, { off: "none", low: "low", high: "high", max: "xhigh" }], [/./, flag, SWITCH]],
+	think: [[/qwen-?4/, effort, TO_XHIGH_4], [/./, flag, SWITCH]],
 	keyPage: "https://modelstudio.console.alibabacloud.com/cn-beijing/settings/api-key",
 } satisfies Partial<Line>;
 const ARK = {
@@ -137,7 +152,6 @@ const TABLE: Line[] = [
 		id: "ollama", name: "Ollama",
 		about: "Ollama on your own computer or network. Set its context length to 64000 or more in Ollama itself",
 		base: "http://localhost:11434/v1", format: "chat", local: true, list: "/api/tags",
-		think: [[/gpt-oss/, effort, ALWAYS], [/./, effort, { ...LEVELS, max: "max" }]],
 	},
 	{
 		id: "vllm", name: "vLLM", about: "vLLM on your own computer or network", base: "http://localhost:8000/v1", format: "chat",
@@ -300,7 +314,6 @@ const TABLE: Line[] = [
 	{
 		id: "ollama-cloud", name: "Ollama Cloud", about: "Open models on Ollama's own computers", base: "https://ollama.com/v1",
 		keyPage: "https://ollama.com/settings/keys", format: "chat",
-			think: [[/gpt-oss/, effort, ALWAYS], [/./, effort, { ...LEVELS, max: "max" }]],
 	},
 	{
 		id: "perplexity", name: "Perplexity", about: "The models of several makers",
@@ -408,32 +421,55 @@ export const known: KnownProvider[] = TABLE.map((line) => {
 	};
 });
 
-const ruleOf = (line: Line, model: string) => (line.think ?? EFFORT).find(([name]) => name.test(model.toLowerCase()));
+const ruleOf = (line: Line, model: string): [Way, Words] => {
+	const name = model.toLowerCase();
+	const fits = ([one]: readonly [RegExp, ...unknown[]]) => one.test(name);
+	const own = line.think?.find(fits);
+	if (own || line.think) return own ? [own[1], own[2]] : [effort, {}];
+	const same = (levels: Thinking[], max: string): Words =>
+		Object.fromEntries(levels.map((level) => [level, { off: "none", max }[level as string] ?? level]));
+	const words = claudeOf(name) ? same(claudeLevels(name), "max")
+		: /gemini-/.test(name) ? same(geminiLevels(name.replace(/.*(?=gemini-)/, "")), "xhigh")
+		: MAKERS.find(fits)?.[1] ?? (/gpt-|(^|\/)o\d/.test(name) ? GPT.think.find(fits)![2] : LEVELS);
+	return [effort, words];
+};
 
 /** The fields that ask for this much thinking, in the server's words for this model. */
-export function thinkingFor(line: Line, model: string, level: Thinking): Json {
-	const [, way, words] = ruleOf(line, model) ?? [];
-	return level === "default" || !way || !words ? {} : way(level !== "off", words[level] ?? "");
+export function thinkingFor(line: Line, { id, words: told }: Pick<ModelInfo, "id" | "words">, level: Thinking): Json {
+	const [way, words] = ruleOf(line, id);
+	return level === "default" ? {} : way(level !== "off", told?.[level] ?? words[level] ?? "");
 }
 
 const ORDER: Thinking[] = ["off", "low", "medium", "high", "max"];
+/** What servers call a level, the best word first. */
+const CALLED: Partial<Record<Thinking, string[]>> = { off: ["none", "off"], low: ["low", "minimal"], max: ["max", "xhigh"] };
 
-/** The levels a model knows by its name; `told` are the words the server itself has for it, when it says so. */
-export function levelsOf(line: Line, model: string, told: string[] = []): Thinking[] {
+/** The levels of a model: those that its server names in `told`, or else, when it says nothing, those that its maker does. */
+export function levelsOf(line: Line, model: string, told: string[] = []): Pick<ModelInfo, "thinking" | "words"> {
 	const { format } = line;
 	const claude = claudeOf(model) !== null && /messages|bedrock|vertex/.test(format);
-	const words = ruleOf(line, model)?.[2] ?? {};
-	const levels = claude || (format === "messages" && !line.think) ? claudeLevels(model)
-		: format === "gemini" || format === "vertex" ? geminiLevels(model)
-		: (Object.keys(words) as Thinking[]);
-	const has: Partial<Record<Thinking, string[]>> = { off: ["off", "none"], high: ["high", "on"] };
-	const isTold = (level: Thinking) => [...(has[level] ?? [level]), words[level] ?? ""].some((word) => told.includes(word));
-	return ORDER.filter((level) => levels.includes(level) && (!told.length || isTold(level)));
+	const own = claude || (format === "messages" && !line.think) ? claudeLevels(model)
+		: format === "gemini" || format === "vertex" ? geminiLevels(model) : null;
+	if (own) {
+		const isTold = (level: Thinking) => told.includes(level) || (level === "off" && told.includes("none"));
+		return { thinking: own.filter((level) => !told.length || isTold(level)) };
+	}
+	const words = ruleOf(line, model)[1];
+	if (!told.length) return { thinking: ORDER.filter((level) => level in words) };
+	const theirs: Words = {};
+	const thinking = ORDER.filter((level) => {
+		const word = [words[level], ...(CALLED[level] ?? [level])].find((one) => one && told.includes(one));
+		// Where thinking is only turned on, the word is ours, and "off" is a switch at some.
+		if (!word) return level === "high" && told.includes("on");
+		if (word !== words[level] && !(level === "off" && level in words)) theirs[level] = word;
+		return true;
+	});
+	return { thinking, ...(Object.keys(theirs).length ? { words: theirs } : {}) };
 }
 
-/** The most a model can do that is no more than what is asked for, or else the least it can. */
+/** The most a model can do that is no more than what is asked for, or else the least it can. Only who asks for "off" gets it. */
 export function nearest(level: Thinking, levels: Thinking[]): Thinking {
-	if (level === "default" || !levels.length) return "default";
-	const up = ORDER.slice(0, ORDER.indexOf(level) + 1);
-	return up.findLast((one) => levels.includes(one)) ?? ORDER.find((one) => levels.includes(one))!;
+	if (level === "default" || !levels.length || levels.includes(level)) return levels.length ? level : "default";
+	const thinks = ORDER.filter((one) => one !== "off" && levels.includes(one));
+	return thinks.findLast((one) => ORDER.indexOf(one) < ORDER.indexOf(level)) ?? thinks[0] ?? "default";
 }

@@ -650,7 +650,7 @@ test("each Claude is asked to think in its own way", async () => {
 			["claude-new", "medium", adaptive, "medium"],
 	];
 	for (const [id, thinking, want, effort] of cases) {
-		const known = levelsOf(lineOf(at.server.provider)!, id);
+		const { thinking: known } = levelsOf(lineOf(at.server.provider)!, id);
 		await models().send(at.server, ask(id, { thinking, model: model(id, { thinking: known }) }), never(), () => {});
 		const { json } = at.got.at(-1)!;
 		expect([json.thinking, json.output_config?.effort], `${id} ${thinking}`).toEqual([want, effort]);
@@ -1137,6 +1137,94 @@ test("a list says what each model can do, in the server's own words", async () =
 		message: "Made-up wants a key (401): Unauthorized" });
 });
 
+test("the levels of a model whose server says nothing are those of its maker, wherever it runs", () => {
+	const of = (known: string, id: string, told?: string[]) =>
+		levelsOf(lineOf({ id: "a", name: "", known, values: {}, secrets: [] })!, id, told);
+	const cases: [string, string][] = [
+		["Qwen3.5-35B-A3B-Q4_K_M.gguf", "off high"], ["qwen/qwen-4-max", "off low high max"], ["qwen2.5-coder:7b", ""], ["qwq-32b", ""],
+		["openai/gpt-oss-120b", "low medium high"], ["gpt-6-sol", "off low medium high max"], ["gpt-4o", ""], ["deepseek-r1:8b", ""],
+		["deepseek-v4-pro", "off low high max"], ["glm-5.4", "low high max"], ["glm-4.7-flash", "off high"], ["gemma-4-31b-it", "off high"],
+		["gemma-3-27b-it", ""], ["Llama-3.3-70B-Instruct", ""], ["anthropic/claude-opus-5-6", "low medium high max"],
+		["google/gemini-2.5-pro", "low medium high"], ["mistral-small-4", "off high"], ["my-own-model", "off low medium high"],
+	];
+	for (const known of ["llamacpp", "omni", "vllm", "lmstudio", "ollama", "litellm"]) {
+		for (const [id, levels] of cases) expect(of(known, id).thinking.join(" "), `${known} ${id}`).toBe(levels);
+	}
+	// What the server says goes before that, with its own word where that is another.
+	expect(of("llamacpp", "my-own-model", ["minimal", "high", "xhigh"])).toEqual({ thinking: ["low", "high", "max"],
+		words: { low: "minimal", max: "xhigh" } });
+	expect(of("llamacpp", "Qwen3.5-35B", ["none", "low", "medium"])).toEqual({ thinking: ["off", "low", "medium"],
+		words: { low: "low", medium: "medium" } });
+	expect(of("openai", "gpt-6-sol", ["none", "low", "xhigh"])).toEqual({ thinking: ["off", "low", "max"], words: { max: "xhigh" } });
+});
+
+test("a llama.cpp's template says which levels there are, and one with many models is asked only for the loaded ones", async () => {
+	const says = async (props: Json) => (await listed("llamacpp", {
+		"/v1/models": { data: [{ id: "my-own-model" }] }, "/props": { default_generation_settings: { n_ctx: 4096 }, ...props },
+	})).found[0];
+	const caps = (levels: string[]) => ({ chat_template_caps: { supports_reasoning_effort: levels.length > 0, reasoning_effort_levels: levels } });
+	expect((await says({ chat_template: "{% if enable_thinking %}", ...caps([]) })).thinking).toEqual(["off", "high"]);
+	expect((await says({ chat_template: "{{ messages }}", ...caps([]) })).thinking).toEqual([]);
+	expect(await says({ chat_template: "{{ reasoning_effort }}", ...caps(["low", "high", "xhigh"]) })).toMatchObject({
+		thinking: ["low", "high", "max"], words: { max: "xhigh" } });
+	// An older one has only the template, and the oldest nothing.
+	expect((await says({ chat_template: "{{ enable_thinking }}" })).thinking).toEqual(["off", "high"]);
+	expect((await says({})).thinking).toEqual(["off", "low", "medium", "high"]);
+
+	const many = await listed("llamacpp", {
+		"/v1/models": { data: [{ id: "a/one", status: { value: "loaded" } }, { id: "two", status: { value: "unloaded" } }] },
+		"/props?model=a%2Fone&autoload=false": { default_generation_settings: { n_ctx: 8192 }, chat_template: "{{ enable_thinking }}" },
+	});
+	expect(many.found.map(({ id, context, thinking }) => [id, context, thinking.join(" ")])).toEqual([["a/one", 8192, "off high"],
+		["two", 0, "off low medium high"]]);
+	expect(many.at.got.map(({ path }) => path)).toEqual(["/v1/models", "/props?model=a%2Fone&autoload=false"]);
+});
+
+test("a level that the server refuses is taken out with a word, and not asked for again", async () => {
+	const levels: Json[] = [];
+	let knows = ["low", undefined];
+	let status = 200;
+	const page: Page = (got, reply) => {
+		if (!got.json) return json({ data: [{ id: "my-own-model" }] })(got, reply);
+		levels.push(got.json.reasoning_effort);
+		if (!knows.includes(got.json.reasoning_effort)) return json({ error: { message: "reasoning_effort is not supported" } }, 400)(got, reply);
+		if (status !== 200) return json({ error: { message: "Overloaded" } }, status)(got, reply);
+		return reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT);
+	};
+	const request = ask("my-own-model", { thinking: "high" });
+	const run = async (api = models(), at = serve("vllm", page)) => {
+		const pieces: Piece[] = [];
+		levels.length = 0;
+		const answer = await api.send(at.server, request, never(), (piece) => pieces.push(piece)).catch((error: ModelError) => error);
+		return { api, at, answer, asked: [...levels], told: pieces.flatMap((piece) => (piece.type === "level" ? [piece] : [])) };
+	};
+	const first = await run();
+	expect(first.asked).toEqual(["high", "medium", "low"]);
+	expect(first.told).toEqual([{ type: "level", now: "low", left: ["off", "low"],
+		text: `Made-up doesn't know "high" and "medium" as a level of thinking for my-own-model. Arbor asks for "low" now and doesn't offer what it doesn't know any more.` }]);
+	const again = await run(first.api, first.at);
+	expect([again.asked, again.told]).toEqual([["low"], []]);
+	// The list still has them, but it is known better.
+	expect((await first.api.list(first.at.server, never()))[0].thinking).toEqual(["off", "low"]);
+
+	// It is learned though the request fails for another reason then.
+	status = 503;
+	const busy = await run();
+	expect([busy.answer instanceof ModelError && busy.answer.kind, busy.told.length]).toEqual(["busy", 1]);
+	expect((await run(busy.api, busy.at)).asked).toEqual(["low"]);
+
+	// Refused without any level too: it wasn't the level, so all stay.
+	knows = [];
+	const other = await run();
+	expect([other.answer instanceof ModelError && other.answer.kind, other.told]).toEqual(["refused", []]);
+	expect((await run(other.api, other.at)).asked).toEqual(other.asked);
+
+	// A thought of another model that is refused is no level.
+	const thought = serve("vllm", json({ error: { message: "Invalid signature in thinking config" } }, 400));
+	expect((await failure(models().send(thought.server, request, never(), () => {}))).kind).toBe("refused");
+	expect(thought.got).toHaveLength(1);
+});
+
 // ---- The table and the clouds -------------------------------------------------------------------------------------------
 
 test("every line of the table is whole", () => {
@@ -1164,6 +1252,9 @@ test("every line of the table is whole", () => {
 	expect(nearest("max", ["off", "low", "high"])).toBe("high");
 	expect(nearest("off", ["low", "high"])).toBe("low");
 	expect(nearest("medium", [])).toBe("default");
+	// Who wants a little thinking doesn't want none.
+	expect(nearest("low", ["off", "high"])).toBe("high");
+	expect(nearest("low", ["off"])).toBe("default");
 	expect(["localhost:8080", "192.168.1.5:1234/", "made-up.example/api/", "https://made-up.example/v1/chat/completions"]
 		.map((typed) => addressOf(typed, "chat")))
 		.toEqual(["http://localhost:8080/v1", "http://192.168.1.5:1234/v1", "https://made-up.example/api",

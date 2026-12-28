@@ -21,7 +21,7 @@ export function responses(at: Target, ask: Ask, out: Out, summary: boolean): Tal
 		store: false, // Nothing is kept there: each request holds the whole conversation, with the thinking in its sealed form.
 		...(ask.maxOutput ? { max_output_tokens: ask.maxOutput } : {}),
 		...(thinks ? { reasoning: { ...(summary ? { summary: "auto" } : {}),
-			...thinkingFor(line, ask.model.id, ask.thinking).reasoning } } : {}),
+			...thinkingFor(line, ask.model, ask.thinking).reasoning } } : {}),
 		...(thinks ? { include: ["reasoning.encrypted_content"] } : {}),
 		...(line.session && ask.session ? { [line.session]: ask.session } : {}),
 		...line.extra,

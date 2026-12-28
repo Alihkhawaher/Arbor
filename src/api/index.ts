@@ -10,6 +10,7 @@ export * from "./commands";
 export * from "./files";
 export * from "./honest";
 export * from "./models";
+export * from "./named";
 export * from "./notices";
 export * from "./order";
 export * from "./privacy";

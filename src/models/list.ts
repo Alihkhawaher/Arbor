@@ -12,23 +12,34 @@ export async function listOf(at: Target): Promise<ModelInfo[]> {
 	const rows = line.format === "bedrock" ? await profiles(at) : line.format === "vertex" ? await published(at)
 		: line.list === OLLAMA ? await ollamas(at) : rowsOf(await listed(at));
 	const models = rows.filter(talks).map((row) => modelOf(at, row)).filter(({ id }) => id && !line.skip?.test(id));
-	// llama.cpp's list leaves some things out; `/props` has them. Only for a server with one model, as asking may load another.
-	if (line.llama && models.length === 1) {
-		const props = await propsOf(at).catch((error) => {
+	// llama.cpp's list leaves some things out; `/props` has them. One with many models is asked only for those that it has loaded.
+	const loaded = new Set(rows.filter((row) => row?.status?.value === "loaded").map(({ id }) => id));
+	const looked = !line.llama ? [] : models.length === 1 ? models : models.filter(({ id }) => loaded.has(id));
+	await Promise.all(looked.map(async (only) => {
+		const page = models.length === 1 ? "/props" : `/props?model=${encodeURIComponent(only.id)}&autoload=false`;
+		const props = await at.get(at.root(page), 5_000).catch((error) => {
 			// Older ones (b6000 to b7400) give their list while they still load, and only this page says so.
 			if (at.fail(error).loads) throw error;
 			return null;
 		});
-		const [only] = models;
 		only.context = num(props?.default_generation_settings?.n_ctx) || only.context;
-		const { reasoning_effort_levels: levels, reasoning_effort_rejected: rejected } = props?.chat_template_caps ?? {};
-		if (all(levels).length) only.thinking = levelsOf(line, only.id, ["off", ...levels]);
-		only.thinking = only.thinking.filter((level) => !all(rejected).includes(level));
+		const told = saidBy(props, levelsOf(line, only.id).thinking.includes("off"));
+		if (told) Object.assign(only, told.length ? levelsOf(line, only.id, told) : { thinking: [] });
 		for (const [kind, name] of [["image", "vision"], ["audio", "audio"], ["video", "video"]] as const) {
 			if (props?.modalities?.[name] === true && !only.takes.includes(kind)) only.takes.push(kind);
 		}
-	}
+	}));
 	return models;
+}
+
+/** The levels that a llama.cpp's template knows; null when it doesn't say. `stops`: by its name the model can go without thinking. */
+function saidBy(props: Json, stops: boolean): string[] | null {
+	const { reasoning_effort_levels: levels, reasoning_effort_rejected: rejected, supports_reasoning_effort: steps } = props?.chat_template_caps ?? {};
+	const template = str(props?.chat_template);
+	const off = (template ? template.includes("enable_thinking") : stops) ? ["off"] : [];
+	if (all(levels).length) return [...off, ...all(levels).filter((level) => !all(rejected).includes(level))];
+	if (!template || (steps ?? /reasoning_(effort|strength)/.test(template))) return null;
+	return off.length ? ["off", "on"] : [];
 }
 
 const propsOf = (at: Target) => at.get(at.root("/props"), 5_000);
@@ -148,7 +159,7 @@ function modelOf(at: Target, row: Json): ModelInfo {
 		+ "capabilities.trained_for_tool_use supportsTools", (value) => (typeof value === "boolean" ? String(value) : ""));
 	if (tools === "false" || (listIn(row, "supported_parameters").length && !can.includes("tools"))) model.tools = false;
 	complete(at.line.id, model);
-	if (thinks(at, row, can, id)) model.thinking = levelsOf(at.line, id, toldOf(row));
+	if (thinks(at, row, can, id)) Object.assign(model, levelsOf(at.line, id, toldOf(row)));
 	return model;
 }
 

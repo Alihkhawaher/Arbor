@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Asking, type Backend, type Change, type Chat, commandIn, connect, covers, offered, type Event, findItem, fits, groupsOf, type History, honest, inOrder, isOutside, type Item, ModelError, OUTPUT_KEPT, type Port,
+	applyChange, type Asking, type Backend, type Change, type Chat, commandIn, connect, covers, offered, type Event, findItem, fits, groupsOf, type History, honest, inOrder, isOutside, type Item, ModelError, modelsNamed, OUTPUT_KEPT, type Port,
 	type Program, type Schedules, serve, type SessionInfo, type Setting, type ToPage, type ToProgram,
 } from "./index";
 import { madeUpSession } from "../testing/host";
@@ -281,4 +281,27 @@ test("what comes from outside is known by a tool's kind, unless the tool says it
 	expect((["web", "browser", "mcp", "connector"] as const).every((kind) => isOutside({ kind }))).toBe(true);
 	expect((["read", "edit", "command", "media", "memory", "session", "question"] as const).some((kind) => isOutside({ kind }))).toBe(false);
 	expect([isOutside({ kind: "connector", outside: false }), isOutside({ kind: "media", outside: true })]).toEqual([false, true]);
+});
+
+test("a model by its name alone is found on every provider, and all that fit equally well are named", () => {
+	const of = (provider: string, ...ids: string[]) => ({ provider, models: ids.map((id) => ({ id, name: id })) });
+	const offered = [
+		of("anthropic", "claude-opus-5", "claude-opus-5-5", "claude-opus-5-6", "claude-opus-4-5-20251101", "claude-haiku-5-5"),
+		of("openai", "gpt-6-sol", "gpt-6.1-sol", "gpt-5.4", "gpt-5.4-mini"),
+		of("gateway", "openai/gpt-6-sol", "google/gemini-4-neon", "qwen/qwen3.5-35b-a3b:free"),
+		{ provider: "plan", models: [{ id: "claude-fable-5-2", name: "Fable 5.2 (billed beside your plan)" }] },
+	];
+	const cases: [string, string[]][] = [
+		["Opus 5.5", ["anthropic/claude-opus-5-5"]], ["opus5.5", ["anthropic/claude-opus-5-5"]], ["Claude Haiku", ["anthropic/claude-haiku-5-5"]],
+		["Opus 5", ["anthropic/claude-opus-5"]], ["opus 4.5", ["anthropic/claude-opus-4-5-20251101"]], ["fable", ["plan/claude-fable-5-2"]],
+		["gpt 5.4", ["openai/gpt-5.4"]], ["Gemini 4 Neon", ["gateway/google/gemini-4-neon"]], ["qwen 3.5", ["gateway/qwen/qwen3.5-35b-a3b:free"]],
+		// As it is written it means only that one, and by its name both.
+		["gpt-6-sol", ["openai/gpt-6-sol"]], ["GPT 6 Sol", ["openai/gpt-6-sol", "gateway/openai/gpt-6-sol"]],
+		["anthropic/claude-opus-5-6", ["anthropic/claude-opus-5-6"]], ["gateway/gpt 6 sol", ["gateway/openai/gpt-6-sol"]],
+		["google/gemini-4-neon", ["gateway/google/gemini-4-neon"]],
+		// A provider's own name doesn't lead to another one, and a version that isn't there to none.
+		["openai/gemini-4-neon", []], ["opus 6", []], ["Opus 5.7", []], ["", []], ["-", []],
+	];
+	for (const [words, want] of cases) expect(modelsNamed(words, offered).map(({ provider, model }) => `${provider}/${model}`), words).toEqual(want);
+	expect(modelsNamed("opus", offered)).toHaveLength(4);
 });

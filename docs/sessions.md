@@ -109,6 +109,8 @@ the new one is done, its last answer comes back as a message, whether it finishe
 again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
+- Its model may be named by its name alone, as in "Opus 5.5": it is looked for on every provider, and when several fit equally well the model
+  that asks gets their list instead ([models.md](models.md)).
 - It may do no more than its parent: Bypass only if that has it, Plan if that plans, Secure if that is in Secure. Work in another folder asks first.
 - Three levels at most, five starts within ten minutes, six messages within one.
 - After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep

@@ -28,6 +28,10 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
   table of the big families, or stays unknown and shows as such. It counts for the provider as it is now: after a change of its address
   or its key, in this window or another one, or in a terminal, its server is asked anew.
+- **A model by its name alone.** Where a name is written, as with `--model` in the terminal or by a model that starts a session, "Opus 5.5" finds
+  `claude-opus-5-5` on whichever provider has it. "Opus 5" means version 5 where there is one, and an id as it is written goes before
+  everything else. When several fit equally well, or two providers have it, they are listed; `provider/name` looks at one provider only
+  (`src/api/named.ts`).
 - **Where a model is chosen** every provider is in sight, however many models another one has: of each the first few and the chosen one,
   then a line that opens the others. One that doesn't answer or has no models is there with the reason. In a search each hit says whose it
   is. A provider that is added, changed or removed shows at once in every open page, whoever did it. When a chosen model's provider was
@@ -36,16 +40,20 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
   its chat says so.
 - **A provider's name** is that of its kind. When there is one of that name already, the form proposes another with its address, to be changed
   as one likes. Those that have the same name all the same are shown with their address beside it.
-- **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
-  level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
-  came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose
-  template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there. When
-  that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
+- **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Only those that a model has are offered: what its
+  server says, with a llama.cpp what the template of its loaded model says, and else what its maker says of a model of that name. Some
+  know only on and off, and some leave no choice. Each level is said in the server's words, and one that a model doesn't have becomes
+  the nearest one that isn't more; it is off only for who asks for that. A level that the server refuses all the same is taken out: Arbor asks
+  for the next lower one, says so in the chat, and doesn't offer it again until the next start.
+- **A thought that a provider sealed** goes back to it as it came, as long as the chat before it hasn't changed. Behind vLLM, and at a server
+  that isn't in the table, the models whose template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its
+  end, `</think>`; Arbor tells the two apart there. When that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
 - **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
   its server finds what it has read. What a request took from there stands in its numbers.
 - **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for
   that and shows it. For other servers the speeds are measured and marked with "about"; an answer that was too short to measure
-  shows none.
+  shows none. How fast a server reads, for what depends on it, comes from the last requests to that model
+  (`readSpeed` in `src/engine/store.ts`).
 - **Pictures and files** go along when the model takes that kind; else a line says what was there. When they are too many for a
   request, the oldest are left out, half of them at a time, so that the cache breaks seldom.
 - **A refused picture or file.** The failure names the files it may be about: the one whose place the server gives, or all that were
