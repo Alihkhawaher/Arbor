@@ -58,17 +58,20 @@ const DESKTOP = resolve(import.meta.dirname, "desktop.ps1")
 // Where nobody looks, it draws all the same.
 const QUIET = ["--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
 
-/** The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings. */
+/**
+ * The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings.
+ * `usual`: with the profile and the extensions of whoever is signed in, for a computer that nobody uses.
+ */
 export class Code {
 	/** How often one of its windows was found in front of the user's, and what had to be ended because it didn't end by itself. */
 	front = 0
 	ended = []
 	sides = new Map()
 
-	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {} } = {}) {
+	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {}, usual = false } = {}) {
 		Object.assign(this, { world, exe })
-		this.profile = join(world.folder, "vscode")
-		this.extensions = join(world.folder, "extensions")
+		this.profile = usual ? join(process.env.APPDATA, "Code") : join(world.folder, "vscode")
+		this.extensions = usual ? join(world.home, ".vscode/extensions") : join(world.folder, "extensions")
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
@@ -95,7 +98,7 @@ export class Code {
 	ask(...words) {
 		// cmd.exe takes the outer quotes away, and what is in them as it stands.
 		const line = [join(this.exe, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
-		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
+		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
 	}
 	install(file) {
 		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
