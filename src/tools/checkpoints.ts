@@ -781,6 +781,8 @@ export class OwnCheckpoints implements Copies {
 		return { stayed, changed: await this.changesOf(session, turns, mark, true).catch(() => []), mark: String(mark), outcome, later };
 	}
 
+	look = (_session: SessionInfo, _item: number | null): Promise<Omit<Restored, "mark"> | null> => Promise.reject(new Error("This isn't built yet."));
+
 	restore(session: SessionInfo, item: number): Promise<Restored | null> {
 		return this.alone(session.id, async () => {
 			await this.close(session).catch(() => {});
