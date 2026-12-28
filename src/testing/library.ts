@@ -6,7 +6,7 @@ import type {
 } from "../api";
 import { applyChange, type Change, ModelError, noSpelling } from "../api";
 import { madeUpSession } from "./host";
-import { madeUpFiles, madeUpHistory, madeUpVault } from "./shelves";
+import { madeUpFiles, madeUpHistory, madeUpNotices, madeUpVault } from "./shelves";
 
 const NOW = Date.now();
 const MINUTE = 60_000;
@@ -446,7 +446,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			},
 			restart: async () => {}, signIn: async () => {},
 		} as Program["mcp"],
-		vault: madeUpVault((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER),
+		vault: madeUpVault((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER), notices: madeUpNotices((event) => made.tell(event)),
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
 		memory: {
 			old: async () => null, takeOld: async () => {},

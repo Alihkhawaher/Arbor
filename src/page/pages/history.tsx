@@ -37,21 +37,26 @@ const ICONS: Record<string, Child> = {
 };
 const isUser = ({ kind }: HistoryRow) => kind === "back" || kind === "own";
 
-/** Rows of a day, and in it those of one session that follow each other. */
-export function groupsOf(rows: readonly HistoryRow[], now = Date.now()): { day: string; parts: HistoryRow[][] }[] {
+/** The days of what is there, the newest first, each with its rows. */
+export function daysOf<T extends { at: number }>(rows: readonly T[], now = Date.now()): { day: string; rows: T[] }[] {
 	const start = (at: number) => new Date(at).setHours(0, 0, 0, 0);
-	const days: { day: string; from: number; parts: HistoryRow[][] }[] = [];
+	const days: { day: string; from: number; rows: T[] }[] = [];
 	for (const row of rows) {
 		const from = start(row.at);
 		const ago = Math.round((start(now) - from) / 86_400_000);
 		const year = new Date(from).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
-		if (days.at(-1)?.from !== from) days.push({ from, day: ago === 0 ? "Today" : ago === 1 ? "Yesterday" : new Date(from).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year }), parts: [] });
-		const { parts } = days.at(-1)!;
-		if (parts.at(-1)?.[0].session === row.session) parts.at(-1)!.push(row);
-		else parts.push([row]);
+		if (days.at(-1)?.from !== from) days.push({ from, day: ago === 0 ? "Today" : ago === 1 ? "Yesterday" : new Date(from).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year }), rows: [] });
+		days.at(-1)!.rows.push(row);
 	}
-	return days.map(({ day, parts }) => ({ day, parts }));
+	return days.map(({ day, rows }) => ({ day, rows }));
 }
+/** Rows of a day, and in it those of one session that follow each other. */
+export const groupsOf = (rows: readonly HistoryRow[], now = Date.now()): { day: string; parts: HistoryRow[][] }[] =>
+	daysOf(rows, now).map(({ day, rows }) => {
+		const parts: HistoryRow[][] = [];
+		for (const row of rows) parts.at(-1)?.[0].session === row.session ? parts.at(-1)!.push(row) : parts.push([row]);
+		return { day, parts };
+	});
 
 /** The first page anew, in front of what is there already: a row that is written stays as it is. Without one in common the new page counts alone. */
 export function joined(before: readonly HistoryRow[], fresh: readonly HistoryRow[]): HistoryRow[] {

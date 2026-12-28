@@ -51,6 +51,12 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 - **One thing that scrolls:** New session, Schedules, Browser, Files and History, then the projects with their sessions. The field that
   finds a session stays above it, and the small icons stay under it: settings, vault, connectors, session memory, use of models.
+- **The bell** beside that field has the number of what is new: a session that finished, failed or waits for you, a schedule that failed. The
+  newest is on top; the same thing again and again is one row that says how often, and since when. A press goes to the session or the
+  schedules. Once the list was open, or the session itself in front, the number is gone; a row leaves the list when there is
+  nothing to do about it any more. It makes no sound and opens no window, in VS Code neither.
+- **All notifications** (*See all*, or *Arbor: Notifications* in VS Code) stand on a page of their own, by day, with those that are settled. Words, the
+  kind, the project, the time and *New* narrow them. The terminal has no bell: it shows one session, and that says all of it itself.
 - **Under Schedules** stand four at most: those that run now, then the next ones with their times. The arrow folds them.
 - **Under Projects** a line says how many sessions wait for you and how many work. A press goes to the one; of several it lists what each
   wants, the longest wait on top.

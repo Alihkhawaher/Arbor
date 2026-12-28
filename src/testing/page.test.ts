@@ -1441,6 +1441,87 @@ describe("the page", () => {
 		expect([sent.first, sent.folder ?? null, sent.project]).toEqual(["Sort the packets", null, null]);
 	});
 
+	inPage("the bell has the number of what is new, its list is seen once it was opened, and a press leads there", async () => {
+		const sign = () => run<string | null>("document.querySelector('.bell > i')?.textContent ?? null");
+		const titles = (fresh = "") => run<string[]>(`[...document.querySelectorAll('.bell-list .told${fresh} .title')].map((each) => each.textContent)`);
+		await openAt({ page: "sessions" });
+		expect(await sign()).toBe("3");
+		await browser.click(".bell button");
+		await browser.rest();
+		expect(await titles()).toEqual(["Longer loans in winter", "Read the old catalogue", "Read the old catalogue", "Smaller pictures for the app"]);
+		// What was new still looks so as long as the list is open.
+		expect([(await titles(".fresh")).length, await sign()]).toEqual([3, null]);
+		expect(made.calls.filter(([call]) => call === "notices.seen").map(([, about]) => about)).toEqual([{ ids: ["n6", "n5", "n4"] }]);
+		expect(await run("document.querySelectorAll('.bell-list .told')[1].textContent")).toContain("5 times, first ");
+		await browser.key("Escape");
+		await browser.rest();
+		expect([await run("document.querySelector('.bell-list')"), await focused()]).toEqual([null, "Notifications"]);
+		for (const [index, place] of [{ page: "chat", session: "winter" }, { page: "schedules" }, { page: "chat", session: "catalogue" }].entries()) {
+			await browser.click(".bell button");
+			await browser.rest();
+			await run(`document.querySelectorAll('.bell-list .row > button')[${index}].click()`);
+			await browser.rest();
+			expect(lastCall(made, "shell.openPlace")).toEqual([place]);
+		}
+		await browser.click(".bell button");
+		await browser.rest();
+		await run("document.querySelector('.bell-list .button.plain').click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "notices" }]);
+	});
+
+	inPage("a session that is in front is seen, also when its state changes", async () => {
+		await open("winter");
+		await wait(400);
+		expect(lastCall(made, "notices.seen")).toEqual([{ session: "winter" }]);
+		const count = () => made.calls.filter(([call]) => call === "notices.seen").length;
+		const before = count();
+		made.update("winter", { state: "working" });
+		await wait(400);
+		expect(count()).toBe(before + 1);
+	});
+
+	inPage("all notifications by day: words, kind, project, time and what is new; older ones by a press", async () => {
+		await openAt({ page: "notices" });
+		const titles = () => run<string[]>("[...document.querySelectorAll('.sheet .told .title')].map((each) => each.textContent)");
+		const pick = async (label: string, option: string) => {
+			await browser.click(`[role=combobox][aria-label^='${label}: ']`);
+			await browser.rest();
+			await run(`[...document.querySelectorAll('[role=option]')].find((each) => each.textContent.includes('${option}')).click()`);
+			await browser.rest();
+		};
+		expect((await run<string[]>("[...document.querySelectorAll('.sheet h2')].map((each) => each.textContent)")).length).toBeGreaterThan(100);
+		expect((await titles()).length).toBe(200);
+		await run("[...document.querySelectorAll('.sheet .button')].find((each) => each.textContent === 'Older ones').click()");
+		await browser.rest();
+		expect((await titles()).length).toBe(255);
+		// A row that changed far down is asked for again, and none is lost.
+		made.tell({ type: "changed", what: "notices" });
+		await browser.rest();
+		expect((await titles()).length).toBe(255);
+		await run("[...document.querySelectorAll('.sheet [role=radio]')].find((each) => each.textContent === 'New').click()");
+		await browser.rest();
+		expect(await titles()).toEqual(["Longer loans in winter", "Read the old catalogue", "Read the old catalogue"]);
+		await pick("Kind", "Schedules that failed");
+		expect(await titles()).toEqual(["Read the old catalogue"]);
+		await pick("Kind", "Every kind");
+		await pick("Project", "Seed library");
+		expect(await titles()).toEqual(["Longer loans in winter"]);
+		await pick("Project", "Every project");
+		await run("[...document.querySelectorAll('.sheet .button')].find((each) => each.textContent === 'Mark all as seen').click()");
+		await browser.rest();
+		expect([await titles(), await run("document.querySelector('.sheet > .quiet:last-child').textContent")]).toEqual([[], "Nothing here fits this."]);
+		await run("[...document.querySelectorAll('.sheet [role=radio]')].find((each) => each.textContent === 'All').click()");
+		await pick("Time", "Last 30 days");
+		expect(new Date((lastCall(made, "notices.list") as [{ since: number }])[0].since).getHours()).toBe(0);
+		await browser.click("[aria-label='Search in the notifications']");
+		await browser.type("arbor is now");
+		await wait(300);
+		await browser.rest();
+		expect(await titles()).toEqual(["Arbor is now 5.0.12"]);
+		await run("document.querySelector('.sheet .told button').click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "news" }]);
+	});
+
 	inPage("where a folder is open, a new session works in it, or in a new one of its own", async () => {
 		await open(null, (program) => void (program.begins.folders = ["/made-up/mail"]));
 		const where = () => run<string>("document.querySelector('.column .title-line + .quiet').textContent");
@@ -2164,7 +2245,7 @@ describe("the page", () => {
 		await browser.until("!document.querySelector('dialog')");
 		await browser.rest();
 		expect(await atRow()).toBe("Why the search is slow with umlauts");
-		await run("document.querySelector('.sessions > .field input').focus()");
+		await run("document.querySelector('.side-head input').focus()");
 		await gone("slow");
 		expect(await run("document.activeElement.tagName")).toBe("INPUT");
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
@@ -3996,7 +4077,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "Browser", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));
