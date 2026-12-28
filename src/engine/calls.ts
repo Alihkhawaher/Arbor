@@ -32,7 +32,7 @@ interface Call {
 	asking?: Asking; // As it was then.
 	context: ToolContext;
 }
-type End = Pick<ResultEntry, "state" | "text" | "refusedBy"> & Partial<Pick<ToolResult, "files" | "session" | "left">>;
+type End = Pick<ResultEntry, "state" | "text" | "refusedBy"> & Partial<Pick<ToolResult, "files" | "session" | "left" | "show">>;
 /** Why a call may not run: what the model is told, and who says so. */
 type No = { text: string; refusedBy: NonNullable<ToolItem["refusedBy"]> };
 
@@ -161,8 +161,8 @@ export class Calls {
 			output: (text) => {
 				if (talk.isLive(item) && !signal.aborted) talk.more(item, text);
 			},
-			ask: async (question, options, found) => {
-				const answer = await this.wait(item, { type: "question", question, options, ...(found && { found }) });
+			ask: async (question, options, more) => {
+				const answer = await this.wait(item, { type: "question", question, options, ...more });
 				return answer?.type === "question" ? answer.text : null;
 			},
 			askSecret: async (name, why) => {
@@ -292,7 +292,7 @@ export class Calls {
 			const refused = refusedBySecure(turn.info(), tool, check);
 			if (refused) return { text: refused, refusedBy: "guard" };
 			if (mode === "plan" && check.inPlan !== true) return { text: `Refused, as the session is in plan mode. ${check.inPlan}`, refusedBy: "plan" };
-			const bypass = asking === "bypass" && !talk.foreign;
+			const bypass = asking === "bypass";
 			const needs = [...(check.needs ?? []), ...ofHooks];
 			const let_ = needs.map((need) => this.#lets(need, bypass));
 			const left = needs.filter((_, n) => !let_[n]);
@@ -305,7 +305,7 @@ export class Calls {
 			const again = commands ? labels.replaceAll(", until this session ends", "") : labels; // "in this session and in C:\work" says it.
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
-				again: again && talk.foreign ? `${again}, until your next message` : again,
+				again: again && talk.isStrict ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
 				...(left.some((need) => need.always) && { warns: true as const }),
 				...(commands && { commands: true as const }),
@@ -338,8 +338,8 @@ export class Calls {
 		for (const need of needs) {
 			if (!need.again || !(again || need.once)) continue;
 			const { keys, label, until } = need.again;
-			for (const key of keys) (talk.foreign ? talk.foreignYes : talk.yes).add(key);
-			if (talk.foreign || !again || until === "session") continue;
+			for (const key of keys) (talk.isStrict ? talk.foreignYes : talk.yes).add(key);
+			if (talk.isStrict || !again || until === "session") continue;
 			try {
 				core.store.allow(keys, label, until === "ever" ? null : folder);
 				// Beside what is kept, this list would go on allowing what the user takes back in the settings.
@@ -373,7 +373,7 @@ export class Calls {
 				// Another program has it open: its path stays.
 			}
 			files.push(kept ?? file);
-			if (kept) media.push(kept);
+			if (kept && !end.show) media.push(kept);
 		}
 		this.#details.delete(call.item);
 		const { at, title, detail, detailKind, to } = shown;
@@ -382,7 +382,7 @@ export class Calls {
 		turn.add({
 			t: "result", id: call.item, at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
 			title, detail, detailKind, text: text + more, media, files, session: end.session ?? null,
-			...(to && { to }), ...(end.left && { left: end.left }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
+			...(to && { to }), ...(end.left && { left: end.left }), ...(end.show && { show: end.show }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
 			...(turn.talk.outside && { outside: true }),

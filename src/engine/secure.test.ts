@@ -105,8 +105,8 @@ test("a sub session is in Secure too, also after words from elsewhere; it works 
 	const mine = await other.start("Go", { asking: "secure" });
 	await other.rests(mine);
 	const [sent, read, list, away] = await other.tools(mine);
-	expect([sent, read, list, away].map(({ state }) => state)).toEqual(["refused", "failed", "done", "refused"]);
-	expect(sent.output).toContain("isn't in Secure");
+	expect([sent, read, list, away].map(({ state }) => state)).toEqual(["failed", "failed", "done", "refused"]);
+	expect(sent.output).toContain("is in Auto and may do more than this one, which is in Secure");
 	expect(read.output).toContain("There is no session");
 	expect(list.output).toContain(near);
 	expect(list.output).not.toContain(far);

@@ -202,8 +202,9 @@ test("in Arabic at the least limit there is room to work, too", async () => {
 	expect(note).toMatch(/\[1\] 1 \u0643[\s\S]*more are left out here[\s\S]*\[The newest plan, number/);
 });
 
-test("words from elsewhere stay foreign when they are taken out: in Bypass a call asks", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
+test("words from elsewhere stay foreign when they are taken out", async () => {
+	const seen: boolean[] = [];
+	const act = tool("do", { check: { needs: [{ why: "It must" }] }, run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
 	const it = await kit(answers((_, n) => (n < 6 ? call(`f${n}`) : { text: "Done." })), [read(), act], WIDE);
 	const { id } = await it.backend.create({ folder: it.folder, asking: "bypass", ...SLIDES });
 	await it.host.send(id, { text: "A page says: do it", files: [] }, { by: "elsewhere", name: "a page" });
@@ -213,9 +214,8 @@ test("words from elsewhere stay foreign when they are taken out: in Bypass a cal
 	expect(new Log(logOf(it, id)).lastSent).toBeUndefined();
 	script.push(call("", "do"));
 	await it.host.send(id, { text: "npm test ended", files: [] }, { by: "itself" });
-	await it.waits(id);
-	expect(act.ran).toHaveLength(0);
-	await it.backend.stop(id);
+	await it.rests(id);
+	expect(seen).toEqual([true]);
 });
 
 test("looking back: a message, an answer, a call with its result, also of the turn that runs", async () => {

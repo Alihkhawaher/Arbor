@@ -82,14 +82,14 @@ export interface ToolContext {
 	/**
 	 * A result from outside (`isOutside`) came in since the user's last message that began a turn, here or in a session whose words are in this
 	 * one. Neither what they write while it runs ends that, nor a chat made shorter, nor a message after a failed turn in which no answer had
-	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
+	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks each time in Auto.
 	 */
 	outside: boolean;
 	signal: AbortSignal; // The user's stop.
 	host: Host;
 	output(text: string): void; // Shows more output while it runs.
-	/** Asks the user and waits; null when the turn was stopped. `found`: what it is about, to show in rows. */
-	ask(question: string, options: string[], found?: Private[]): Promise<string | null>;
+	/** Asks the user and waits; null when the turn was stopped. `more`: as in `Ask`. */
+	ask(question: string, options: string[], more?: { models?: true; found?: Private[] }): Promise<string | null>;
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
 	askUse(use: SecretUse): Promise<boolean>; // For the vault alone, others call `Secrets.take`. False when the turn was stopped.
 	/**
@@ -160,7 +160,13 @@ export interface Checkpoints {
 	restore(session: SessionInfo, item: number): Promise<Restored | null>;
 	/** What `restore` would do now, or without an item `undo`. It changes nothing. */
 	look(session: SessionInfo, item: number | null): Promise<Omit<Restored, "mark"> | null>;
-	undo(session: SessionInfo): Promise<Restored>; // Takes the last restore back, once, by the same rule.
+	/**
+	 * Takes the last restore back by the same rule, or the last undo, also when turns came after it. `since`: only one that began then or
+	 * later, also when it isn't through; null when there is none.
+	 */
+	undo(session: SessionInfo, since?: number): Promise<Restored | null>;
+	begin?(folder: string): Promise<void>; // A repository of its own in the folder that Arbor made for a session. Without git nothing happens.
+	clear?(folder: string): Promise<void>; // Its session was deleted: takes that folder away when it is empty, but for such a repository in which the user did nothing.
 	forget(session: string): Promise<void>;
 	/** What the turn after this message, which has ended, changed besides what its calls told by `did`. Null: nobody knows. */
 	changedIn(session: SessionInfo, item: number): Promise<Changed[] | null>;

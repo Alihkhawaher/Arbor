@@ -47,7 +47,7 @@ export interface NewSession extends Omit<SessionChange, "commands"> {
 	folder?: string; first?: string; parent?: string;
 	/**
 	 * Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or a lower one that is
-	 * asked for (`covers`); a higher one fails. When that turn is `foreign`: Auto at most.
+	 * asked for (`covers`); a higher one fails.
 	 */
 	asking?: Asking;
 }

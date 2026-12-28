@@ -22,7 +22,7 @@ const LARGE = 60_000_000;
 
 type Any = Changed | Told;
 /** `turn`: the message that the call works on. `key`: the setting that was changed. `mark`: of a restore, to take one file of it back. `over`: a stopped call that isn't running any more. */
-type Row = Omit<HistoryRow, "changed"> & { changed: Any[]; turn?: number; key?: string; mark?: string; over?: true };
+export type Row = Omit<HistoryRow, "changed"> & { changed: Any[]; turn?: number; key?: string; mark?: string; over?: true };
 type Line = { row: Row } | { id: string; then: Partial<Row> };
 export type Did = Parameters<ToolContext["did"]>[0];
 
@@ -288,24 +288,45 @@ export class History implements Api {
 	}
 
 	/**
-	 * The user's rules go back to before item `to` with the files of this session, `does` false: only the chat does, and they stay. They
-	 * stay, too, when anything else changed them since: each change has to begin with what the one before left. `set`: for `rulesAgain`.
+	 * What the user's rules were before item `to`, when the files of this session go back to there; `does` false: only the chat does, and they
+	 * stay. They stay, too, when anything else changed them since: each change has to begin with what the one before left. `set`: for `rulesAgain`.
 	 */
-	async rulesBefore(session: string, to: number, does: boolean): Promise<{ says: string[]; changed: Told[]; set?: [now: string, was: string] }> {
+	async rulesBefore(session: string, to: number, does: boolean): Promise<{ says: string[]; set?: [was: string, now: string] }> {
 		await this.#work;
 		const all: { one: Told; isSince: boolean }[] = [];
 		this.#each((row) => {
 			if (row.session === session) for (const one of row.changed) if (isTold(one) && keyOf(row, one) === RULES) all.push({ one, isSince: row.kind !== "back" && row.item > to });
 		});
-		const now = asText(this.core.setting(RULES));
+		const now = this.rulesNow();
 		const since = all.slice(0, all.findLastIndex(({ isSince }) => isSince) + 1);
-		if (!since.length || since.at(-1)!.one.before === now) return { says: [], changed: [] };
+		if (!since.length || since.at(-1)!.one.before === now) return { says: [] };
 		let was: string | null = now;
 		for (const { one } of since) was = one.kept && one.after === was ? one.before : null;
-		if (!does) return { says: ["Your rules were changed in the part that is gone, and stay as they are now"], changed: [] };
-		if (was === null) return { says: ["Your rules stay as they are now: something else changed them, too, or a secret stood in them"], changed: [] };
-		const done = await this.rulesAgain([was, now]);
-		return done.set ? { ...done, says: ["Your rules are as they were then, too"] } : done;
+		if (!does) return { says: ["Your rules were changed in the part that is gone, and stay as they are now"] };
+		if (was === null) return { says: ["Your rules stay as they are now: something else changed them, too, or a secret stood in them"] };
+		return { says: [], set: [was, now] };
+	}
+
+	rulesNow = () => asText(this.core.setting(RULES));
+
+	/** What that would be to them. */
+	rulesAs([was, now]: [was: string, now: string]): Changed {
+		const { added, removed } = diffOf(now, was);
+		return { kind: "rules", name: "Your rules", path: null, state: "changed", added, removed, kept: true };
+	}
+
+	/** What came of these calls, by their numbers in the chat. A call that only looked has none. */
+	async rowsOf(session: string, items: ToolItem[]): Promise<Map<number, Row>> {
+		const rows = new Map<number, Row>();
+		if (!items.length) return rows;
+		await this.#work;
+		const ids = new Set(items.map(({ id }) => id));
+		const first = Math.min(...items.map(({ at }) => at));
+		this.#each((row) => {
+			if (row.session === session && ids.has(row.item) && row.kind !== "back") rows.set(row.item, row);
+			return row.at < first;
+		});
+		return rows;
 	}
 
 	/** They are `was` again, when they still are `now`. */

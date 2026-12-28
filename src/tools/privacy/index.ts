@@ -157,7 +157,7 @@ export class OwnPrivacy implements Privacy {
 		const mayTake = found.some(isTaken);
 		const question = `${told.length === 1 ? "Something private" : `${told.length} private things`} would become public, and what was public once can't be called back.${unread ? ` Some of it couldn't be looked through: ${unread}.` : ""}${mayTake
 			? ` “${TAKE_OUT}” writes ${STAND_IN} there, in the commits too, and keeps the old ones on this computer.${isWhole ? " The commits on the remotes are replaced as well." : ""}` : ""}`;
-		const answer = await context.ask(question, [...(mayTake ? [TAKE_OUT] : []), FINE, NO], told.slice(0, MOST));
+		const answer = await context.ask(question, [...(mayTake ? [TAKE_OUT] : []), FINE, NO], { found: told.slice(0, MOST) });
 		const now = await left(); // Some may have been called fine one by one.
 		if (answer === FINE) await this.fine(now.map(({ told }) => told.mark));
 		if (answer === FINE || (answer === TAKE_OUT && !now.length)) return null;

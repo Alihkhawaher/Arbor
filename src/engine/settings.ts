@@ -1,4 +1,4 @@
-import type { Setting } from "../api";
+import { OWN, type Setting } from "../api";
 import { WORK } from "./prompt";
 
 /** The engine's own settings; the other parts bring theirs. */
@@ -16,6 +16,18 @@ export const SETTINGS: Setting[] = [
 		key: "chat.compactAt", page: "Models", label: "Make a long chat shorter at", default: 85,
 		kind: { type: "number", min: 30, max: 95, step: 5, unit: "% of the context" },
 		help: "Then the model gets a summary in place of the older part. The chat itself keeps everything.",
+	},
+	{
+		key: OWN.stays, page: "Models", label: "What stays of a chat made shorter", default: 0, kind: { type: "number", min: 0, max: 1_000_000, step: 5000, unit: "tokens" },
+		help: "So much of its newest part stays word for word, at most half of the room, and the server reads it anew. 0: by how fast it reads. Each session can have its own.",
+	},
+	{
+		key: OWN.adviser, page: "Models", label: "Adviser", kind: { type: "model" }, default: "",
+		help: "A stronger model that your agents ask when they are stuck, or when you write /advisor. It gets the question and nothing else, so it learns less than a session's own model. Empty: you are asked at the first question.",
+	},
+	{
+		key: OWN.folder, page: "Sessions", label: "Folder for new sessions", kind: { type: "folder" }, default: "",
+		help: "A new session without a project gets a folder of its own in it, named after its first words. Empty: the folder \"Arbor\" in your own one.",
 	},
 	{
 		key: "rules.own", page: "Rules", label: "Your rules", kind: { type: "text", lines: true }, default: "",
