@@ -334,7 +334,8 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			return MODELS[provider] ?? [];
 		},
 		stats: async () => Array.from({ length: 24 }, (_, index) => used({ at: NOW - (24 - index) * MINUTE, prompt: 4000 + index * 2600, cached: index === 9 ? 0 : 3800 + index * 2500, writeSpeed: 34 - index / 8, time: 4000 + index * 900 })),
-		context: async (id) => ({ window: 200_000, compactAt: Math.min(190_000, Math.max(44_000, info(id).limit ?? 180_000)), least: 44_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
+		sendNow: async () => {}, rewind: async () => ({ back: [], stays: [], beyond: [], why: "" }),
+		context: async (id) => ({ window: 200_000, compactAt: Math.min(190_000, Math.max(44_000, info(id).limit ?? 180_000)), least: 44_000, stays: 30_000, mostStays: 45_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
 		totals: async () => Array.from({ length: 20 }, (_, index): Total => ({
 			day: new Date(NOW - Math.floor(index / 2) * 24 * 60 * MINUTE).toISOString().slice(0, 10), model: index % 2 ? { provider: "harbour", model: "lighthouse-large" } : SMALL,
 			requests: 40 + ((index * 37) % 90), prompt: 900_000 + ((index * 7919) % 11) * 300_000, cached: 700_000 + ((index * 7919) % 11) * 250_000, written: 30_000 + index * 900, time: 900_000, cost: index % 2 ? 1.2 + index / 10 : null,
@@ -410,6 +411,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, showFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
 			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
+			news: async () => [],
 			saveChat: async (id, as) => (made.begins.where === "browser" ? `data:text/${as};charset=utf-8,${encodeURIComponent((await backend.chatFile(id, as)).text)}` : null),
 		} satisfies Shell,
 		workspace: {
@@ -450,7 +452,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			read: async (id) => ({ ...memos[id], cut: false, text: `${memos[id].text} And here is the rest of it.` }), forget: async () => {},
 		} as Program["memory"],
 		browser: {
-			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
+			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {}, sound: async () => {}, showAds: async () => {}, rules: async () => [], addRule: async (text, site) => ({ id: "r1", text, by: "user", at: 0, site }), removeRule: async () => {},
 			async offered(id) {
 				for (const page of pages) if (page.id === id) delete page.offer;
 				made.tell({ type: "changed", what: "browser" });

@@ -46,6 +46,8 @@ function Screen({ at }: { at: Place }): Child {
 			return <HistoryScreen session={at.session} />;
 		case "schedules":
 			return <SchedulesScreen />;
+		case "notices": case "news":
+			return <Empty title="This page isn't built yet" />;
 	}
 }
 
