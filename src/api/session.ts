@@ -11,8 +11,8 @@ export type State = "idle" | "working" | "waitsForYou" | "waitsForOthers" | "fai
 /** In Plan nothing is changed, whatever is allowed. */
 export type Mode = "plan" | "act";
 /**
- * Whether tools ask first. Only the user changes it, on the page: no tool, setting, file or link can. Bypass is kept in memory
- * only, so after a restart such a session is in Auto. What still asks in Bypass: `Need.always`. Secure asks as Auto does, stays over
+ * Whether tools ask first. Only the user changes it, on the page: no tool, setting, file or link can. Bypass stays over a
+ * restart, sealed, for the sessions that the user themself put into it. What still asks in Bypass: `Need.always`. Secure asks as Auto does, stays over
  * a restart, and refuses what leads out of the session's folder: `Need.beyond`, and all that `engine/secure.ts` names.
  */
 export type Asking = "auto" | "bypass" | "secure";

@@ -8,6 +8,7 @@ import {
 	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
+import { Bypass } from "./bypass";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { History } from "./history";
 import { Gate } from "./hooks";
@@ -70,6 +71,7 @@ export class Core {
 	readonly history: History;
 	readonly rules: Rules;
 	readonly once: boolean;
+	readonly bypass = new Bypass(this);
 	readonly #talks = new Map<string, Talk>();
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
@@ -110,6 +112,7 @@ export class Core {
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
 		this.#timer.unref();
 		for (const source of this.sources) source.start?.(this.host);
+		this.bypass.follow();
 	}
 
 	// ---- Events
@@ -164,6 +167,7 @@ export class Core {
 			(["settings", "projects", "providers"] as const).forEach((what, n) => {
 				if (files[n] !== before[n]) this.#tellChanged(what);
 			});
+			this.bypass.follow();
 		} catch {
 			// The disk is busy or gone for a moment: the next look finds it.
 		}
@@ -332,11 +336,9 @@ export class Core {
 	#trusts(session: string, from: string): boolean {
 		if (!this.store.has(from) || this.talk(from).foreign) return false;
 		if (this.store.session(from).parent === session) return true;
-		// but none gets done by a session in Bypass what it would have to ask for itself.
-		return (
-			this.store.session(session).parent === from &&
-			(this.info(session).asking !== "bypass" || this.info(from).asking === "bypass")
-		);
+		// but none gets done by a session in Bypass what it would have to ask for itself. With both in Bypass there is no such thing.
+		if (this.info(session).asking === "bypass") return this.info(from).asking === "bypass";
+		return this.store.session(session).parent === from;
 	}
 
 	send(session: string, message: Message, from: Origin, lead = "") {
@@ -719,7 +721,7 @@ export class Core {
 				}
 			}),
 		);
-		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
+		await Promise.race([Promise.allSettled([...this.#sent, this.bypass.settled()]), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.models.close?.();
 		await this.history.close();

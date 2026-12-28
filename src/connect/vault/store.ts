@@ -332,9 +332,9 @@ export class VaultStore implements Secrets {
 		};
 	}
 
-	/** Does this once in the life of the vault, and says when that was. Its name stands in `ONCE`. */
+	/** Does this once in the life of the vault, and says when that was. Its name stands in `ONCE`, but for a Bypass that the user took back. */
 	async once(name: string, work: () => Promise<void>): Promise<number> {
-		if (!ONCE.includes(name)) throw new Error(`"${name}" doesn't stand in ONCE.`);
+		if (!ONCE.includes(name) && !name.startsWith("bypass ")) throw new Error(`"${name}" doesn't stand in ONCE.`);
 		const { db, key } = await this.ready();
 		if (!marksOf(db, key)[name]) {
 			// Arbor 5.0.7 had it in a row of its own.
