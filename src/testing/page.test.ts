@@ -1333,6 +1333,11 @@ describe("the page", () => {
 		await browser.rest();
 		await run("document.querySelector('.mine [aria-label^=Rewind]').click()");
 		await browser.until("document.body.textContent.includes('Stop it first')");
+		made.change("done", { type: "add", item: { type: "note", level: "info", id: 901, at: Date.now(), text: "The chat is as it was.", undo: true } });
+		await browser.until("document.querySelector('.long-row .button')?.disabled");
+		made.update("done", { state: "idle" });
+		await browser.until("document.querySelector('.long-row .button')?.disabled === false");
+		made.update("done", { state: "working" });
 		expect(await run("document.querySelector('.rewind')")).toBeNull();
 	});
 

@@ -366,6 +366,12 @@ function Again({ session, note }: { session: string; note: NoteItem }) {
 	);
 }
 
+/** Takes the last way back, back. While the session works it is there, but can't be pressed. */
+function Undo({ session, onPress }: { session: string; onPress: () => void }) {
+	const state = useSession(session)?.state;
+	return <Button icon={<RotateCcw size={16} />} disabled={state !== "idle" && state !== "failed"} onPress={onPress}>Undo</Button>;
+}
+
 export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }): Child {
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
@@ -410,7 +416,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 						{(item.session || item.change) && <> <Link onPress={() => go(item.session ? { page: "chat", session: item.session, item: item.item } : { page: "history", session: followed.session })}>Show</Link></>}
 					</div>
 					{row.fails && <Again session={followed.session} note={item} />}
-					{item.undo && hand.back && <Button icon={<RotateCcw size={16} />} onPress={() => hand.back?.({ item: null })}>Undo</Button>}
+					{item.undo && hand.back && <Undo session={followed.session} onPress={() => hand.back?.({ item: null })} />}
 				</Step>
 			);
 		case "tool":
