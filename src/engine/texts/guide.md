@@ -39,7 +39,7 @@ You'd rather look before you connect anything? *Look at a finished session* show
 ## Find your way
 
 - **The side bar**, behind Arbor's icon: *New session*, *Schedules*, *Browser*, *Files* and *History*, then your projects with their sessions. What waits for you is on top.
-- **The icons below it**: settings, vault, connectors, session memory, use of models. The version at their end opens *What's new*.
+- **The icons below it**: settings, vault, connectors, session memory, use of models. The version at their end opens *What's new*, and from there *Read the guide* brings you back to this page.
 - **The chat** in the middle. A line stands for each part of the work: press on it to see the steps.
 - **The message box**: Enter sends, Shift+Enter begins a new line. Paste a picture or drop a file into it. `@` names a file, `/` lists skills and commands, `/help` explains them.
 - **Around the box** you choose the folder, the model, how much it thinks, *Plan* or *Act*, and what it may do without asking. All of it holds for this session alone.
