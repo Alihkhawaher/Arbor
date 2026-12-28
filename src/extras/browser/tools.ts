@@ -17,8 +17,6 @@ const ACTIONS = ["fill", "click", "double_click", "right_click", "hover", "type"
 /** These only look around; but a reload can send a form again. Going back and forward shows what the browser has kept of its answer. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
-/** What in a script does as a person's click does. */
-const CLICKS = /\b(submit|requestSubmit|click|dispatchEvent)\b/;
 /** What in a script can go to another address than the page's own; and ways to get at it by another name, or to make such a thing. */
 export const REACHES = new RegExp([
 	/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|WebTransport|RTCPeerConnection|EventSource|open|axios|ajax|import|importScripts|Worker|SharedWorker|serviceWorker|Image|Audio|navigation)\b/,
@@ -35,17 +33,15 @@ const WORST: About["does"][] = ["", "sends", "buys"];
 const GIVES = "It gives the page's text, in it what can be used as [7] button \"Save\", and what went wrong since the last look: errors in the console, requests that failed or were answered 400 or more.";
 const SEEN = "The user sees the page live and can use it too.";
 
-/** Words from elsewhere in a turn end it, as in the engine. */
-const bypasses = ({ session, foreign }: ToolContext) => session.asking === "bypass" && !foreign;
-/** A yes given in such a turn counts in such turns alone. */
+/** A yes given in a turn with words from elsewhere counts in such turns alone. */
 const givenTo = ({ session, foreign }: ToolContext) => (foreign ? `${session.id} foreign` : session.id);
-/** Bypass passes over it: there only what plainly sends something is asked for. */
 const running = (name: string): Need => ({
 	why: `May send or change something on ${name}: the script below`, once: true,
 	again: { keys: [`browser.script:${name}`], label: `for scripts on ${name} in this session`, until: "session" },
 });
 
-const forBuying = ({ name }: Place, what: string): Need => ({ why: `May buy or pay something on ${name}: ${what}`, always: true });
+/** Asks in Bypass too. */
+const forBuying = ({ name }: Place, what: string): Need => ({ why: `May buy or pay something on ${name}: ${what}`, always: true, final: true });
 const MINE: Place["kind"][] = ["own", "file", "far"];
 
 /** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. `asks`: what its question gives the model to see. */
@@ -103,20 +99,20 @@ export class BrowserTools {
 
 	/**
 	 * Those of these places that the user hasn't given to this session. Only a call that asked for it, and was then allowed to run, gives
-	 * it. What is on another computer is asked for in Bypass too, and each time that it is opened.
+	 * it. What is on another computer is asked for each time that it is opened. In Bypass nothing is.
 	 */
 	private async closed(context: ToolContext, urls: string[], opens = false): Promise<Place[]> {
 		const { session, host, foreign } = context;
 		if (session.asking === "secure") return (await Promise.all([...new Set(urls)].map(placeOf))).filter(isBeyond);
-		const bypass = bypasses(context);
 		if (!foreign) this.given.delete(`${session.id} foreign`);
 		const given = this.given.get(givenTo(context));
-		const places = await Promise.all([...new Set(urls)].filter((url) => !bypass || /^file:/i.test(url)).map(placeOf));
+		if (session.asking === "bypass") return [];
+		const places = await Promise.all([...new Set(urls)].map(placeOf));
 		return places.filter((place, n) => {
 			const { kind, name, real = "" } = place;
 			if (kind === "own" || kind === "web" || places.findIndex((other) => other.name === name) !== n || host.attached(session.id).includes(name)) return false;
 			if (given?.has(name) && !(opens && kind === "far")) return false;
-			return kind === "far" || (!bypass && (kind === "near" ? !host.allowed(session.id, keyOf(place)) : outside(real, session.folder && realOf(session.folder))));
+			return kind === "far" || (kind === "near" ? !host.allowed(session.id, keyOf(place)) : outside(real, session.folder && realOf(session.folder)));
 		});
 	}
 
@@ -393,7 +389,7 @@ export class BrowserTools {
 				this.apart(context, "vault");
 				const reads = onlyReads(script);
 				const does = this.scripted(script, page);
-				const plain = this.goes(script, page) || does === "buys" || (bypasses(context) && (CLICKS.test(script) || REACHES.test(script)));
+				const plain = this.goes(script, page) || does === "buys";
 				return {
 					title: `Run a script on ${short(page.url)}`, detail: script, detailKind: "command", inPlan: "In Plan mode no script runs in a page.",
 					needs: [...(reads ? [] : await this.elsewhere(script, page)), ...await this.needs(this.note("run", args, context), page, does, plain ? "the script below" : "")],
@@ -508,11 +504,12 @@ export class BrowserTools {
 
 	private async filling(args: Args, context: ToolContext): Promise<Check> {
 		const page = this.page(context);
-		const { form: { at, to, button, does }, paying, entry: { label }, judged } = await this.planned(page, args, context);
+		const { form: { at, to, button, does }, paying, entry: { label, asks }, judged } = await this.planned(page, args, context);
 		this.judge(this.note("act", args, context), { page: page.id, places: judged, does, asks: [] });
 		const place = await placeOf(at);
 		const needs: Need[] = to === at ? [] : [{
 			why: paying ? `Fills in the card "${label}" on ${place.name}, in a form that goes to ${to}` : `Sends the sign-in "${label}" for ${place.name} to ${to}`, always: true, once: true,
+			...(paying && !asks && { final: true as const }), // Else the vault itself asks, and once is enough.
 			again: { keys: [`browser.${paying ? "card" : "signin"}:${at} ${to}`], label: `for this ${paying ? "form" : "sign-in"} to ${to} in this session`, until: "session" },
 		}];
 		if (does && !MINE.includes(place.kind)) needs.push(does === "buys" ? forBuying(place, `"${button}"`) : forSending(place, `the sign-in "${label}", with ${button ? `"${button}"` : "Enter"}`));

@@ -79,7 +79,8 @@ export interface Secrets {
 	sealed(name: string, value: string): Promise<string>;
 	unsealed(name: string, sealed: string): Promise<string | null>;
 	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
-	fits(at: string): Promise<{ name: string; label: string; kind: SecretKind; fields: string[] }[]>; // What could be filled in on this site. For a model.
+	/** What could be filled in on this site. For a model. `asks`: "Ask me each time" is on, so `take` asks. */
+	fits(at: string): Promise<{ name: string; label: string; kind: SecretKind; fields: string[]; asks?: true }[]>;
 	/**
 	 * Fields of an entry for one use within a call; those it hasn't are left out. The vault looks whether it may go there, asks where that
 	 * is due, and waits as long as it takes: so whoever calls looks afterwards whether all is as it was. One yes counts for this entry and
