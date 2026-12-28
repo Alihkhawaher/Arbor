@@ -70,7 +70,7 @@ export function messages(at: Target, ask: Ask, out: Out): Talk {
 		const begun = last === turns.length - 1 || isThinking(turns[last + 1].content[0]);
 		if (budget >= 1024 && begun) asked.thinking = { type: "enabled", budget_tokens: budget };
 	}
-	const effort = line.think ? thinkingFor(line, model.id, thinking).reasoning_effort : thinking;
+	const effort = line.think ? thinkingFor(line, model, thinking).reasoning_effort : thinking;
 	if (ways.effort && effort && thinking !== "default" && thinking !== "off") asked.output_config = { effort };
 
 	// The server keeps everything up to a mark: the last message, the one before, where the next request finds it, and the

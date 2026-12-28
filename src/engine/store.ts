@@ -15,6 +15,8 @@ const MOST_LOOKED = 500;
 export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure"; own?: true };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
+/** So many requests say how fast a server reads. */
+const SPEEDS = 10;
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
 /**
  * `saved` is another one each time, as a new key changes nothing else that is kept here. `keyFor`: the host that its keys were given for,
@@ -242,6 +244,24 @@ export class Store {
 		const all: Usage[] = [];
 		readBack(join(this.folder(session), "usage.jsonl"), (line) => void all.push(line));
 		return all.reverse();
+	}
+
+	/**
+	 * How many tokens a second a model's server reads that its cache doesn't have; 0 when nobody knows yet. From the newest requests of this
+	 * chat, then the last one of each other chat. A long prompt counts for more, as a short one says more about the way there.
+	 */
+	readSpeed({ provider, model }: ModelRef, session?: string): number {
+		const others = this.sessions().flatMap(({ id, usage }) => (usage && id !== session ? [usage] : [])).sort((a, b) => b.at - a.at);
+		const own = session && this.has(session) ? this.stats(session).reverse() : [];
+		let [tokens, seconds, left] = [0, 0, SPEEDS];
+		for (const { model: of, prompt, cached, readSpeed } of [...own, ...others]) {
+			const read = prompt - cached;
+			if (of.provider !== provider || of.model !== model || !(readSpeed > 0) || read <= 0) continue;
+			tokens += read;
+			seconds += read / readSpeed;
+			if (!--left) break;
+		}
+		return seconds ? tokens / seconds : 0;
 	}
 
 	#readSums(): { totals: Total[]; lines: number } {

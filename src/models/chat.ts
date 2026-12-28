@@ -25,7 +25,7 @@ export function chat(at: Target, ask: Ask, out: Out, llama: boolean): Talk {
 		stream: true,
 		...(line.countsUnasked ? {} : { stream_options: { include_usage: true } }),
 		...(ask.maxOutput ? { [line.maxOutput ?? "max_tokens"]: ask.maxOutput } : {}),
-		...thinkingFor(line, ask.model.id, ask.thinking),
+		...thinkingFor(line, ask.model, ask.thinking),
 		...(line.session && ask.session ? { [line.session]: ask.session } : {}),
 		...line.extra,
 		...(claude ? line.forClaude : {}),

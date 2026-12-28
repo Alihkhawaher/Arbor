@@ -662,13 +662,19 @@ export class Turn {
 			const request = {
 				model, system: head.system, tools: head.tools, messages, session: talk.id, folder: this.info().folder,
 				maxOutput: wanted && model.maxOutput ? Math.min(wanted, model.maxOutput) : wanted,
-				thinking: model.thinking.includes(thinking) ? thinking : ("default" as const),
+				thinking, // One that the model doesn't have becomes the nearest there.
 			};
 			let over = false;
 			let told = 0;
 			let phase: Live["phase"] | null = null;
 			const hear = (piece: Piece) => {
 				if (over) return;
+				if (piece.type === "level") {
+					core.servers.lost(ref, piece.left);
+					// The user may have chosen another one meanwhile.
+					if (this.info().thinking === thinking) core.update(talk.id, { thinking: piece.now });
+					return this.note(piece.text);
+				}
 				if (piece.type !== "live") return take(piece);
 				if (piece.live.phase === phase && Date.now() - told < LIVE_EVERY) return;
 				[phase, told] = [piece.live.phase, Date.now()];

@@ -56,6 +56,9 @@ const THIS_SIZE = "request of this size";
 export const OF_A_FILE = new RegExp(`image|picture|photo|audio|video|\\bpdf|\\bmedia|\\bdocument\\b|${THIS_SIZE}`, "i");
 export const OF_SIZE = new RegExp(THIS_SIZE);
 
+/** A refusal of how much the model shall think, and not of a thought that it gave before. */
+export const OF_A_LEVEL = /^(?!.*(signature|encrypted|summar)).*(reasoning[ _.]?(effort|level|strength)|\beffort\b|thinking[ _.]?(level|budget|config|type|mode)|enable_thinking|thinking.*not support|not support.*(thinking|reasoning))/is;
+
 /** `body`: what came with a status, or an error in the middle of a stream, with status 0. */
 export function refusal(name: string, keyed: boolean, status: number, headers: Record<string, string>, body: Json): ModelError {
 	const whole = typeof body === "string" ? parse(body) : body;

@@ -44,7 +44,9 @@ export interface ModelInfo {
 	context: number; maxOutput: number; // Tokens; 0 when nobody says.
 	takes: ("image" | "audio" | "video" | "pdf")[]; // What it takes beside text.
 	tools: boolean; // It can call tools.
-	thinking: Thinking[]; // The levels it knows, besides "default"; empty when it doesn't think or leaves no choice.
+	/** The levels it knows, besides "default"; empty when it doesn't think or leaves no choice. "off" and "high" alone: on or off. */
+	thinking: Thinking[];
+	words?: Partial<Record<Thinking, string>>; // The server's own words for them, where they aren't the usual ones. Only for `Models`.
 	price: { prompt: number; cached: number; written: number } | null; // US dollars for a million tokens; null when unknown.
 }
 
@@ -106,7 +108,9 @@ export type Piece =
 	| { type: "text" | "thinking"; text: string }
 	| { type: "call"; id: string; name: string } // A call begins; its `id` is the one it will have in the answer.
 	| { type: "args"; id: string; text: string }
-	| { type: "live"; live: Live }; // Whenever the server says something about it or a piece comes; the engine thins them out.
+	| { type: "live"; live: Live } // Whenever the server says something about it or a piece comes; the engine thins them out.
+	/** The server refused a level of thinking. `now`: what was asked for instead; `left`: what the model has. `text` is for the user. */
+	| { type: "level"; now: Thinking; left: Thinking[]; text: string };
 
 /** Both calls fail with a `ModelError`. */
 export interface Models {

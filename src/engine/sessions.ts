@@ -1,7 +1,10 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import { type Args, type Asking, type Check, covers, type FindPrivate, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult, type ToolSource } from "../api";
+import {
+	type Args, type Asking, type Check, covers, type FindPrivate, type ModelRef, type Need, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult,
+	type ToolSource,
+} from "../api";
 import { ADVISER, Advisers } from "./adviser";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
@@ -44,6 +47,7 @@ const schema = (properties: Record<string, string>, required: string[] = []) => 
 	properties: Object.fromEntries(Object.entries(properties).map(([key, description]) => [key, { type: "string", description }])),
 	required, additionalProperties: false,
 });
+const listed = (models: ModelRef[]) => models.slice(0, MOST_MODELS).map(({ provider, model }) => `- ${provider}/${model}`).join("\n");
 const fine = (words: string, session?: string): ToolResult => ({ ok: true, text: words, ...(session && { session }) });
 
 export class SessionTools implements ToolSource {
@@ -136,6 +140,10 @@ export class SessionTools implements ToolSource {
 	async #models(provider: string, words: string): Promise<string> {
 		const { core } = this;
 		const providers = core.store.providers.get();
+		if (!provider && words.trim()) {
+			const { found } = await core.servers.named(words);
+			return found.length ? listed(found) : "No provider has a model of that name.";
+		}
 		if (!provider) {
 			const rows = providers.map(({ id, name }) => `- ${id}: ${name}`);
 			return rows.length
@@ -159,19 +167,16 @@ export class SessionTools implements ToolSource {
 		return rows.join("\n") || "No model there has these words in its name.";
 	}
 
-	/** The model a new session is asked for, or an error that names what there is. */
+	/** The model a new session is asked for, as "provider/model" or by its name alone, or an error that names what there is. */
 	async #model(name: string) {
-		if (!name) return undefined;
+		if (!name.trim()) return undefined;
+		const { found, silent } = await this.core.servers.named(name);
+		if (found.length === 1) return found[0];
+		if (found.length) throw new Error(`Several models fit "${name}". Write one of them:\n${listed(found)}`);
+		const without = silent.length ? ` These providers didn't say what they have: ${silent.join(", ")}.` : "";
 		const ref = readRef(name);
-		if (!ref) throw new Error(`"${name}" is no model: write provider/model, as list_models gives it.`);
-		const models = await this.core.servers.models(ref.provider, false).catch((error) => {
-			if (this.core.store.providers.get().some(({ id }) => id === ref.provider)) throw error;
-			return null;
-		});
-		if (!models) throw new Error(`There is no provider "${ref.provider}".\n${await this.#models("", "")}`);
-		if (!models.some(({ id }) => id === ref.model))
-			throw new Error(`${ref.provider} has no model "${ref.model}".\n${await this.#models(ref.provider, "")}`);
-		return ref;
+		const of = this.core.store.providers.get().some(({ id }) => id === ref?.provider) ? ref!.provider : "";
+		throw new Error(`No model fits "${name}".${without}\n${await this.#models(of, "").catch(() => "")}`.trimEnd());
 	}
 
 	#depth(id: string): number {
@@ -277,7 +282,7 @@ export class SessionTools implements ToolSource {
 				schema: schema(
 					{
 						message: "The task, with all it needs to know: it doesn't see your chat.", title: "A short name for it.",
-						model: "As provider/model, from list_models.", folder: "The folder it works in.",
+						model: "As provider/model, or by its name alone, such as Opus 5.5.", folder: "The folder it works in.",
 						permission: "What it may do without asking the user: bypass, auto or secure (only its folder). Yours or a lower one.",
 					},
 					["message"],
@@ -333,8 +338,8 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "list_models", kind: "session",
-				about: "Lists the providers the user has set up, or the models of one.",
-				schema: schema({ provider: "Its id.", words: "Only models with these words in their name." }),
+				about: "Lists the providers the user has set up, or the models of one, or finds a model by its name on all of them.",
+				schema: schema({ provider: "Its id. Without it `words` are looked for on every provider.", words: "Only models with these words in their name." }),
 				check: (args) => reads(`List the models${text(args, "provider") && ` of ${text(args, "provider")}`}`),
 				run: async (args) => fine(await this.#models(text(args, "provider"), text(args, "words"))),
 			},

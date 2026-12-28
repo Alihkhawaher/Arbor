@@ -130,6 +130,8 @@ test("the session tools find, read and write, and say what is wrong", async () =
 		{ name: "list_models", args: {} },
 		{ name: "list_models", args: { provider: PROVIDER.id } },
 		{ name: "start_session", args: { message: "x", model: "made-up/big" } },
+		{ name: "list_models", args: { words: "Small" } },
+		{ name: "list_models", args: { words: "big" } },
 	];
 	let other = "";
 	const it = await kit([{ text: "I am the other." }, () => ({ calls: calls(other) }), { text: "One." }, { text: "Two." }]);
@@ -145,8 +147,22 @@ test("the session tools find, read and write, and say what is wrong", async () =
 	expect(out[3]).toContain('failed: There is no session "nobody"');
 	expect(out[4]).toContain("- made-up: Made up");
 	expect(out[5]).toContain("made-up/small (32k context; takes image)");
-	expect(out[6]).toContain('made-up has no model "big"');
+	expect(out[6]).toContain('No model fits "made-up/big".\n- made-up/small');
+	expect(out[7]).toBe("done: - made-up/small");
+	expect(out[8]).toContain("No provider has a model of that name.");
 	expect((await it.rows(other)).includes("message: Hi")).toBe(true);
+});
+
+test("a session is started on a model by its name alone, and where several fit they are named", async () => {
+	const all = ["claude-opus-5-5", "claude-opus-5-6", "gpt-6-sol"].map((id) => ({ ...MODEL, id, name: id }));
+	const starts = (model: string) => ({ calls: [{ name: "start_session", args: { message: "Sub task", model } }] });
+	const done = { text: "Done." };
+	const made = madeUpModels([starts("opus"), starts("Opus 5.5"), ...Array(6).fill(done)]);
+	const it = await kit([], [], { models: { ...made, requests: made.requests, list: async () => all } });
+	const id = await it.start("Go", { model: { provider: PROVIDER.id, model: "gpt-6-sol" } });
+	await until(async () => (await it.backend.sessions()).length === 2 && (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	expect((await it.tools(id))[0].output).toBe('Several models fit "opus". Write one of them:\n- made-up/claude-opus-5-5\n- made-up/claude-opus-5-6');
+	expect((await it.backend.sessions()).find(({ parent }) => parent === id)?.model).toEqual({ provider: PROVIDER.id, model: "claude-opus-5-5" });
 });
 
 test("a job keeps a session waiting, wakes it, and is stopped with it", async () => {
