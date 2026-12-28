@@ -193,7 +193,7 @@ let known: Record<string, SettingValue> | undefined;
 /** For all chats at once. How much the model thinks is chosen with it, in the message box. */
 const Thinking = ({ on }: { on: boolean }) => (
 	<span className="shows" data-tip="Show what the model thinks">
-		<Lightbulb size={14} /><span aria-hidden="true">Thinking</span><Switch label="Show what the model thinks" on={on} onChange={(next) => void run(arbor.backend.set(THINKS, next))} />
+		<Lightbulb size={14} /><span aria-hidden="true">Thoughts</span><Switch label="Show what the model thinks" on={on} onChange={(next) => void run(arbor.backend.set(THINKS, next))} />
 	</span>
 );
 

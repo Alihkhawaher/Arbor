@@ -83,12 +83,15 @@ A session without a project works in the folder that is open in VS Code, or wher
   - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
     own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
     change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
-    or too high to count as it stands. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
+    or too high to count as it stands. The line in the card has two grips for the same: the dark one is where the older part leaves, the coloured one how
+    much of the chat's end stays word for word then, with the time that the server takes to read it anew. *Default* gives that back to the settings. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
     *Slide*, where it is taken out at once and the model can look it up. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
-- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
+- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thoughts* under the chat opens it in every chat, while it is written and
   after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
+- **How much the model thinks** is chosen beside its name, among the levels that this model has. One that can only think or not has a switch there, one that
+  leaves no choice has nothing. In a narrow window the level is a sign alone, and its tip says it.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.
 - **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an

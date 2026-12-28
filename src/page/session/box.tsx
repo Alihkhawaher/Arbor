@@ -1,7 +1,7 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
 import type { Asking, Message, Mode, ModelRef, SessionChange, Thinking } from "../../api";
-import { ArrowUp, Folder, Plus, Square, X, Zap } from "../../view/icons";
+import { ArrowUp, Brain, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
@@ -31,17 +31,25 @@ export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: s
 	const value = nameOfRef(chosen.model);
 	const { options, groups } = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
+	const isSwitch = levels.length === 2 && levels.includes("off") && levels.includes("high");
 	return (
 		<>
 			<Choice
 				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} groups={groups} value={value || undefined}
 				 onChange={(name) => onChange({ model: refOf(name) ?? undefined })}
 			/>
-			{levels.length > 0 && (
-				<Choice
-					bare={!usual} label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
-					options={(["default", ...levels] as Thinking[]).map((level) => ({ value: level, label: THINKING[level] }))}
-				/>
+			{isSwitch ? (
+				<span className="level on-off" data-tip="Whether the model thinks before it answers">
+					<Switch label="Thinking" on={chosen.thinking !== "off"} onChange={(on) => onChange({ thinking: on ? "high" : "off" })} /><Brain size={16} /><span className="cut" aria-hidden="true">Thinks</span>
+				</span>
+			) : levels.length > 0 && (
+				<span className="level">
+					<Choice
+						bare={!usual} label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })} icon={<Brain size={16} />}
+						tip={`How much the model thinks: ${THINKING[chosen.thinking]}`}
+						options={(["default", ...levels] as Thinking[]).map((level) => ({ value: level, label: THINKING[level] }))}
+					/>
+				</span>
 			)}
 		</>
 	);

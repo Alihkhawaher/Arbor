@@ -624,6 +624,8 @@ button.line-row:hover { background: var(--hover); }
 .composer .tools > :first-child { display: flex; min-width: 0; gap: 2px; }
 .composer .tools .choice { min-width: 0; max-width: 200px; }
 .composer .how { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.composer .level { display: contents; }
+.level.on-off, .composer .level.on-off { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 4px; color: var(--quiet); }
 .composer .how .web { display: flex; align-items: center; gap: 6px; padding-inline: 4px; }
 .composer .tools > :first-child + .how { margin-left: auto; }
 .composer .folder { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 160px; padding: 0 8px; color: var(--quiet); }
@@ -920,6 +922,15 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .stage:has(:focus-visible) { box-shadow: 0 -2px var(--accent); }
 .float:has(> .uses) { max-height: min(600px, calc(100vh - 16px)); }
 .uses { padding: 8px 10px; }
+.grips { position: relative; height: 20px; margin-top: 8px; }
+.grips > .bar { position: absolute; inset: 7px 0 auto; height: 6px; }
+.grips > input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; pointer-events: none; }
+.grips > input::-webkit-slider-thumb {
+	appearance: none; width: 8px; height: 20px; border: 2px solid var(--field); border-radius: 4px; background: var(--text); cursor: ew-resize; pointer-events: auto;
+}
+.grips > .stays::-webkit-slider-thumb { height: 14px; background: var(--accent); }
+.grips > input::-moz-range-thumb { box-sizing: border-box; width: 8px; height: 20px; border: 2px solid var(--field); border-radius: 4px; background: var(--text); cursor: ew-resize; pointer-events: auto; }
+.grips > .stays::-moz-range-thumb { height: 14px; background: var(--accent); }
 .uses table { width: 100%; margin: 8px 0; border-collapse: collapse; }
 .uses td { padding: 2px 0; color: var(--quiet); }
 .uses td + td { text-align: end; }
@@ -974,7 +985,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.settings > .scrolls { padding: 6px 10px 24px; }
 	.settings h1 { display: none; }
 	.composer .tools .choice { padding: 4px 5px; gap: 5px; }
-	.composer .tools .choice[role="combobox"] > svg:not(:last-child) { display: none; }
+	.composer .tools > div > .choice[role="combobox"] > svg:not(:last-child) { display: none; }
+	/* No room for the words of its level: the tip and a screen reader have them. */
+	.composer .level :is(.cut, .choice > svg:last-child) { display: none; }
 	.speeds { padding: 6px 8px 8px; gap: 0 12px; }
 	.speeds > .status { flex-basis: 100%; }
 	.change .line > :first-child { width: 44px; padding-right: 8px; }

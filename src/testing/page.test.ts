@@ -4355,7 +4355,7 @@ describe("the page", () => {
 		await open("done");
 		const card = () => run<string>("document.querySelector('.uses').textContent");
 		const type = async (text: string) => {
-			await browser.click(".uses input");
+			await browser.click(".uses .own-limit input");
 			await browser.type(text);
 			await browser.key("Enter");
 			await browser.rest();
@@ -4370,7 +4370,7 @@ describe("the page", () => {
 		expect([await picked(), (await card()).includes("At 100k the older part is made shorter, as you chose for this session.")]).toEqual([["Default", "50k", "+100k", "150k"], true]);
 		// A share of the window; the field is empty again for the next one.
 		await type("25%");
-		expect([lastCall(made, "backend.change"), await run("document.querySelector('.uses input').value")]).toEqual([["done", { limit: 50_000 }], ""]);
+		expect([lastCall(made, "backend.change"), await run("document.querySelector('.uses .own-limit input').value")]).toEqual([["done", { limit: 50_000 }], ""]);
 		// It holds 66k by now, and nothing goes by the change alone.
 		expect(await card()).toContain("The older part leaves with your next message.");
 		await type("20");
@@ -4399,7 +4399,52 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.own-limit')")).toBeNull();
 		await small(60_000);
 		await browser.click(".fill");
-		expect([await picked(), (await card()).includes("The limit of 60k doesn't count now"), await run("document.querySelector('.uses input')")]).toEqual([["Default"], true, null]);
+		expect([await picked(), (await card()).includes("The limit of 60k doesn't count now"), await run("document.querySelector('.uses .own-limit input')")]).toEqual([["Default"], true, null]);
+	});
+
+	inPage("the context's line has two grips: where the older part leaves, and how much stays then", async () => {
+		await open("done");
+		await browser.click(".fill");
+		await browser.until("document.querySelector('.grips .stays')");
+		const words = () => run<string>("document.querySelector('.uses .stays:not(input)').textContent");
+		expect(await words()).toMatch(/^Of the chat's end 30k stay word for word then/);
+		const changes = () => made.calls.filter(([call]) => call === "backend.change").map(([, , change]) => change);
+		const key = async (grip: string, name: string, times = 1) => {
+			await run(`document.querySelector('.grips .${grip}').focus()`);
+			for (let time = 0; time < times; time++) await browser.key(name);
+			await browser.rest();
+		};
+		await key("stays", "ArrowRight");
+		expect([changes(), (await words()).includes("31k stay")]).toEqual([[{ stays: 31_000 }], true]);
+		// Not beyond what can stay, and no limit below what is needed.
+		await key("stays", "End");
+		expect(changes().at(-1)).toEqual({ stays: 45_000 });
+		await key("limit", "Home");
+		expect(changes().at(-1)).toEqual({ limit: 44_000 });
+		await press("Default", "document.querySelector('.uses .stays:not(input)')");
+		await browser.rest();
+		expect([changes().at(-1), (await words()).includes("30k stay"), (await words()).includes("Default")]).toEqual([{ stays: null }, true, false]);
+	});
+
+	inPage("beside the model stands how much it thinks: its own levels only, on or off where it has no more, nothing where it doesn't", async () => {
+		const levels = async (thinking: ModelInfo["thinking"]) => {
+			await open("done", (program) => {
+				const offered = program.backend.models;
+				program.backend.models = async (id, fresh) => (await offered(id, fresh)).map((model) => ({ ...model, thinking }));
+			});
+			await browser.rest();
+		};
+		const level = "document.querySelector('.composer .level')";
+		await levels(["off", "low", "max"]);
+		await browser.click(".composer .level .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		expect(await run("[...document.querySelectorAll('.float [role=option]')].map((each) => each.textContent)")).toEqual(["Thinks as it likes", "Doesn't think", "Thinks a little", "Thinks most"]);
+		await browser.key("Escape");
+		await levels(["off", "high"]);
+		await run(`${level}.querySelector('[role=switch]').click()`);
+		expect(lastCall(made, "backend.change")).toEqual(["done", { thinking: "off" }]);
+		await levels([]);
+		expect(await run(`${level}`)).toBeNull();
 	});
 
 	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
@@ -4452,7 +4497,7 @@ describe("the page", () => {
 		await stays("Answer 23.", [simple]);
 	});
 
-	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
+	inPage("Thoughts: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
 		const shows = "[role=switch][aria-label='Show what the model thinks']";
 		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");
 		await openAt({ page: "chat", session: "late" });
