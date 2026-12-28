@@ -411,7 +411,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, showFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
 			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
-			news: async () => [],
+			news: async () => [], guide: async () => "",
 			saveChat: async (id, as) => (made.begins.where === "browser" ? `data:text/${as};charset=utf-8,${encodeURIComponent((await backend.chatFile(id, as)).text)}` : null),
 		} satisfies Shell,
 		workspace: {

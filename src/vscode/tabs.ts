@@ -12,7 +12,7 @@ const WAKES = 1000;
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser", history: "History", files: "Files", privacy: "Private things", notices: "Notifications", news: "What's New",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser", history: "History", files: "Files", privacy: "Private things", notices: "Notifications", news: "What's New", guide: "Guide",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */

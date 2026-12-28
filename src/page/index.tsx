@@ -49,7 +49,7 @@ function Screen({ at }: { at: Place }): Child {
 			return <PrivacyScreen key={at.folder} folder={at.folder} />;
 		case "schedules":
 			return <SchedulesScreen />;
-		case "notices": case "news":
+		case "notices": case "news": case "guide":
 			return <Empty title="This page isn't built yet" />;
 	}
 }
