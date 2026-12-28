@@ -28,6 +28,10 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
   table of the big families, or stays unknown and shows as such. It counts for the provider as it is now: after a change of its address
   or its key, in this window or another one, or in a terminal, its server is asked anew.
+- **A model by its name alone.** Where a name is written, as with `--model` in the terminal or by a model that starts a session, "Opus 5.5" finds
+  `claude-opus-5-5` on whichever provider has it. "Opus 5" means version 5 where there is one, and an id as it is written goes before
+  everything else. When several fit equally well, or two providers have it, they are listed; `provider/name` looks at one provider only
+  (`src/api/named.ts`).
 - **Where a model is chosen** every provider is in sight, however many models another one has: of each the first few and the chosen one,
   then a line that opens the others. One that doesn't answer or has no models is there with the reason. In a search each hit says whose it
   is. A provider that is added, changed or removed shows at once in every open page, whoever did it. When a chosen model's provider was
@@ -42,8 +46,8 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
   the nearest one that isn't more; it is off only for who asks for that. A level that the server refuses all the same is taken out: Arbor asks
   for the next lower one, says so in the chat, and doesn't offer it again until the next start.
 - **A thought that a provider sealed** goes back to it as it came, as long as the chat before it hasn't changed. Behind vLLM, and at a server
-  that isn't in the table, the models whose template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there. When
-  that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
+  that isn't in the table, the models whose template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its
+  end, `</think>`; Arbor tells the two apart there. When that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
 - **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
   its server finds what it has read. What a request took from there stands in its numbers.
 - **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for

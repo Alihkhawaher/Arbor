@@ -1,6 +1,6 @@
 /** Follows a session as it runs, and with it each of its sub sessions while that waits for the user. For the chat and for scripts. */
 
-import { applyChange, type Ask, type Chat, type Event, type Item, type Live, type Message, type ModelRef, type NewSession, type Program, type SessionInfo, type ToolItem } from "../api";
+import { applyChange, type Ask, type Chat, type Event, type Item, type Live, type Message, type ModelRef, modelsNamed, type NewSession, type Program, type Provider, type SessionInfo, type ToolItem } from "../api";
 import type { Options } from "./args";
 
 /** What the command line has of the program; a page in a browser gets a shell of its own besides. */
@@ -159,19 +159,17 @@ export function pastSession(sessions: SessionInfo[], options: Options): SessionI
 	return here.reduce((last, one) => (one.updated > last.updated ? one : last));
 }
 
-/** The model that is meant by "provider/model", or by the model's name alone when only one provider has it. */
+/** The model that is meant by "provider/model", or by its name alone. */
 export async function modelNamed(program: Core, words: string): Promise<ModelRef> {
 	const providers = await program.backend.providers();
 	const given = providers.find(({ id }) => words.startsWith(`${id}/`));
-	// With its provider named, it is taken at its word: some servers don't list all they have.
-	if (given) return { provider: given.id, model: words.slice(given.id.length + 1) };
-	const lists = await Promise.all(providers.map(async ({ id }) => {
-		const models = await program.backend.models(id, false).catch(() => []);
-		return models.filter((model) => model.id === words || model.name === words).map((model) => ({ provider: id, model: model.id }));
-	}));
-	const found = lists.flat();
+	const lists = async (some: Provider[]) => Promise.all(some.map(async ({ id }) =>
+		({ provider: id, models: await program.backend.models(id, false).catch(() => []) })));
+	const found = modelsNamed(words, await lists(given ? [given] : providers));
 	if (found.length === 1) return found[0];
-	throw new Error(found.length ? `Several providers have "${words}": ${found.map(({ provider, model }) => `${provider}/${model}`).join(", ")}` : `No provider has a model "${words}". See: arbor providers`);
+	// With its provider named, it is taken at its word: some servers don't list all they have.
+	if (given && !found.length) return { provider: given.id, model: words.slice(given.id.length + 1) };
+	throw new Error(found.length ? `Several models fit "${words}": ${found.map(({ provider, model }) => `${provider}/${model}`).join(", ")}` : `No provider has a model "${words}". See: arbor providers`);
 }
 
 /** What the options say of a session; the engine fills in the rest. */

@@ -1,7 +1,7 @@
 /** The providers the user set up, what they offer, and which model a session gets when nobody says. */
 
 import {
-	type Message, ModelError, type ModelInfo, type ModelRef, type Models, type Provider, providerSecret, type Secrets, type Server,
+	type Message, ModelError, type ModelInfo, type ModelRef, type Models, modelsNamed, type Provider, providerSecret, type Secrets, type Server,
 	type SettingValue, type Thinking, type Usage,
 } from "../api";
 import { webAddress } from "../net";
@@ -271,6 +271,16 @@ export class Servers {
 		return this.store.model(ref)?.info ?? {
 			id: ref.model, name: ref.model, context: 0, maxOutput: 0, takes: [], tools: true, thinking: [], price: null,
 		};
+	}
+
+	/** The models that a name means, on the provider that it begins with or on all. `silent`: those that couldn't say what they have. */
+	async named(words: string): Promise<{ found: ModelRef[]; silent: string[] }> {
+		const silent: string[] = [];
+		const all = this.store.providers.get();
+		const own = all.filter(({ id }) => words.trim().startsWith(`${id}/`));
+		const offered = await Promise.all((own.length ? own : all).map(async ({ id }) =>
+			({ provider: id, models: await this.models(id, false).catch(() => (silent.push(id), [])) })));
+		return { found: modelsNamed(words, offered), silent };
 	}
 
 	/** The one of the settings, else the one the user chose last, else the first with tools that is known. */
