@@ -970,5 +970,9 @@ test("how fast a server reads: the newest requests of the chat, then other chats
 	}
 	expect(speed(ref, id)).toBeCloseTo(1_800 / 10.8, 6);
 	expect(speed({ ...ref, model: "large" }, id)).toBe(0);
+	// Ten are enough: what was before them, here and elsewhere, says nothing any more.
+	const [last] = store.stats(id);
+	for (let n = 0; n < 10; n++) store.count(id, { ...last, prompt: 3_000, cached: 0, readSpeed: 700 });
+	expect(speed(ref, id)).toBeCloseTo(700, 6);
 	store.close();
 });

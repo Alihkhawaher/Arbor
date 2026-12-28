@@ -110,18 +110,25 @@ test("what is only shown to the user goes to no model, and stays with its captio
 
 test("how much stays after a cut: the session's own, else the settings', else by how fast the server reads", async () => {
 	const usage = (readSpeed: number, cached = 0) => ({ prompt: 10_000, cached, readSpeed });
-	const it = await kit([{ text: "a" }, { text: "b", usage: usage(300) }, { text: "c", usage: usage(2_000) }, { text: "d", usage: usage(50, 9_900) }, { text: "e", usage: usage(90_000) }], [], { context: 1_000_000 });
-	const id = await it.start("1");
+	const speeds = [usage(90_000), usage(3_000), usage(50, 9_900), usage(300)];
+	const it = await kit(speeds.map((usage) => ({ text: "ok", usage })), [], { context: 1_000_000 });
+	const id = await it.start();
 	const now = async () => (await it.rests(id), it.backend.context(id));
 	const next = async (text: string) => (await it.backend.send(id, { text, files: [] }), now());
-	// Nobody knows how fast it is, then it is slow, then faster. One request that the cache answered says nothing.
+	/** What it read in half a minute over so many requests. */
+	const read = (count: number) => {
+		const all = speeds.slice(0, count).map(({ prompt, cached, readSpeed }) => ({ tokens: prompt - cached, speed: readSpeed }));
+		return (all.reduce((sum, { tokens }) => sum + tokens, 0) / all.reduce((sum, { tokens, speed }) => sum + tokens / speed, 0)) * 30;
+	};
+	// Nobody knows how fast it is; then it is so fast that a quarter of the room is the most.
 	expect((await now()).stays).toBe(30_000);
-	expect((await next("2")).stays).toBe(30_000);
-	expect((await next("3")).stays).toBe(60_000);
-	expect((await next("4")).stays).toBe(60_000);
-	const { stays, mostStays, compactAt } = await next("5");
+	const { stays, mostStays, compactAt } = await next("1");
 	expect(Math.abs(stays * 2 - mostStays)).toBeLessThan(2);
 	expect(mostStays).toBeLessThan(compactAt / 2);
+	// Slower, with a short one that hardly counts; then so slow that the least stays.
+	expect(Math.abs((await next("2")).stays - read(2))).toBeLessThan(2);
+	expect(Math.abs((await next("3")).stays - read(3))).toBeLessThan(2);
+	expect((await next("4")).stays).toBe(30_000);
 	await it.backend.set(OWN.stays, 80_000);
 	expect((await now()).stays).toBe(80_000);
 	await it.backend.change(id, { stays: 5_000 });

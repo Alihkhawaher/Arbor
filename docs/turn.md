@@ -79,9 +79,9 @@ rest it counts with the next message, in a turn at its next step. What counts is
 - not above 95 % of the window. Where the window is too small for both, the setting counts;
 - a model whose window nobody knows can have one, too. Without it such a chat is made shorter only when the server refuses it.
 
-**How much of the newest part stays** word for word is read anew by the server after the cut. So it goes by how fast that one reads, by its own last
-request with at least 2,000 new tokens: what it reads in half a minute, but not less than 30,000 tokens, and never more than a quarter of the room beside
-the beginning. The settings can have a number instead, for all sessions, and each session its own, up to half of that room. The card about the context
+**How much of the newest part stays** word for word is read anew by the server after the cut. So it goes by how fast that one reads: what it reads in half
+a minute, but not less than 30,000 tokens, and never more than a quarter of the room beside the beginning. How fast it is say the newest ten requests with
+something new to read, of this chat, then of others on the same model; a long one counts for more. The settings can have a number instead, for all sessions, and each session its own, up to half of that room. The card about the context
 says what counts, and the cut goes by the same number.
 
 **Sliding** is the other way, chosen for a session in the card about the context (*Slide*), and handed to a sub session on the same model. The
