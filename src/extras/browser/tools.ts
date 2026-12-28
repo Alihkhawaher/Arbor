@@ -15,7 +15,7 @@ import { type About, type Element, LEFT_OUT, type Page, type Paying, type Reques
 import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
-const ACTIONS = ["fill", "click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
+const ACTIONS = ["fill", "keep", "click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
 /** These only look around; but a reload can send a form again. Going back and forward shows what the browser has kept of its answer. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
@@ -306,9 +306,10 @@ export class BrowserTools {
 			schema: {
 				type: "object", required: ["action"], additionalProperties: false,
 				properties: {
-					action: { type: "string", enum: ACTIONS, description: '"fill" signs in with an entry of the user\'s vault, whose values you don\'t see: it fills in the user name and the password, or the one that the page asks for, and sends that form in the same step, so do what else is on the form first. With a card of the vault it fills in a payment form and sends nothing. "type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
-					target: { type: "string", description: "What to act on: a number from the page's text, a CSS selector, or the text a person sees on it. With fill it may be left out." },
-					text: { type: "string", description: "What to type; the key to press (Enter, Escape, Control+A); the option to select; up, down, top or bottom to scroll; the text to wait for; with fill, the entry's name, which the page's text gives where the vault has one for this site." },
+					action: { type: "string", enum: ACTIONS, description: '"fill" signs in with an entry of the user\'s vault, whose values you don\'t see: it fills in the user name and the password, or the one that the page asks for, and sends that form in the same step, so do what else is on the form first. With a card of the vault it fills in a payment form and sends nothing. "keep" puts what you see as (hidden) in a request into the vault, for a connector that you write for this site: neither you nor the chat gets it. "type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
+					target: { type: "string", description: "What to act on: a number from the page's text, a CSS selector, or the text a person sees on it. With fill it may be left out; with keep, the request's number, which browser_read gives with \"network\"." },
+					text: { type: "string", description: "What to type; the key to press (Enter, Escape, Control+A); the option to select; up, down, top or bottom to scroll; the text to wait for; with fill, the entry's name, which the page's text gives where the vault has one for this site; with keep, the name of a header that the request sent, or of a cookie." },
+					name: { type: "string", description: "With keep: what it is called in the vault, connectors/<connector>/<name>." },
 					submit: { type: "boolean", description: "With type: Enter afterwards." },
 					accept: { type: "boolean", description: "Says yes to a question box that the page shows meanwhile. Without it the answer is no." },
 				},
@@ -316,8 +317,9 @@ export class BrowserTools {
 			check: async (args, context) => {
 				const action = this.action(args);
 				// Before it is looked whether there is one: not even that is told.
-				if (action === "fill" && context.session.asking === "secure") return { title: "Fill in with the vault", inPlan: true, needs: [{ why: "Uses the user's vault", beyond: true }] };
+				if (/fill|keep/.test(action) && context.session.asking === "secure") return { title: action === "fill" ? "Fill in with the vault" : "Keep something in the vault", inPlan: true, needs: [{ why: "Uses the user's vault", beyond: true }] };
 				if (action === "fill") return this.filling(args, context);
+				if (action === "keep") return this.keeping(args, context);
 				const again = this.resent(context, action);
 				const looks = LOOKS.includes(action) && !again;
 				const page = looks ? this.page(context) : await this.usable(context);
@@ -335,6 +337,7 @@ export class BrowserTools {
 				const action = this.action(args);
 				const page = this.page(context);
 				return this.work(context, page, async () => {
+					if (action === "keep") return this.keepFor(args, context);
 					await this.free(page, context);
 					if (action === "fill") return this.fill(page, args, context);
 					let element: Element | null = null;
@@ -621,6 +624,39 @@ export class BrowserTools {
 		return this.reading(context, page);
 	}
 
+	/** What a request of the page sent under this name, and where it goes in the vault. No answer and no error has the value in it. */
+	private async found(args: Args, context: ToolContext): Promise<{ page: Page; place: Place; sent: string; name: string; connector: string; value: string; judged: string; replaces: boolean }> {
+		const page = await this.usable(context);
+		const [sent, name] = [text(args, "text"), text(args, "name")];
+		const connector = /^connectors\/([a-z0-9-]+)\/[A-Za-z0-9._-]{1,80}$/.exec(name)?.[1];
+		if (!connector) throw new Error('"name" is what it is called in the vault: connectors/<connector>/<name>.');
+		const request = this.request(page, text(args, "target"));
+		const url = request.url.replace(/^ws/, "http");
+		const headers = Object.entries(request.sent);
+		const value = headers.find(([one]) => one.toLowerCase() === sent.toLowerCase())?.[1] ?? (await page.cookies(url)).find((cookie) => cookie.name === sent)?.value;
+		if (!value) throw new Error(`Request #${request.id} sent no header "${sent}", and there is no such cookie for it. Its headers: ${headers.map(([one]) => one).join(", ")}.`);
+		const replaces = (await context.host.secrets.names()).includes(name) && (await context.host.secrets.get(name, "the browser")) !== value;
+		const place = await placeOf(url);
+		return { page, place, sent, name, connector, value, judged: [place.name, replaces].join(" "), replaces };
+	}
+
+	private async keeping(args: Args, context: ToolContext): Promise<Check> {
+		const { page, place, sent, name, connector, judged, replaces } = await this.found(args, context);
+		this.judge(this.note("act", args, context), { page: page.id, places: judged, does: "", asks: [] });
+		const needs: Need[] = MINE.includes(place.kind) ? [] : [{ why: `Puts "${clip(sent, 80)}" of ${place.name} into the vault as "${name}": with it the connector ${connector} can act there in your name` }];
+		if (replaces) needs.push({ why: `Puts it in place of the "${name}" that the vault has, which is gone for good then`, always: true });
+		return { title: `Keep "${clip(sent, 80)}" of ${place.name} in the vault as "${name}"`, inPlan: "In Plan mode nothing is put into the vault.", needs };
+	}
+
+	private async keepFor(args: Args, context: ToolContext): Promise<ToolResult> {
+		const { page, name, value, judged, replaces } = await this.found(args, context);
+		const before = this.judged.get(this.note("act", args, context));
+		if (before?.page !== page.id || before.places !== judged) throw new Error("The page or the vault has changed since this was planned, so nothing was kept. Look at the requests again with browser_read.");
+		await context.host.secrets.set(name, value, "the browser");
+		context.did({ changed: [toldOf("setting", `${name} in the vault`, replaces ? "changed" : "new")] });
+		return { ok: true, text: `Kept as "${name}" in the vault.` };
+	}
+
 	private action(args: Args): string {
 		const action = text(args, "action");
 		if (!ACTIONS.includes(action)) throw new Error(`"action" is one of ${ACTIONS.join(", ")}.`);
@@ -693,12 +729,16 @@ export class BrowserTools {
 	/** The addresses of all that a look at a page shows. */
 	private seen(page: Page, args: Args): string[] {
 		const what = text(args, "what");
-		const request = what === "request" ? this.request(page, args) : undefined;
+		const request = what === "request" ? page.requests.find(({ id }) => String(id) === text(args, "id").replace("#", "")) : undefined;
 		const said = what === "console" ? page.said.map(({ from }) => from) : [];
 		return [...page.shows(what.endsWith("screenshot")), ...said, ...(request ? [request.url.replace(/^ws/, "http")] : [])];
 	}
 
-	private request = (page: Page, args: Args) => page.requests.find(({ id }) => String(id) === text(args, "id").replace("#", ""));
+	private request(page: Page, number: string): Request {
+		const request = page.requests.find(({ id }) => String(id) === number.replace("#", ""));
+		if (!request) throw new Error(`There is no request with this number. browser_read with what "network" gives the numbers; the list begins anew with each browser_open.`);
+		return request;
+	}
 
 	private async look(page: Page, args: Args, context: ToolContext): Promise<ToolResult> {
 		const what = text(args, "what") || "page";
@@ -714,9 +754,7 @@ export class BrowserTools {
 		}
 		if (what === "network") return { ok: true, text: only(page.requests.map(line)).join("\n") || "There are no such requests since the page was opened." };
 		if (what === "request") {
-			const request = this.request(page, args);
-			if (!request) throw new Error(`There is no request with this "id". browser_read with what "network" gives the numbers; the list begins anew with each browser_open.`);
-			return { ok: true, text: await details(page, request, this.tabs.hidden) };
+			return { ok: true, text: await details(page, this.request(page, text(args, "id")), this.tabs.hidden) };
 		}
 		if (!READS.includes(what)) throw new Error(`"what" is one of ${READS.join(", ")}.`);
 		if (page.isMarked("card")) throw new Error("A card of the vault stands on this page, so there is no picture of it. browser_read gives its text; after the next page or a reload there are pictures again.");
@@ -735,7 +773,7 @@ export class BrowserTools {
 const listed = (entries: { name: string; label: string }[]) => entries.map(({ name, label }) => (label === name ? name : `${name} ("${clip(label, 80)}")`)).join(", ");
 
 const WORDS: Record<string, string> = {
-	fill: "Fill in", click: "Click", double_click: "Double-click", right_click: "Right-click", hover: "Point at", type: "Type into", press: "Press", select: "Select in", check: "Check", uncheck: "Uncheck",
+	fill: "Fill in", keep: "Keep", click: "Click", double_click: "Double-click", right_click: "Right-click", hover: "Point at", type: "Type into", press: "Press", select: "Select in", check: "Check", uncheck: "Uncheck",
 	scroll: "Scroll", back: "Go back", forward: "Go forward", reload: "Reload", wait: "Wait", close: "Close the window",
 };
 const short = (url: string) => clip(url.replace(/^https?:\/\/|[?#].*$/g, "").replace(/\/$/, ""), 80);

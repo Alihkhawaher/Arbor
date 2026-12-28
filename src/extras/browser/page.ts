@@ -938,7 +938,7 @@ export class Page {
 		return { jpeg: Buffer.from(data, "base64"), from: area.y, to: Math.round(area.y + area.height), height: whole.height };
 	}
 
-	cookies = async (): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [this.url] })).cookies;
+	cookies = async (url = this.url): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [url] })).cookies;
 	setCookie = (name: string, value: string) => this.call("Network.setCookie", { name, value, url: this.url });
 	removeCookie = (name: string) => this.call("Network.deleteCookies", { name, url: this.url });
 

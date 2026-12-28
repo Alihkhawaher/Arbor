@@ -54,6 +54,9 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
+- **A site's key for a connector:** with `keep` a header that a request sent, or a cookie, goes into the vault as `connectors/<connector>/<name>`. The
+  model names the request and the header, and neither it nor the chat gets the value. On the pages of others it asks, but in Bypass;
+  to put it in place of another value asks there too, as the old one is gone for good. In Plan and Secure it is refused.
 - **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
   names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
   sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it, unless
