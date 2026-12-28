@@ -103,6 +103,7 @@ export interface ToolContext {
 export interface Host {
 	readonly data: string; // The folder where Arbor keeps everything. Each part keeps to a folder of its own in it.
 	setting(key: string): SettingValue; // Its value now; a key that isn't in the table is a fault in the program.
+	set(key: string, value: SettingValue): void; // One of this part's own `settings`. The history hears who did it from the part: `userDid`, `did`.
 	readonly secrets: Secrets;
 
 	sessions(): SessionInfo[];

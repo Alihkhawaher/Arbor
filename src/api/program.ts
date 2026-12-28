@@ -109,7 +109,7 @@ export type Place =
 	| { page: "sessions" } // The side bar as a page: VS Code's own, or a narrow browser's.
 	| { page: "files"; folder: string | null } // Null: the folder that is open.
 	| { page: "privacy"; folder: string } // What is private in this project's repository.
-	| { page: "browser"; id: string | null };
+	| { page: "browser"; id: string | null; session?: string }; // `session`: beside its chat, with its page.
 
 /** `kept`: what the page gave to `keep` before it was loaded again. `front`: as the event of that name, for VS Code's side bar only. */
 export interface Begun { where: "vscode" | "browser"; version: string; place: Place; kept: unknown; folders: string[]; front?: Place | null }
@@ -275,7 +275,7 @@ export interface BrowserRule { id: string; text: string; by: "user" | "model"; a
 
 export interface Browser {
 	pages(): Promise<BrowserPage[]>;
-	open(url: string): Promise<BrowserPage>;
+	open(url: string, session?: string): Promise<BrowserPage>; // `session`: it is that session's, as if its model had opened it; the page it has goes there.
 	close(id: string): Promise<void>;
 	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
 	input(id: string, input: BrowserInput): Promise<void>;
