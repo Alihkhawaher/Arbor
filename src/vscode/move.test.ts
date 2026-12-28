@@ -1,3 +1,4 @@
+import { SERVICES } from "../connect/mcp/search";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -7,6 +8,8 @@ import { documentFolders, home, madeUpProgram, pause, until } from "./made-up.te
 import { moveOver } from "./move";
 import { alone, copyWhole, replace } from "./moving";
 import { conversation } from "./old";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 type Files = Record<string, unknown>;
 const write = (folder: string, files: Files) => {

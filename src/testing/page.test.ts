@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openConnect } from "../connect";
+import { SERVICES } from "../connect/mcp/search";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { openArbor } from "../program";
@@ -18,6 +19,8 @@ import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
 const inPage = (name: string, run: () => unknown, longest = 20_000) => test.skipIf(!browserPath)(name, run, longest);
@@ -1928,7 +1931,7 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.save")).toEqual(["stars", { command: "npx", args: ["-y", "star maps"], env: { API_KEY: "made-up" }, timeout: 60 }, null]);
 		await run("document.querySelector('.settings .scrolls .row > button').click()");
 		await browser.rest();
-		await browser.click("[aria-label='forget: asks before']");
+		await browser.click("[aria-label='forget: runs without asking']");
 		await browser.rest();
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});

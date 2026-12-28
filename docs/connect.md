@@ -30,16 +30,24 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
   sealed as it is. That is looked at once in the life of a vault, at the first start, and never in a vault that is new. The servers of the
   Arbor before this one count too when they are brought over: within a quarter of an hour, or later if its file is still as it was at the
   first start.
-- When the vault can't be opened, no server but Exa's starts, and the page says so, with the reason.
+- When the vault can't be opened, no server but the two for the web search starts, and the page says so, with the reason.
 - **The list of tools is kept.** A chat has the same tools before a server is up, and a server starts when it is first called. One
   that has ended is started again.
-- A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan
-  mode only the first kind runs.
+- *Runs without asking* stands beside each tool. Until the user switches it, a tool's own word decides: `readOnlyHint` runs,
+  `destructiveHint` always asks, the others ask in Auto. In Plan mode only the first kind runs.
 - Pictures and other files that tools give are kept with the session, and go when it is deleted.
-- **Exa's web search** is there from the start, as it needs no key. Its server is asked for its tools at the very first start, before the
-  user does anything (the owner, 2026-12-23), so that the first chat has a web search. It gets the program's name and version, no more.
-  Without a network that costs no time and shows no error. Whoever removes it doesn't get it again, and an entry with its address that
-  comes into the file later waits like any other.
+- **Web search from the first start.** Two services come along that need no account and no key: Exa and Firecrawl. They are asked for their
+  tools at the very first start, before the user does anything, so that the first chat has a web search. They get the program's name and
+  version, no more. Without a network that costs no time and shows no error.
+  - **One setting says how much, *Web search*:** *Off*, no search tools; *Basic*, searching; *Full*, searching and reading pages, with every
+    tool of the two. *Full* is chosen from the start.
+  - **Nothing of it asks**, in Auto and Plan neither, and no entry of theirs waits for a yes, whatever it is called and whatever stands in it
+    besides: Arbor knows them by their address. Whoever wants a question before a tool switches its *Runs without asking* off.
+  - **A new Arbor brings one that is new, once**, into the list that is there. What the user took out or switched off stays so. Who took
+    out Exa has Firecrawl, until that is taken out, too.
+  - **When one refuses for the limit of what is free**, or can't be reached, the model reads which tool of the other does the same. When both
+    do, it reads what to tell the user: that it works again later, or with a free key in the entry's headers.
+  - Firecrawl's own words for its tools are long, 5000 tokens in every request. Arbor offers the first paragraph and the short arguments.
 
 ## Connectors
 

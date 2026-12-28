@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { fits, isOutside } from "../api";
 import { madeUpContext, madeUpHost, tempFolder } from "../testing";
 import { openConnect } from "./index";
+import { SERVICES } from "./mcp/search";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 // Only then it lets go of a closed database.
 afterEach(() => (globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true));
@@ -92,7 +95,7 @@ test("bundled as the program is, it runs on Node", async () => {
 		const { source, secrets, connectors, mcp } = openConnect({
 			data: process.argv[2], files: process.argv[3], openLink: async () => {},
 		});
-		const values = Object.fromEntries(source.settings.map(({ key, default: value }) => [key, value]));
+		const values = { ...Object.fromEntries(source.settings.map(({ key, default: value }) => [key, value])), "search.level": "off" };
 		const session = { id: "one", folder: process.argv[2], model: null };
 		await mcp.save("exa", { url: "http://127.0.0.1:9/mcp", disabled: true }, "exa").catch(() => {});
 		const host = { data: process.argv[2], secrets, setting: (key) => values[key],

@@ -8,12 +8,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Engine, type Event, ModelError, type ToolSource } from "../api";
 import { openConnect } from "../connect";
+import { SERVICES } from "../connect/mcp/search";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { madeUpClaude, madeUpCodex, madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
 import { type Arbor, openArbor } from ".";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 /** A server as people run one at home. It answers with the last thing it was told. */
 const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];

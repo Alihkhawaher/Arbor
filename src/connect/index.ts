@@ -6,6 +6,7 @@ import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tool
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
 import { SERVER } from "./media/offers";
+import { SEARCH } from "./mcp/search";
 import { FREE as MCP_FREE, Servers } from "./mcp/servers";
 import { VaultStore } from "./vault/store";
 import { vaultTools } from "./vault/tools";
@@ -24,6 +25,7 @@ const line = (key: string, label: string, help: string, value = ""): Setting => 
 });
 
 const SETTINGS: Setting[] = [
+	SEARCH,
 	{
 		key: MCP_FREE, page: "Approvals", label: "Use MCP servers without asking", kind: { type: "switch" }, default: false,
 		help: "Their tools can do whatever the server can. Those that a server calls destructive still ask.",

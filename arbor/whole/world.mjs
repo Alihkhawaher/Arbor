@@ -76,6 +76,7 @@ export class World {
 		// Arbor comes with a web search, a real service, and asks it for its tools at the first start. Nothing here may reach one.
 		mkdirSync(join(this.data, "connect"), { recursive: true })
 		writeFileSync(join(this.data, "connect/mcp.json"), '{ "mcpServers": {} }')
+		writeFileSync(join(this.data, "connect/mcp-kept.json"), '{ "/brought": ["exa", "firecrawl"] }')
 		for (const [file, text] of Object.entries(PROJECT)) this.write(file, text)
 		this.git("init", "-q", "-b", "main")
 		this.git("add", ".")
