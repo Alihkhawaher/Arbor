@@ -306,7 +306,7 @@ async function update() {
 		found.keys = ["Hat shop", "Blue card", "The till's key"].filter((name) => !all.some((one) => one.includes(name)))
 		found.asked = await begin("Say well", [], "Well.")
 		const side = await code.side()
-		await side.click("button", /bell|notif/i)
+		await side.click("button", /^Notifications/)
 		await wait(800)
 		await shot("20-bell")
 		found.news = (await side.text() + await (await code.tab()).text()).includes("5.0.13")
