@@ -5,21 +5,23 @@
  * Arbor before this one really runs first; `--folder .cline` when it is one that had its data there (up to 4.1.3001).
  * `--reloads`: how often the window is loaded again, each time with a look at the mark on the open session's row.
  * `--over`: this package is installed before, without being started, and the new one is installed over it.
- * `--between`: this one, 5.0.1, really moves the old data before, and only names the schedules; the new one brings them.
+ * `--between`: this one, 5.0.1, really moves the old data before, and only names the schedules; the new one brings them. Given again: that
+ * one runs after it, and there is nothing more to bring.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
-import { edit } from "./calls.mjs"
+import { edit, write } from "./calls.mjs"
 import { Code, must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { home, oldSchedules, schedulesWrong, tree } from "./scenarios/moved.mjs"
+import { startServer } from "./server.mjs"
 import { build, OUT, World } from "./world.mjs"
 
-const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, between: { type: "string" }, reloads: { type: "string", default: "1" }, hold: { type: "string" }, code: { type: "string" } } })
+const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, between: { type: "string", multiple: true, default: [] }, reloads: { type: "string", default: "1" }, hold: { type: "string" }, code: { type: "string" } } })
 if (!vsix) throw new Error("Which package? node arbor/whole/vscode.mjs <file.vsix>")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 while (options.hold && existsSync(options.hold)) await wait(5000)
@@ -67,7 +69,7 @@ async function oldArbor() {
 	await page.click('[data-testid="send-button"]')
 	// At its first start it lays a page of its own over the session.
 	await until("its row at rest", async () => (await code.rows()).some((row) => /Something from before.*idle/.test(row)), 30_000)
-	await code.window.click(".sidebar [role=treeitem]", "Something from before")
+	await code.press("Something from before")
 	await code.shows("An answer from before.")
 	await wait(3000)
 	await code.quit()
@@ -94,9 +96,29 @@ try {
 	if (options.over) await step("The Arbor before this one is installed", () => code.install(options.over))
 	// Its first start was called off: it left nothing but a log.
 	if (old) mkdirSync(join(w.data, "data/logs"), { recursive: true }), writeFileSync(join(w.data, "data/logs/arbor.log"), "Begun, and ended.\n")
-	const mark = () => code.window.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
-	if (options.between) await step("5.0.1 moves all before it, and only names the schedules", async () => {
-		code.install(options.between)
+	const mark = () => code.bar()
+	const [first, ...later] = options.between
+	/** A session of the versions between, its files with both kinds of line ends, under a git that turns them. */
+	const FILES = ["trees.txt", "hats.txt", "later.txt"]
+	const files = () => FILES.map((file) => w.read(file))
+	const [begun, worked] = [{}, {}]
+	const says = async (page, text, turns, answer) => {
+		// It ends with VS Code.
+		await until("Bypass", async () => (await page.click("radio", WORDS.bypass), await wait(500), page.look("radio", WORDS.bypass, "([one]) => one.element.checked || one.element.ariaChecked === 'true'")))
+		w.server.script(text, [...turns, { say: answer }])
+		await page.fill(WORDS.message, text)
+		await page.key("Enter")
+		await page.sees(answer)
+		await wait(1500)
+	}
+	if (first) await step("5.0.1 moves all before it, and only names the schedules", async () => {
+		w.git("config", "core.autocrlf", "true")
+		w.write("hats.txt", "Red\r\nGreen\r\n")
+		w.write("trees.txt", "Birch\nOak\n")
+		w.git("-c", "core.autocrlf=true", "add", "hats.txt", "trees.txt")
+		w.git("-c", "core.autocrlf=true", "-c", "user.name=Made Up", "-c", "user.email=made-up@example.invalid", "commit", "-qm", "Hats and trees")
+		begun.files = files()
+		code.install(first)
 		await code.start(w.project)
 		await mark()
 		await until("its message", async () => /Arbor moved .* over/.test(await code.told()), 60_000)
@@ -104,9 +126,30 @@ try {
 		// It never comes to its end with something that is gone for good.
 		await until("the end of the move", () => /"failed": ?\[\s*\{/.test(readFileSync(join(w.data, "moved.json"), "utf8")))
 		must(/don't run here: .*"daily"/.test(said) && !existsSync(join(w.data, "extras/schedules")), said)
+		// It lies over the message box's buttons.
+		await code.command("Notifications: Clear All Notifications")
+		await code.command("Arbor: New Session")
+		const page = await code.tab()
+		await says(page, "Paint the hats", [{ calls: [edit("hats.txt", "Red", "Blue"), edit("trees.txt", "Birch", "Willow")] }], "The hats are blue.")
 		await code.quit()
 		return said
 	})
+	if (first && !w.checks.at(-1).ok) throw new Error("There is nothing to install over without that.")
+	for (const file of later) await step("One after it brings the rest, and goes on with its session", async () => {
+		code.install(file)
+		await code.start(w.project)
+		await mark()
+		await until("its message", async () => /Arbor moved 3 schedules over/.test(await code.told()), 60_000)
+		const said = await code.told()
+		await code.command("Notifications: Clear All Notifications")
+		await code.press("Paint the hats", { most: 30_000 })
+		await says(await code.shows("The hats are blue."), "Write one more", [{ calls: [write("later.txt", "Later\n")] }], "One more is there.")
+		await code.quit()
+		return said
+	})
+	if (later.length && !w.checks.at(-1).ok) throw new Error("There is nothing to install over without that.")
+	worked.files = files()
+	const kept = later.length ? tree(w.data) : []
 	await step("The package is installed", () => code.install(vsix))
 	if (!options.old && !old) {
 		await w.start()
@@ -131,14 +174,16 @@ try {
 		// What 5.0.1 wrote down stays in the record; nobody is told of it again.
 		const left = all.filter(({ why }) => !why.includes("no schedules that start sessions yet"))
 		must(!schedulesWrong(left), ["the schedules", schedulesWrong(left)])
-		must(/3 schedules/.test(await code.told()) && /switched off/i.test(await code.told()), await code.told())
+		if (later.length) must(!/Arbor moved|Left behind/.test(await code.told()), await code.told())
+		else must(/3 schedules/.test(await code.told()) && /switched off/i.test(await code.told()), await code.told())
 	}
 	/** Whether the note says what it should: after 5.0.1 there are only the schedules. */
-	const news = (all) => until("the message about it", async () => (options.between ? /Arbor moved 3 schedules over/ : all).test(await code.told()), 60_000)
+	const news = (all) => later.length ? wait(5000) : until("the message about it", async () => (first ? /Arbor moved 3 schedules over/ : all).test(await code.told()), 60_000)
 	const note = () => step("The note's button leads to the page Schedules, where all are switched off", async () => {
 		const button = ".notifications-toasts .monaco-button, .notifications-center .monaco-button"
-		if (!(await code.window.has(button, "Schedules"))) await code.command("Notifications: Show Notifications")
-		await code.window.click(button, "Schedules")
+		if (later.length) await code.command("Arbor: Schedules")
+		else if (!(await code.window.has(button, "Schedules"))) await code.command("Notifications: Show Notifications")
+		if (!later.length) await code.window.click(button, "Schedules")
 		const page = await code.shows("By command")
 		const all = await page.look("switch", undefined, "(found) => found.map(({ element, name }) => [name, element.checked ?? element.ariaChecked])")
 		must(all.length === 3 && all.every(([, on]) => on === false || on === "false"), all)
@@ -153,7 +198,7 @@ try {
 		await news(/Arbor moved .*1 session\b.* over/)
 		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
 		await wellMoved()
-		await code.window.click(".sidebar [role=treeitem]", "Something from before")
+		await code.press("Something from before")
 		await code.shows("An answer from before.")
 		await code.command("View: Close Editor")
 		untouched()
@@ -163,17 +208,41 @@ try {
 	if (old) await step("All of the old Arbor's comes over, the user is told, and the old files stay as they were", async () => {
 		await news(/Arbor moved .*3 sessions.* over/)
 		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
-		for (const name of ["Older", "Hat shop"]) await until(name, async () => (await code.rows()).some((row) => row.includes(name))), await code.group(name)
+		await until("the project", async () => (await code.rows()).some((row) => row.includes("Hat shop")))
+		await code.group("Hat shop")
 		await until("a chat of the project", async () => (await code.rows()).some((row) => row.includes("Green hats")))
 		await until("an old session", async () => (await code.rows()).some((row) => row.includes("The oldest of all")), 30_000)
 		await wellMoved()
 		await code.command("Arbor: Vault")
-		await (await code.tab()).sees("old-shop/late", 30_000)
+		await code.shows("old-shop/late")
 		await code.command("View: Close Editor")
 		must(old.same("after the move in VS Code"), "old files are others now")
 		movedOnce = record()
 	})
+	if (later.length) await step("Nothing of the versions before is gone or another", () => {
+		const now = tree(w.data)
+		const other = kept.filter((line) => !now.includes(line) && !/\blogs?\b/.test(line))
+		must(!other.some((line) => /^(sessions|vault|checkpoints|memory|extras)\b/.test(line) || /provider|project/.test(line)), other)
+		return `Others now: ${other.join(" | ") || "none"}`
+	})
 	if (old || options.old) await note()
+	if (first) await step("Back to before a message of 5.0.1, and forth again, to the byte", async () => {
+		await code.press("Paint the hats")
+		const page = await code.shows("The hats are blue.")
+		await page.click("button", "This message")
+		await page.click("item", "Restore both")
+		await page.sees(/before the message "Paint the hats"/)
+		await until("the way back", () => page.has("button", "Undo"))
+		await code.window.picture(join(OUT, "pictures/vscode-back.png"))
+		const said = (await page.text()).match(/The chat and the files are[^]*?(?=\nUndo)/)?.[0]
+		must(JSON.stringify(files()) === JSON.stringify(begun.files), ["restored", files(), begun.files])
+		await page.click("button", "Undo")
+		await page.sees("The hats are blue.")
+		await page.sees(/Undone: /)
+		must(JSON.stringify(files()) === JSON.stringify(worked.files), ["undone", files(), worked.files])
+		await code.command("View: Close Editor")
+		return said
+	})
 	let user
 	await step("A new session has a tab, takes a message, and its tab and row take its name", async () => {
 		await code.command("Arbor: New Session")
@@ -237,7 +306,7 @@ try {
 		await page.sees(/Began Hats/)
 		await page.click("switch", /^Hats/)
 		await until("its request", () => w.server.of("Count the hats at its time").length)
-		await code.window.click(".sidebar [role=treeitem]", "Hats, ")
+		await code.press("Hats, ")
 		await code.shows("Three hats at its time.")
 		await code.window.picture(join(OUT, "pictures/vscode-went.png"))
 		must(w.server.of("Count the hats at its time").length === 1, "it went off twice")
@@ -258,25 +327,28 @@ try {
 		w.server.release()
 		await wait(1000)
 		must(w.server.requests.at(-1).answered, "its request was broken off")
-		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
+		await code.press("Work without a tab")
 		await code.shows("Done without anybody looking.")
 	})
-	await step("Renamed in the tree", async () => {
+	await step("Renamed in the side bar, by the keyboard", async () => {
 		// The session is in front, so its row is marked; its chat has the keyboard.
-		await code.command("Focus on Sessions View")
-		await code.window.key("F2")
-		await code.enter("Another name")
+		await code.command("Focus on Arbor View")
+		const side = await code.side()
+		await until("the keyboard on its row", () => side.run("document.activeElement.matches('[role=treeitem][aria-current=true]')"), 5000)
+		await side.key("F2")
+		await side.fill("The session's name", "Another name")
+		await side.key("Enter")
 		await until("the new name", async () => (await code.rows()).some((row) => row.includes("Another name")) && (await code.tabs()).some((tab) => tab.includes("Another name")))
 	})
 	await step("After the window is loaded again its tabs are there", async () => {
 		const before = await code.tabs()
-		const marked = `document.querySelector(".sidebar [role=treeitem][aria-selected=true]")?.textContent ?? ""`
+		const marked = async () => (await code.side())?.run("document.querySelector('[role=treeitem][aria-current=true]')?.textContent").catch(() => "")
 		let unmarked = 0
 		for (let time = 0; time < Number(options.reloads); time++) {
 			await code.reload()
 			await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
 			await code.shows("Done without anybody looking.")
-			await until("the mark", async () => (await code.window.run(marked)).includes("Another name"), 5000).catch(() => unmarked++)
+			await until("the mark", async () => (await marked())?.includes("Another name"), 5000).catch(() => unmarked++)
 		}
 		must(!unmarked, `The open session's row had no mark after ${unmarked} of ${options.reloads} times`)
 		return `${options.reloads} times, the open session's row marked each time`
@@ -341,25 +413,32 @@ try {
 	await step("A broken projects.json is named in the side bar, over the sessions, until it is mended", async () => {
 		const file = join(w.data, "projects.json")
 		const before = existsSync(file) ? readFileSync(file, "utf8") : null
-		const side = () => code.window.run('document.querySelector(".sidebar").innerText')
+		const side = async () => (await (await code.side())?.text().catch(() => "")) ?? ""
+		// After a start VS Code may show its own files there.
+		await mark()
+		await until("the sessions", async () => (await side()).includes("Another name"))
 		writeFileSync(file, '[ { "id": "slip" ')
-		await until("its name in the side bar", async () => (await side()).includes("projects.json"), 15_000)
-		must((await code.rows()).some((row) => row.includes("Another name")), await code.rows())
-		await code.window.picture(join(OUT, "pictures/vscode-broken.png"))
-		must(readFileSync(file, "utf8") === '[ { "id": "slip" ', "something was written to it")
-		if (before === null) rmSync(file)
-		else writeFileSync(file, before)
+		try {
+			await until("its name in the side bar", async () => (await side()).includes("projects.json"), 15_000)
+			must((await code.rows()).some((row) => row.includes("Another name")), await code.rows())
+			await code.window.picture(join(OUT, "pictures/vscode-broken.png"))
+			must(readFileSync(file, "utf8") === '[ { "id": "slip" ', "something was written to it")
+		} finally {
+			if (before === null) rmSync(file)
+			else writeFileSync(file, before)
+		}
 		await until("the side bar without it", async () => !(await side()).includes("projects.json"), 15_000)
 	})
+	let second
 	await step("A second window sees the same sessions, and what is said there is in the first one too", async () => {
 		const other = join(w.folder, "other")
 		mkdirSync(other, { recursive: true })
-		const second = await code.another(other)
-		await second.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+		second = await code.another(other)
+		await code.bar(second)
 		const seen = await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000).catch(() => null)
 		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
 		must(seen, ["the sessions in it", await code.rows(second)])
-		await second.click(".sidebar [role=treeitem]", "Another name")
+		await code.press("Another name", { window: second })
 		const page = await code.tab(second)
 		await page.sees("Done without anybody looking.")
 		w.server.script("Said in the other window", { say: "Heard in both windows." })
@@ -369,7 +448,94 @@ try {
 		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
 		await code.shows("Heard in both windows.")
 	})
+	const [KEY, NEXT] = ["made-up-key-2233", "made-up-key-2244"]
+	let willow = await startServer({ key: KEY, models: ["willow-one", "willow-two"] })
+	let settings, session
+	const at = () => new URL(willow.origin).host
+	const saved = (page) => until("the form closed", async () => !(await page.has("dialog")), 20_000)
+	const rows = (page) => page.look("row", undefined, "(found) => found.map(({ name }) => name)")
+	const models = async () => {
+		await session.click("choice", /^Model/)
+		await wait(300)
+		const text = await session.look("[role=listbox]", undefined, "(found) => found.map(({ element }) => element.innerText).join('\\n')")
+		await code.window.picture(join(OUT, `pictures/vscode-models-${text.includes("Willow wood") ? "after" : "before"}.png`))
+		return text
+	}
+	await step("Two providers of one name are told apart by their address", async () => {
+		await code.command("Arbor: New Session")
+		await code.shows("Tasks to try")
+		await code.command("Arbor: Settings")
+		await code.shows("Add one")
+		await code.command("View: Move Editor into Next Group")
+		settings = await code.shows("Add one")
+		session = await code.shows("Tasks to try")
+		const name = (await rows(settings)).map((row) => /^(.+?)http/.exec(row)?.[1]).find(Boolean)
+		await settings.click("button", "Add one")
+		await settings.choose(/^Provider/, "Another server")
+		await settings.fill(/address/i, willow.url)
+		await settings.fill(/key/i, KEY)
+		const proposed = await settings.look("textbox", "Name", "([one]) => one?.element.value ?? 'no field for it'")
+		if (await settings.has("textbox", "Name")) await settings.fill("Name", name)
+		await settings.click("button", "Save")
+		await saved(settings)
+		const text = await models()
+		await session.click("option", "willow-one")
+		must([w.server, willow].every(({ origin }) => text.includes(`${name}, ${new URL(origin).host}`)), text)
+		return `Proposed: "${proposed}". Shown: ${(await rows(settings)).filter((row) => row.includes("http")).join(" | ")}`
+	})
+	await step("Its server goes to another address: a failure leads to its settings, no old key goes there, and Try again goes on", async () => {
+		await willow.close()
+		await session.fill(WORDS.message, "Is the willow there")
+		await session.key("Enter")
+		await until("Try again", () => session.has("button", "Try again"), 60_000)
+		const lag = async (what, test) => {
+			const from = Date.now()
+			await until(what, async () => test((await code.rows()).find((row) => row.includes("Is the willow there")) ?? ""), 5000)
+			return `${what} after ${((Date.now() - from) / 1000).toFixed(1)} s`
+		}
+		const failed = await lag("its row failed", (row) => /failed/i.test(row))
+		await code.window.picture(join(OUT, "pictures/vscode-again.png"))
+		willow = await startServer({ key: NEXT, models: ["willow-one", "willow-two"] })
+		willow.script("Is the willow there", { say: "It stands by the water." })
+		await session.click("button", /^Settings of /)
+		await session.fill(/address/i, willow.url)
+		await session.click("button", "Save")
+		await until("a word about the key", async () => /key/i.test(await session.look("[role=alert]", undefined, "(found) => found.map(({ name }) => name).join()")), 20_000)
+		must(!willow.keys.has(KEY), "the old key went to the new address")
+		await code.window.picture(join(OUT, "pictures/vscode-key.png"))
+		await session.fill(/key/i, NEXT)
+		await session.click("[type=submit]")
+		await saved(session)
+		await session.click("button", "Try again")
+		await session.sees("It stands by the water.", 30_000)
+		const rests = await lag("its row at rest", (row) => !/failed|works/i.test(row))
+		must(!willow.keys.has(KEY) && ![...w.server.keys].some((key) => [KEY, NEXT].includes(key)), [[...willow.keys], [...w.server.keys]])
+		return `${failed}, ${rests}`
+	})
+	await step("A provider changed in the second window is another at once in the first one", async () => {
+		const before = await code.tab(second)
+		await code.command("Arbor: Settings", second)
+		const page = await code.tab(second, before)
+		await page.sees("Add one", 30_000)
+		willow.models.push("willow-three")
+		willow.key = "made-up-key-2255"
+		await until("its row", async () => (await rows(page)).some((row) => row.includes(at())))
+		await page.click("row", (await rows(page)).find((row) => row.includes(at())))
+		await page.fill("Name", "Willow wood")
+		await page.fill(/key/i, willow.key)
+		await page.click("button", "Save")
+		await saved(page)
+		await wait(1000)
+		const text = await models()
+		await session.key("Escape")
+		must(text.includes("Willow wood") && text.includes("willow-three"), text)
+		willow.script("Is it still there", { say: "It still stands." })
+		await session.fill(WORDS.message, "Is it still there")
+		await session.key("Enter")
+		await session.sees("It still stands.")
+	})
 	await step("Nothing went wrong unseen", async () => {
+		must(!willow.complaints.length && !willow.breaks.length, [willow.complaints, willow.breaks])
 		must(!w.server.complaints.length && !w.server.breaks.length, [w.server.complaints, w.server.breaks])
 		const real = w.realServer() ?? (options.old && w.realServer(join(data(), "settings/cline_mcp_settings.json")))
 		must(!real, real)
@@ -393,6 +559,10 @@ try {
 } finally {
 	if (code.child) {
 		await code.quit()
+		await step("No key of a provider lies open in a file", () => {
+			const open = tree(w.data).map((line) => join(w.data, line.replace(/( \S+)? \S+$/, ""))).filter((file) => existsSync(file) && statSync(file).isFile() && /made-up-key-/.test(readFileSync(file, "latin1")))
+			must(!open.length, open)
+		})
 		await step("Nothing of it is left running, and none of its windows was ever in front of the user's", async () => {
 			must(!code.front, `In front ${code.front} times`)
 			// A git that hangs as it is started has its console beside it.
