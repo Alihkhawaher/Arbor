@@ -24,6 +24,8 @@ Arbor itself doesn't think. A **model** does, and it runs on a server: at a prov
 
 **2. Choose the model.** When the server answers, its models are in the list. New sessions begin with the one you take. You can change that at any time.
 
+Web search and the folder for new sessions stand on the same page. Both are chosen already, so change them only if you want to. Each new session gets a folder of its own in that one; a session in a project works in the project's.
+
 **3. Begin.** Take *Start here: learn Arbor*, or write what you want into the message box and press Enter.
 
 **When it doesn't connect**, the reason stands below the fields:
@@ -37,7 +39,7 @@ You'd rather look before you connect anything? *Look at a finished session* show
 ## Find your way
 
 - **The side bar**, behind Arbor's icon: *New session*, *Schedules*, *Browser*, *Files* and *History*, then your projects with their sessions. What waits for you is on top.
-- **The icons below it**: settings, vault, connectors, session memory, use of models.
+- **The icons below it**: settings, vault, connectors, session memory, use of models. The version at their end opens *What's new*.
 - **The chat** in the middle. A line stands for each part of the work: press on it to see the steps.
 - **The message box**: Enter sends, Shift+Enter begins a new line. Paste a picture or drop a file into it. `@` names a file, `/` lists skills and commands, `/help` explains them.
 - **Around the box** you choose the folder, the model, how much it thinks, *Plan* or *Act*, and what it may do without asking. All of it holds for this session alone.
@@ -119,10 +121,10 @@ An agent can begin others. A **sub session** has a task, a chat and, if you like
 
 ## The web
 
-- **Search** works without an account. It is *Off*, *Basic* or *Full* in the settings: *Basic* searches, *Full* reads the pages it finds, too.
-- **The browser** opens for a session when it needs a page. You see it live on the page *Browser* and can click and type there at any time.
-- **Its sound** is off until you turn it on.
-- **Ads and trackers** are left out. When a site doesn't work so, let them in for that site.
+- **Search** works without an account. *Web search* in the settings is *Off*, *Basic* or *Full*: *Basic* searches, *Full* reads the pages it finds, too.
+- **The browser** opens for a session when it needs a page. You see it live on the page *Browser*, or by *Open the browser beside this chat*, and can click and type there at any time.
+- **Sound** is off until you turn it on in the browser's bar, for one page.
+- **Ads and trackers** are left out. The shield in the bar says how many. When a site doesn't work so, press the shield and *Let in for this site*. Rules of your own: Settings, *Browser rules*.
 
 ## Passwords and keys
 
@@ -141,11 +143,11 @@ The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of 
 
 ## Keep an eye on it
 
-- **The bell** has what happened while you looked elsewhere: what is done, what failed, what waits.
+- **Notifications**, the bell: what happened while you looked elsewhere, what is done, what failed, what waits. *See all* opens the page with the older ones.
 - **History**: what each session did, day by day, with a way back for single files.
 - **Use of models**: how much each model read and wrote, and what it cost.
 - **Session memory**: search in everything that was said and done.
 
 ## What stays with you
 
-Chats, settings and the vault are in the folder `.arbor` in your home folder. The model's provider gets the chat, and a page or service gets what you send it. Nobody counts what you do. Before a project goes to a public place, and before a question goes to an adviser, Arbor looks for keys and private data in it.
+Chats, settings and the vault are in the folder `.arbor` in your home folder. The model's provider gets the chat, and a page or service gets what you send it. Nobody counts what you do. Before a project goes to a public place, and before a question goes to an adviser, Arbor looks for keys and private data in it. You can look yourself: *Look for private things…* in the project's menu.

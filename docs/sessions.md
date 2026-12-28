@@ -220,6 +220,9 @@ sessions.
   script that only looks, and a guide with what each finding means, its fix, how to undo that, and what is never done. The agent
   shows a table, asks which to fix, fixes one at a time and looks again. They always start in Auto.
 
+A task begins with a message that the user reads in full: it shows how one asks an agent for something, with the aim, what is there, how one
+wants it and when it is done. What only the agent needs, such as names of tools, stands in a file of the task, `STEPS.md` or `GUIDE.md`.
+
 A task's files are copied fresh for each run. What the run before left is kept aside, once.
 
 **The guide and the news** (`src/engine/texts/`) come with the program and need no model: how to set Arbor up, with *The first time* for

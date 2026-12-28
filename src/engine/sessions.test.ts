@@ -495,8 +495,8 @@ test("the lesson has the guide beside it, and every heading and task that a text
 	expect(lesson).toMatchObject({ title: "Start here: learn Arbor", asking: "auto" });
 	expect(readFileSync(join(lesson.folder, "GUIDE.md"), "utf8")).toBe(GUIDE);
 	const titles = (await it.backend.templates()).map(({ title }) => title);
-	const prompt = readFileSync(join(import.meta.dirname, "templates/first-lesson/prompt.md"), "utf8");
-	for (const text of [GUIDE, prompt]) for (const title of ["Turn a website into a connector", "Ask a stronger model"]) expect([text.includes(`*${title}*`), titles.includes(title)]).toEqual([true, true]);
+	const steps = readFileSync(join(lesson.folder, "STEPS.md"), "utf8");
+	for (const text of [GUIDE, steps]) for (const title of ["Turn a website into a connector", "Ask a stronger model"]) expect([text.includes(`*${title}*`), titles.includes(title)]).toEqual([true, true]);
 	expect(GUIDE).toContain(`*${titles[0]}*`);
 	expect(GUIDE).toContain("\n## The first time\n");
 });
