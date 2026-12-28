@@ -1,8 +1,8 @@
 /**
- * An Arbor that was just installed, in a real VS Code, as a new user has it on a fresh Windows without Git, Node or Python. In Windows' sandbox:
- *   node.exe whole\sandbox.mjs --out <folder> [--code <VS Code's folder>] [--git <MinGit's folder>]
- * On a computer that somebody uses it takes a made-up home and a desktop that nobody sees: node arbor/whole/sandbox.mjs --vsix <arbor.vsix> [--out <folder>]
- * What the sandbox needs, all but MinGit: node arbor/whole/sandbox.mjs --pack <folder>
+ * An Arbor that was just installed, in a real VS Code, as a new user has it on a fresh Windows, with Git when that is on the PATH. In Windows' sandbox:
+ *   node.exe whole\sandbox.mjs --out <folder> [--code <VS Code's folder>]
+ * On a computer that somebody uses it takes a made-up home, a desktop that nobody sees, and hides Git from the first start: node arbor/whole/sandbox.mjs --vsix <arbor.vsix> [--out <folder>]
+ * What the sandbox needs: node arbor/whole/sandbox.mjs --pack <folder>
  * The model server is a made-up one on 127.0.0.1. A line for each check stands in result.txt, "ok" or "WRONG", the pictures beside it, and "DONE" at its end.
  */
 import { execFileSync } from "node:child_process"
@@ -20,7 +20,7 @@ import { OUT, World } from "./world.mjs"
 
 /** After so long it ends, whatever it is at. */
 const MOST = 290_000
-const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, git: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" } } })
+const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" } } })
 const here = import.meta.dirname
 
 if (given.pack) {
@@ -28,7 +28,7 @@ if (given.pack) {
 	mkdirSync(to, { recursive: true })
 	copyFileSync(process.execPath, join(to, "../node.exe"))
 	for (const file of ["sandbox.mjs", "steps.mjs", "code.mjs", "page.mjs", "hand.mjs", "world.mjs", "server.mjs", "calls.mjs", "desktop.ps1"]) copyFileSync(join(here, file), join(to, file))
-	console.log(`Packed into ${resolve(given.pack)}. MinGit goes beside it, into the folder "git".`)
+	console.log(`Packed into ${resolve(given.pack)}`)
 	process.exit(0)
 }
 
@@ -51,9 +51,11 @@ else {
 	rmSync(w.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 	for (const folder of ["AppData/Roaming", "AppData/Local/Temp"]) mkdirSync(join(w.home, folder), { recursive: true })
 }
-/** Git for VS Code's second start; for the first there is none. */
-const git = [given.git, join(here, "../git"), !inSandbox && "C:/Program Files/Git"].filter(Boolean).map((folder) => resolve(folder, "cmd")).find((folder) => existsSync(join(folder, "git.exe")))
-let path = (process.env.PATH ?? "").split(delimiter).filter((folder) => folder && !existsSync(join(folder, "git.exe")))
+const whole = (process.env.PATH ?? "").split(delimiter).filter(Boolean)
+const without = whole.filter((folder) => !existsSync(join(folder, "git.exe")))
+const hasGit = without.length < whole.length
+/** Out of the sandbox the first start is without Git, and the second with it, so that both are seen. */
+let path = inSandbox ? whole : without
 const { env } = w
 w.env = () => {
 	const all = inSandbox ? Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ARBOR|VSCODE|ELECTRON)_?/i.test(name))) : env.call(w)
@@ -111,12 +113,12 @@ try {
 	w.server = await startServer({ key: "made-up-key-1123" })
 	let version
 	if (inSandbox) {
-		await needs("Arbor is installed, and nothing of it was there before", () => {
+		await needs("Arbor is installed", () => {
 			must(!/Code\.exe/i.test(execFileSync("tasklist.exe", ["/fi", "imagename eq Code.exe"], { encoding: "utf8", timeout: 20_000, windowsHide: true })), "VS Code is open: close it first")
-			must(!existsSync(w.data), `there is a ${w.data} already`)
 			version = /arbor\.arbor@([\d.]+)/i.exec(code.ask("--list-extensions", "--show-versions"))?.[1]
 			must(version, "VS Code has no extension arbor.arbor")
-			return version
+			// Another program may have made it: the first page tells whether it counts.
+			return `${version}${existsSync(w.data) ? `; there is a ${w.data} already` : ""}`
 		})
 	} else {
 		await needs("All of it is in a made-up home", async () => (code.apart(), await code.standIn()))
@@ -124,19 +126,21 @@ try {
 	}
 	const me = stepsIn({ w, code, shot })
 
-	await needs("First start, without Git: the page to connect a model", async () => {
+	await needs(`First start, ${inSandbox && hasGit ? "with" : "without"} Git: the page to connect a model`, async () => {
 		await code.start()
 		await code.bar()
 		return me.first()
 	})
 	await needs("The server by its address and key, and the first message with its answer", me.connect)
-	await step("The new session has a folder of its own; that there is no Git is said in plain words", async () => {
-		const folder = me.folder(), text = await me.page.text(), told = await code.told()
+	/** Of the session that is open, whatever else is in the folder for new ones. */
+	const ownFolder = async (git) => {
+		const folder = me.folder(), text = flat(await me.page.text()), told = await code.told(), says = /There is no git repository here, so a restore brings back only files/.test(text)
 		must(folder.toLowerCase().startsWith(join(w.home, "Arbor").toLowerCase()) && existsSync(folder), folder)
-		must(!existsSync(join(folder, ".git")), "Git was there after all")
-		must(/There is no git repository here, so a restore brings back only files/.test(flat(text)) && !/error|ENOENT|failed/i.test(`${text} ${told}`), `${flat(text).slice(-400)} | ${told}`)
+		must(existsSync(join(folder, ".git")) === git && says === !git && !/error|ENOENT|failed/i.test(`${text} ${told}`), `${folder}: ${text.slice(-400)} | ${told}`)
 		return folder.slice(w.home.length)
-	})
+	}
+	const early = inSandbox && hasGit
+	await step(`The new session has a folder of its own${early ? ", with Git in it" : "; that there is no Git is said in plain words"}`, () => ownFolder(early))
 	await step("The agent writes a file, and it goes back: only the chat, chat and files, Undo", me.rewind)
 	await step("/help and /models", me.slash)
 	await step("/advisor: the agent asks the model that was chosen, which gets the question alone", me.adviser)
@@ -185,9 +189,9 @@ try {
 		await page.click("radio", "Basic")
 		await until("it is taken", () => me.checked("Basic", page), 5000)
 	})
-	await needs(`VS Code started again${git ? ", now with Git" : ""}: the sessions are there`, async () => {
+	await needs(`VS Code started again${!early && hasGit ? ", now with Git" : ""}: the sessions are there`, async () => {
 		await code.quit()
-		if (git) path = [git, ...path]
+		path = whole
 		await code.start()
 		await code.bar()
 		const wanted = ["Take your time", "Write an old list"]
@@ -200,12 +204,7 @@ try {
 		await shot("after-the-restart")
 	})
 	await step("The setting is kept", async () => must(await me.checked("Basic", await web()), "Web search isn't on Basic"))
-	if (git) await step("With Git a new session's folder has it in it", async () => {
-		await me.begin("Say hello again", [], "Hello again.")
-		must(existsSync(join(me.folder(), ".git")), me.folder())
-		must(!(await me.page.text()).includes("There is no git repository here"), "It says that there is no Git")
-	})
-	else appendFileSync(report, "left out: a new session's folder with Git in it, as there is no MinGit beside the script\r\n")
+	if (!early && hasGit) await step("With Git a new session's folder has it in it", async () => (await me.begin("Say hello again", [], "Hello again."), ownFolder(true)))
 	await step("VS Code closes, and nothing is left running", async () => {
 		await code.quit()
 		const left = code.ended.filter((what) => !/^(git|conhost)\.exe/.test(what))
