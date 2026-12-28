@@ -910,7 +910,8 @@ export class Page {
 	/** Not one that came just now, which may send a form. */
 	reload = () => this.freed().then(() => this.call("Page.reload", { loaderId: this.meant || this.loader || undefined }));
 	stop = () => this.call("Page.stopLoading");
-	close = () => this.browser.tell("", "Target.closeTarget", { targetId: this.target });
+	/** Only once it has begun: closed before, it would hold up the page that opened it, for good. */
+	close = () => void this.begun.then(() => this.browser.tell("", "Target.closeTarget", { targetId: this.target }));
 
 	/** Until nothing loads any more for a moment. What never ends, such as a stream of events, isn't waited for. */
 	async settle(signal?: AbortSignal): Promise<void> {

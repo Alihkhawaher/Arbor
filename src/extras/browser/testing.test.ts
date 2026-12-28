@@ -101,7 +101,7 @@ export const web: MadeUpWeb = new MadeUpWeb({
 	"/moved": (_, answer) => answer.writeHead(302, { location: web.at("/", "router.lan") }).end(),
 	"/frames": page(`<p>Outside<iframe src="/inner" style="margin:30px"></iframe><iframe id=far style="margin:50px;border:7px solid"></iframe><script>far.src = "http://127.0.0.1:" + location.port + "/inner"</script>`),
 	"/inner": page(`<p>Inside</p><button onclick="this.textContent = 'Pressed ' + location.hostname">Press me on <script>document.write(location.hostname)</script></button>`),
-	"/windows": page(`<a href="/more" target=_blank>New tab</a><button onclick="open('/more')">New window</button>`),
+	"/windows": page(`<a href="/more" target=_blank>New tab</a><button onclick="window.open('/more')">New window</button>`),
 	"/load": page(`<a href="/tea.csv" download>Get it</a>`),
 	"/tea.csv": (_, answer) => answer.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="..tea list.csv"' }).end("green;2"),
 	"/asks": page(`<button onclick="alert('Hello'); this.after(confirm('Sure?') ? ' it was yes' : ' it was no')">Ask</button>`),
