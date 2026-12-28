@@ -36,10 +36,13 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
   its chat says so.
 - **A provider's name** is that of its kind. When there is one of that name already, the form proposes another with its address, to be changed
   as one likes. Those that have the same name all the same are shown with their address beside it.
-- **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
-  level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
-  came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose
-  template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there. When
+- **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Only those that a model has are offered: what its
+  server says, with a llama.cpp what the template of its loaded model says, and else what its maker says of a model of that name. Some
+  know only on and off, and some leave no choice. Each level is said in the server's words, and one that a model doesn't have becomes
+  the nearest one that isn't more; it is off only for who asks for that. A level that the server refuses all the same is taken out: Arbor asks
+  for the next lower one, says so in the chat, and doesn't offer it again until the next start.
+- **A thought that a provider sealed** goes back to it as it came, as long as the chat before it hasn't changed. Behind vLLM, and at a server
+  that isn't in the table, the models whose template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there. When
   that end never comes, what was shown as thinking becomes the answer, unless the answer was cut at its longest length.
 - **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
   its server finds what it has read. What a request took from there stands in its numbers.

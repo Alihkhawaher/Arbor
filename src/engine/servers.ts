@@ -2,7 +2,7 @@
 
 import {
 	type Message, ModelError, type ModelInfo, type ModelRef, type Models, type Provider, providerSecret, type Secrets, type Server,
-	type SettingValue, type Usage,
+	type SettingValue, type Thinking, type Usage,
 } from "../api";
 import { webAddress } from "../net";
 import { newId } from "./disk";
@@ -248,6 +248,15 @@ export class Servers {
 		const asking = ask().finally(() => this.#asking.delete(of));
 		this.#asking.set(of, asking);
 		return asking;
+	}
+
+	/** A server refused a level of thinking that its list has: these are left. */
+	lost({ provider, model }: ModelRef, thinking: Thinking[]) {
+		const known = this.store.offers(provider);
+		if (!known) return;
+		const models = known.models.map((one) => (one.id === model ? { ...one, thinking } : one));
+		this.store.models.change((all) => ({ ...all, [provider]: { ...known, models } }));
+		this.changed();
 	}
 
 	/** What is known of a model. A server not asked yet is asked now, for a few seconds; an old answer is made new beside the work. */

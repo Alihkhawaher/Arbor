@@ -4,7 +4,9 @@
  * servers and have their own way (`chats.ts`).
  */
 
-import { type ModelAnswer, ModelError, type ModelInfo, type ModelRequest, type Models, type Piece, type Server } from "../api";
+import {
+	type ModelAnswer, ModelError, type ModelInfo, type ModelRequest, type Models, type Piece, type Server, type Thinking,
+} from "../api";
 import { eventsOf, NetError } from "../net";
 import { Out } from "./answer";
 import { FRAMES, framesOf } from "./bedrock";
@@ -12,7 +14,7 @@ import { chat } from "./chat";
 import { chatgpt } from "./chatgpt";
 import { type Json, parse } from "./common";
 import { priceAt } from "./families";
-import { OF_A_FILE, OF_SIZE } from "./fail";
+import { OF_A_FILE, OF_A_LEVEL, OF_SIZE } from "./fail";
 import { type Ask, type Limits, type Loaded, load, suspects } from "./files";
 import { gemini } from "./gemini";
 import type { Tokens } from "./google";
@@ -25,6 +27,8 @@ import type { Talk } from "./talk";
 import { Target } from "./target";
 
 const MB = 1_000_000;
+/** The levels as the user reads them. */
+const CALLS: Record<Thinking, string> = { default: "", off: "off", low: "low", medium: "medium", high: "high", max: "highest" };
 
 /** What a request to this model may hold. Many servers take 20 MB in one, which is 15 before base64. */
 function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
@@ -47,6 +51,10 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 	const tokens: Tokens = new Map();
 	const llamas = new Map<string, boolean>(); // By address and key: asked once, so that a conversation's requests stay alike.
 	const noSummary = new Set<string>(); // The addresses that refuse a summary of the thinking.
+	const refused = new Map<string, Thinking[]>(); // The levels that a model's server took back, whatever its list says.
+	const nameOf = ({ provider }: Server, model: string) => JSON.stringify([provider.known, provider.values.url, model]);
+	const leftOf = (server: Server, { id, thinking }: ModelInfo) =>
+		thinking.filter((level) => !refused.get(nameOf(server, id))?.includes(level));
 
 	async function llama(at: Target): Promise<boolean> {
 		if (!at.line.llama) return false;
@@ -72,7 +80,7 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 		sent: (messages: Loaded[], body: Json) => void): Promise<ModelAnswer> {
 		const { model } = request;
 		const messages = await load(request.messages, model.takes, limitsOf(at, model));
-		const ask = { ...request, messages, thinking: nearest(request.thinking, model.thinking) };
+		const ask = { ...request, messages };
 		let talk = await talkOf(at, ask, out);
 		sent(messages, talk.body);
 		const reply = await at.post(talk.page, talk.body, ask.session).catch(async (error) => {
@@ -113,10 +121,50 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 		}
 	}
 
+	/**
+	 * A level that the server refuses is left out and the next lower one asked for, or in the end none. When one passes, or fails for
+	 * another reason, those before it are known as not there. When even none is refused, it wasn't the level, and the first refusal counts.
+	 */
+	async function atItsLevel(server: Server, request: ModelRequest, piece: (piece: Piece) => void,
+		once: (request: ModelRequest) => Promise<ModelAnswer>): Promise<ModelAnswer> {
+		const { model } = request;
+		const name = nameOf(server, model.id);
+		let [left, first] = [leftOf(server, model), null as ModelError | null];
+		const gone: Thinking[] = [];
+		for (;;) {
+			const thinking = nearest(request.thinking, left);
+			const learned = () => {
+				if (!gone.length) return;
+				refused.set(name, [...(refused.get(name) ?? []), ...gone]);
+				const [was, now] = [gone.map((level) => `"${CALLS[level]}"`).join(" and "), CALLS[thinking]];
+				piece({ type: "level", now: thinking, left, text: `${server.provider.name} doesn't know ${was} as a level of thinking for ${model.name}. `
+					+ `Arbor ${thinking === "default" ? "leaves it to the server now" : `asks for "${now}" now`} and doesn't offer what it doesn't know any more.` });
+			};
+			try {
+				const answer = await once({ ...request, thinking, model: { ...model, thinking: left } });
+				learned();
+				return answer;
+			} catch (error) {
+				const isIt = error instanceof ModelError && error.kind === "refused" && !error.begun && OF_A_LEVEL.test(error.message);
+				if (isIt && thinking === "default") throw first ?? error;
+				if (!isIt) {
+					learned();
+					throw error;
+				}
+				first ??= error;
+				gone.push(thinking);
+				left = left.filter((level) => level !== thinking);
+			}
+		}
+	}
+
 	return {
 		known, close: () => Object.values(plans).forEach(({ close }) => close()),
-		list: (server, signal): Promise<ModelInfo[]> => planOf(server)?.list(server, signal) ?? asked(server, signal, listOf),
-		async send(server, request, signal, piece: (piece: Piece) => void) {
+		async list(server, signal): Promise<ModelInfo[]> {
+			const models = await (planOf(server)?.list(server, signal) ?? asked(server, signal, listOf));
+			return models.map((model) => ({ ...model, thinking: leftOf(server, model) }));
+		},
+		send: (server, whole, signal, piece: (piece: Piece) => void) => atItsLevel(server, whole, piece, async (request) => {
 			const own = planOf(server);
 			if (own) return own.send(server, request, signal, piece);
 			const out = new Out(piece);
@@ -130,7 +178,7 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 				const usage = out.said.prompt || out.said.written || out.cost ? out.usage(at.id, priced(at, request.model, out)) : null;
 				return new ModelError(kind, message, wait, out.begun, loads, files, usage);
 			});
-		},
+		}),
 	};
 }
 

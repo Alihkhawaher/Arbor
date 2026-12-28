@@ -889,3 +889,19 @@ test("a stop is heard while a part gives its words for the prompt, and while a k
 		expect(await it.rows(id)).toEqual(["message: Go", "note: Stopped."]);
 	}
 });
+
+test("a level of thinking that the server refuses: a note, and the session and the list have what is left", async () => {
+	const it = await kit([{ text: "One." }, { text: "Two." }]);
+	const { send } = it.models;
+	it.models.send = async (server, request, signal, piece) => {
+		if (request.thinking === "high") piece({ type: "level", now: "off", left: ["off"], text: "It doesn't know that level." });
+		return send(server, request, signal, piece);
+	};
+	const id = await it.start("Go", { thinking: "high" });
+	expect((await it.rests(id)).thinking).toBe("off");
+	expect(await it.rows(id)).toEqual(["message: Go", "text: One.", "note: It doesn't know that level."]);
+	expect((await it.backend.models(PROVIDER.id, false))[0].thinking).toEqual(["off"]);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	expect(it.models.requests.map(({ thinking }) => thinking)).toEqual(["high", "off"]);
+});
