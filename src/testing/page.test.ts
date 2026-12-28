@@ -1045,6 +1045,62 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "", files: ["/made-up/assets/shelf.png", "/made-up/kept/photo.png"] });
 	});
 
+	inPage("a picture in the box is seen large and drawn on; the message takes a new one, and the lines can be taken back", async () => {
+		await open("done");
+		await browser.click("[aria-label='Add files or pictures']");
+		const chips = () => run("[...document.querySelectorAll('.composer .file-chip')].map((each) => [each.dataset.file, Boolean(each.querySelector('img'))])");
+		await browser.until("document.querySelector('.composer .file-chip.seen img')");
+		expect(await chips()).toEqual([["/made-up/assets/shelf.png", true], ["/made-up/notes.txt", false]]);
+		const stroke = async (from: number, to: number) => {
+			await browser.until("document.querySelector('.sight svg')");
+			const { left, top, width, height } = await run<Record<string, number>>("document.querySelector('.sight svg').getBoundingClientRect().toJSON()");
+			const mouse = (type: string, part: number) => browser.send("Input.dispatchMouseEvent", { type, x: left + width * part, y: top + height / 2, button: "left", buttons: 1, clickCount: 1 });
+			await mouse("mousePressed", from);
+			await mouse("mouseMoved", to);
+			await mouse("mouseReleased", to);
+			await browser.rest();
+		};
+		const lines = () => run("document.querySelectorAll('.sight path').length");
+		const kept = () => made.calls.filter(([call]) => call === "backend.keepFile");
+
+		// Seen and closed, nothing is new.
+		await browser.click(".composer .file-chip.seen button");
+		await browser.until("document.querySelector('.sight svg')");
+		expect(await run("(({ bottom, right }) => bottom <= innerHeight && right <= innerWidth)(document.querySelector('.sight svg').getBoundingClientRect())")).toBe(true);
+		await browser.key("Escape");
+		await browser.rest();
+		expect(kept()).toEqual([]);
+
+		await browser.click(".composer .file-chip.seen button");
+		await stroke(0.2, 0.6);
+		await stroke(0.3, 0.8);
+		expect(await lines()).toBe(2);
+		await browser.key("Escape");
+		await browser.until("document.querySelector('.composer .file-chip').dataset.file.includes('/kept/')");
+		expect(kept()).toHaveLength(1);
+		const [, name, bytes] = kept()[0] as string[];
+		expect([name, bytes.startsWith("iVBOR")]).toEqual(["shelf.png", true]); // A PNG.
+		expect(await chips()).toEqual([["/made-up/kept/shelf.png", true], ["/made-up/notes.txt", false]]);
+
+		// All taken back, it is the first one again.
+		await browser.click(".composer .file-chip.seen button");
+		await browser.until("document.querySelectorAll('.sight path').length === 2");
+		await press("Take back", ".dialog");
+		await press("Take back", ".dialog");
+		expect(await lines()).toBe(0);
+		await press("Done", ".dialog");
+		await browser.until("document.querySelector('.composer .file-chip').dataset.file === '/made-up/assets/shelf.png'");
+		expect(kept()).toHaveLength(1);
+	});
+
+	inPage("a picture that was sent is shown in the chat, any other file by its name", async () => {
+		await open("done", (program) => (program.chats.done = numbered([ask("Look", ["/made-up/assets/shelf.png", "/made-up/notes.txt"])])));
+		await browser.until("document.querySelector('.mine .file-chip.seen img')");
+		expect(await run("[...document.querySelectorAll('.mine .file-chip')].map((each) => each.textContent)")).toEqual(["", "notes.txt"]);
+		await browser.click(".mine .file-chip.seen button");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
+	});
+
 	inPage("Bypass is seen, Plan to Act carries the plan out", async () => {
 		await open("done", (program) => program.update("done", { mode: "plan" }));
 		const radio = (name: string) => `[...document.querySelectorAll('.how [role=radio]')].find((each) => each.textContent === '${name}')`;

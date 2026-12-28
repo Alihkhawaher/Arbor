@@ -10,8 +10,10 @@ import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
 import { draftOf, isKept, keepDraft } from "../kept";
 import { arbor, run } from "../program";
+import { kindOf } from "../files";
 import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
+import { Draw } from "./draw";
 import { Attached } from "./media";
 import { type Piece, written } from "./pieces";
 import { Written } from "./spelling";
@@ -86,12 +88,16 @@ interface BoxProps {
 export function MessageBox(p: BoxProps) {
 	const [message, setMessage] = useState<Begun>(() => messageOf(p.draft));
 	const [sending, setSending] = useState(false);
+	/** The picture that lies over the window, and whose message it is in. */
+	const [large, setLarge] = useState<{ draft: string; path: string } | null>(null);
 	const busy = useRef(false);
 	const field = useRef<HTMLTextAreaElement | null>(null);
 	const box = useRef<HTMLDivElement | null>(null);
 	/** Another text was put in: the keyboard goes there once it is drawn. */
 	const comes = useRef(false);
 	const latest = useRef(message);
+	const shown = useRef(p.draft);
+	shown.current = p.draft;
 	const change = (next: Partial<Begun>) => {
 		latest.current = { ...latest.current, ...next };
 		setMessage(latest.current);
@@ -136,16 +142,28 @@ export function MessageBox(p: BoxProps) {
 				reader.onerror = () => fail(new Error(`"${file.name}" can't be read.`));
 				reader.readAsDataURL(file);
 			});
-			addFiles([await arbor.backend.keepFile(file.name || "pasted.png", base64)]);
+			const name = file.name || "pasted.png";
+			addFiles([await arbor.backend.keepFile(kindOf(name) === "picture" ? name.replace(/\s+/g, "-") : name, base64)]);
 		}
+	};
+	/** Nothing is sent before it, as before what was pasted. */
+	const wait = (work: Promise<unknown>) => {
+		const stored = run(work);
+		storing.current = storing.current.then(async (well) => (await stored) && well);
+	};
+	/** In the place of the picture that was drawn on, also when another message is in the box by now. */
+	const swap = ({ draft, path }: { draft: string; path: string }, picture: string) => {
+		const swapped = (files: string[]) => [...new Set(files.map((each) => (each === path ? picture : each)))];
+		if (draft !== shown.current) return keepDraft(draft, { ...draftOf(draft), files: swapped(draftOf(draft).files) });
+		change({ files: swapped(latest.current.files) });
+		field.current?.focus();
 	};
 	const take = (event: { preventDefault(): void }, data: DataTransfer | null) => {
 		const paths = (data?.getData("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line.startsWith("file:")).map(pathOf);
 		if (paths.length) addFiles(paths);
 		// Excel and Word give a picture of their text along with it.
 		else if (data?.files.length && !data.getData("text/plain")) {
-			const stored = run(keep([...data.files]));
-			storing.current = storing.current.then(async (well) => (await stored) && well);
+			wait(keep([...data.files]));
 		} else return;
 		event.preventDefault();
 	};
@@ -195,7 +213,8 @@ export function MessageBox(p: BoxProps) {
 					))}
 				</div>
 			)}
-			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
+			<Attached files={message.files} onSee={(path) => setLarge({ draft: p.draft, path })} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
+			{large?.draft === p.draft && <Draw path={large.path} onClose={() => setLarge(null)} onDrawn={(picture) => wait(picture.then((path) => swap(large, path)))} />}
 			<Written
 				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={pieces.length ? "Anything else? Enter sends all of it" : p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}

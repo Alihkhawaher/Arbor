@@ -4,7 +4,7 @@ import { nameOf } from "../say";
 import { IconButton } from "../parts/button";
 import { Path } from "../parts/turn";
 import { File as FileIcon, Pause, Play, X } from "../../view/icons";
-import { type Child, useEffect, useRef, useState } from "../view";
+import { type Child, names, useEffect, useRef, useState } from "../view";
 import { kindOf, openFile, urlOf } from "../files";
 
 /** The address of a file; undefined until it is known, null when it can't be shown. */
@@ -67,21 +67,27 @@ export function Media({ path }: { path: string }): Child {
 	);
 }
 
-/** Files that go with a message, small; `onRemove` for one that isn't sent yet. */
-export function Attached({ files, onRemove }: { files: string[]; onRemove?: (path: string) => void }) {
+interface Goes {
+	/** For one that isn't sent yet. */
+	onRemove?: (path: string) => void;
+	/** What a press on a picture does; without it, it opens as any file does. */
+	onSee?: (path: string) => void;
+}
+/** Files that go with a message: a picture as such, any other by its name. */
+export function Attached({ files, ...goes }: { files: string[] } & Goes) {
 	return files.length ? (
 		<div className="attached">
-			{files.map((path) => <One key={path} path={path} onRemove={onRemove} />)}
+			{files.map((path) => <One key={path} path={path} {...goes} />)}
 		</div>
 	) : null;
 }
-function One({ path, onRemove }: { path: string; onRemove?: (path: string) => void }) {
+function One({ path, onRemove, onSee = openFile }: { path: string } & Goes) {
 	const url = useUrl(path);
+	const isSeen = Boolean(url) && kindOf(path) === "picture";
 	return (
-		<span className="file-chip" data-file={path}>
-			<button type="button" data-tip={path} onClick={() => openFile(path)}>
-				{url && kindOf(path) === "picture" ? <img src={url} alt="" /> : <FileIcon size={16} />}
-				<bdi className="cut">{nameOf(path)}</bdi>
+		<span className={names("file-chip", isSeen && "seen")} data-file={path}>
+			<button type="button" data-tip={path} onClick={() => (isSeen ? onSee : openFile)(path)}>
+				{isSeen ? <img src={url as string} alt={nameOf(path)} /> : <><FileIcon size={16} /><bdi className="cut">{nameOf(path)}</bdi></>}
 			</button>
 			{onRemove && <IconButton icon={<X size={14} />} label={`Take out ${nameOf(path)}`} onPress={() => onRemove(path)} />}
 		</span>

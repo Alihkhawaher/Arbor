@@ -259,6 +259,13 @@ svg { flex: none; display: block; }
 	box-shadow: var(--shadow);
 }
 .dialog.wide { width: min(720px, calc(100vw - 24px)); }
+.dialog.whole { width: calc(100vw - 24px); max-width: none; height: calc(100vh - 24px); max-height: none; padding: 14px 16px; }
+.dialog.whole[open] { display: flex; flex-direction: column; }
+.dialog.whole > .foot { align-items: center; margin-top: 12px; }
+.sight { display: grid; place-items: center; flex: 1; min-height: 0; container-type: size; }
+.sight > div { position: relative; }
+.sight img { display: block; width: 100%; border-radius: 8px; user-select: none; }
+.sight svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .dialog::backdrop { background: var(--shade); }
 .dialog > h2 { margin-bottom: 10px; }
 .dialog > .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
@@ -545,8 +552,12 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 	background: var(--field); font-size: 13px; line-height: 18px; white-space: nowrap;
 }
 .file-chip > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 4px 5px; }
-.file-chip img { width: 32px; height: 24px; margin: -2px 0; border-radius: 3px; object-fit: cover; }
 .file-chip > .icon-button { width: 24px; height: 24px; margin-inline: -6px 2px; }
+.file-chip.seen { position: relative; max-width: 100%; overflow: hidden; }
+.file-chip.seen > button:first-child { padding: 0; }
+.file-chip.seen img { display: block; min-width: 40px; max-width: min(180px, 100%); height: 72px; object-fit: contain; }
+.file-chip.seen > .icon-button { position: absolute; top: 3px; inset-inline-end: 3px; margin: 0; border-radius: 6px; background: var(--field); }
+.mine .file-chip.seen img { max-width: min(320px, 100%); height: auto; max-height: 240px; }
 .note { padding: 5px 0; overflow-wrap: anywhere; }
 .ask .what { margin-bottom: 6px; overflow-wrap: anywhere; }
 .ask .why { margin: 8px 0 0; color: var(--quiet); white-space: pre-line; overflow-wrap: anywhere; }

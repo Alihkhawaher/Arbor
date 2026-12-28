@@ -31,6 +31,10 @@ A session without a project works in the folder that is open in VS Code, or wher
   box: *Edit* takes it back into the box, *Remove* takes it away.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
+- **Pictures** that you paste, drop or pick stand in the message box as pictures. A press on one shows it over the whole window, to draw on
+  with a red, yellow or blue pen; *Take back* or Ctrl+Z takes the last line away. However you close it, the drawing stays: the message then has a
+  new picture, and yours is never written to. Until Arbor's page is closed the lines can still be taken back. In the chat a picture that was sent
+  is shown too, and a press opens it.
 - **Your own messages** are drawn formatted as the answers are, but the end of each line stays where you typed it. What you send is what you typed.
 - **A command** is there whole in its opened step, wrapped, to mark and to copy, also one that you rejected.
 - **What woke the session** has a head of its own: *Timer* with when it was set and its note, *Command* with how it ended, after how long, its line, the
