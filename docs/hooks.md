@@ -142,7 +142,8 @@ A `file_path` may count from the session's folder on. As the hook runs there, it
 - **Exit code 0:** go on. What a `UserPromptSubmit` hook prints goes to the model with the message, up to 10,000 characters.
 - **Exit code 2:** no, as in the table above. The reason is what it writes to its error output.
 - **Anything else:** another code, its time is up, or its shell isn't there. Then the hook did not do its work.
-  - A `PreToolUse` hook did not look at the call, so **Arbor asks you about it**, in Bypass too, and says what went wrong. In that question
+  - A `PreToolUse` hook did not look at the call, so **Arbor asks you about it**, and says what went wrong. In Bypass it does so only for a guard of
+    yours, from your own file or with a yes that you gave once; of any other the chat says so, as below. In that question
     you can also say yes for this guard while it fails in the same way, until the session ends. In Claude Code such a call goes through.
   - With the other hooks the chat says so once, and the work goes on as if the hook weren't there.
 
@@ -174,7 +175,7 @@ work: Arbor asks you about the call, as above. Of the other hooks the chat names
 - Each hook starts a shell of its own. On Windows that alone takes from a third of a second (Git Bash) to one or two (PowerShell 5.1),
   before every call that its matcher fits. So give a matcher where you can. Hooks for the same moment run side by side.
 - A hook is a program of yours and can do whatever a program can.
-- An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you, in Bypass too.
+- An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you each time, but in Bypass.
 - When an agent changes a file that your yes covers, that call runs alone, and no hook of any session in the same window runs meanwhile.
   That holds for changes that Arbor knows of beforehand. It doesn't for those of a script that the agent runs, of another program, or of
   a session in a second window: a hook that begins at that very moment may run the changed file without your yes.

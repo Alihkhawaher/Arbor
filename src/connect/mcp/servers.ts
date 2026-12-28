@@ -411,13 +411,14 @@ export class Servers implements McpServers {
 				const now = row && this.keptOf(name, row).tools.find((one) => one.name === tool.name);
 				const { reads, destroys, said } = now ?? { reads: false, destroys: false, said: false };
 				const needs: Need[] = [];
+				const isFinal = destroys || (!said && soundsFinal(tool.name));
 				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
 				if (row && !reads && (foreign || !this.quiet(name, row).includes(tool.name))) {
 					needs.push({
 						why: destroys ? `${name} says that this can't be taken back`
 							: `Uses ${title} of the MCP server ${name}`,
 						...(destroys || !now ? {} : { allowedBy: FREE }),
-						always: destroys || !now || (!said && soundsFinal(tool.name)),
+						always: !now || isFinal, ...(isFinal && { final: true as const }),
 						again: { keys: [this.key(name, row, tool.name)], label: `for ${title} of ${name}`, until: "ever" },
 					});
 				}

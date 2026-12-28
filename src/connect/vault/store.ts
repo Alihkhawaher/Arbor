@@ -233,8 +233,8 @@ export class VaultStore implements Secrets {
 
 	standsIn: Secrets["standsIn"] = async () => []; // `claude/privacy-filter` builds it.
 
-	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry: { label, kind, fields } }) => (
-		{ name, label, kind, fields: (kind === "card" ? CARD : FILLED).filter((field) => fields[field]) }
+	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry }) => (
+		{ name, label: entry.label, kind: entry.kind, fields: (entry.kind === "card" ? CARD : FILLED).filter((field) => entry.fields[field]), ...(asksIn(entry) && { asks: true as const }) }
 	));
 
 	async take(context: ToolContext, use: Use): Promise<Record<string, string>> {

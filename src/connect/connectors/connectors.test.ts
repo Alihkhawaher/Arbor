@@ -210,7 +210,7 @@ test("the first change gives the guide, then asks, and destructive ones always a
 
 	await at.call("read", shop("show", "a"));
 	const wipe = await at.check("act", shop("wipe", "a"));
-	expect(wipe.needs).toEqual([{ why: "Shop: this can't be taken back", always: true }]);
+	expect(wipe.needs).toEqual([{ why: "Shop: this can't be taken back", always: true, final: true }]);
 }, 30_000);
 
 test("what couldn't run when it was judged doesn't run later in the same answer, as nobody was asked", async () => {

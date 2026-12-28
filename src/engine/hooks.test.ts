@@ -399,7 +399,10 @@ test("a guard that can't do its work: the user is asked about the call, in Bypas
 	const both = { calls: [...call("edit", { path: "b" }).calls, ...call("edit", { path: "c" }).calls] };
 	const it = await kit([call("edit"), call("edit"), both, call("edit"), done, call("edit"), done], [edit], { commands });
 	put(ofProject(it.folder), { PreToolUse: [{ hooks: [slow, broken, hook(newLog())] }] });
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	// With a yes they are the user's own guards, and ask in Bypass too.
+	await it.backend.change(id, { asking: "bypass" });
 	// One question for both, with what went wrong.
 	const first = await approval(it, id);
 	expect(first.why).toEqual([
@@ -1031,4 +1034,22 @@ test("a switch to Bypass answers the question of that session alone, and a no fr
 	await it.backend.send(other, { text: "Go", files: [] });
 	await it.rests(other);
 	expect(read(log)).toHaveLength(1);
+});
+
+test("a project's guard that nobody said yes to and that fails holds nothing up in Bypass: the chat says so once", async () => {
+	const broken = hook(newLog(), "fail", "Cannot find module x");
+	const edit = tool("edit");
+	const { commands } = runner();
+	const it = await kit([call("edit"), call("edit"), done, call("edit"), done], [edit], { commands });
+	put(ofProject(it.folder), { PreToolUse: [{ hooks: [broken] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	expect(edit.ran).toHaveLength(2);
+	const told = await notes(it, id);
+	expect([told.length, told[0].includes("Cannot find module x")]).toEqual([1, true]);
+	// The user's own file is theirs without a yes.
+	put(join(it.data, "hooks.json"), { PreToolUse: [{ hooks: [broken] }] });
+	await it.backend.send(id, { text: "Go", files: [] });
+	expect((await approval(it, id)).why).toHaveLength(1);
+	expect(edit.ran).toHaveLength(2);
 });

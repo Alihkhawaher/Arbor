@@ -29,7 +29,7 @@ async function asks(needs: Need[], session: SessionChange = {}, prepare: (it: Ki
 	return { it, id, act, asked: state === "waitsForYou", item, ran: act.ran.length };
 }
 
-test("Auto asks, Bypass doesn't, but for what always asks; a switch in the settings settles a need in both", async () => {
+test("Auto asks, Bypass doesn't, but for what is final; a switch in the settings settles a need in both", async () => {
 	expect(await asks([])).toMatchObject({ asked: false, ran: 1 });
 	expect(await asks([ask])).toMatchObject({
 		asked: true,
@@ -37,14 +37,26 @@ test("Auto asks, Bypass doesn't, but for what always asks; a switch in the setti
 		item: { ask: { type: "approval", why: ["It changes a file"], again: "for edit" } },
 	});
 	expect(await asks([ask], { asking: "bypass" })).toMatchObject({ asked: false, ran: 1 });
-	expect(await asks([{ ...ask, always: true }], { asking: "bypass" })).toMatchObject({ asked: true, ran: 0 });
+	expect(await asks([{ ...ask, always: true }], { asking: "bypass" })).toMatchObject({ asked: false, ran: 1 });
+	expect(await asks([ask, { why: "It is gone for good", final: true }], { asking: "bypass" })).toMatchObject({
+		asked: true, ran: 0, item: { ask: { type: "approval", why: ["It is gone for good"], again: null, warns: true } },
+	});
 	const freely = (it: Kit) => it.backend.set("do.freely", true);
 	expect(await asks([{ ...ask, allowedBy: "do.freely", always: true }], {}, freely)).toMatchObject({ asked: false, ran: 1 });
 	expect(await asks([{ ...ask, allowedBy: "do.freely" }])).toMatchObject({ asked: true, ran: 0 });
 });
 
+test("Auto and Secure ask for each of these needs, and show all of them, whatever Bypass makes of it", async () => {
+	for (const asking of ["auto", "secure"] as const) {
+		expect((await asks([ask], { asking })).item.ask).toEqual({ type: "approval", why: [ask.why], again: "for edit" });
+		expect((await asks([{ ...ask, always: true }], { asking })).item.ask).toEqual({ type: "approval", why: [ask.why], again: "for edit", warns: true });
+		const all = (await asks([ask, { why: "It goes out", always: true }, { why: "It is gone for good", always: true, final: true }], { asking })).item.ask;
+		expect(all).toEqual({ type: "approval", why: [ask.why, "It goes out", "It is gone for good"], again: null, warns: true });
+	}
+});
+
 test("in Bypass the model is told what to do instead, and nobody is asked", async () => {
-	const { asked, ran, item } = await asks([{ why: "It deletes", instead: "Move it to the trash.", always: true }], {
+	const { asked, ran, item } = await asks([{ why: "It deletes", instead: "Move it to the trash.", final: true }], {
 		asking: "bypass",
 	});
 	expect([asked, ran, item.state, item.output]).toEqual([false, 0, "refused", "Move it to the trash."]);
@@ -620,7 +632,7 @@ test("the row says who refused it, also when the chat is opened again", async ()
 	expect(await by([ask], {}, { ...no, nobody: true })).toBe("refused nobody");
 	expect(await by([ask], {}, yes)).toBe("done undefined");
 	expect(await by([], { mode: "plan" }, undefined, "Not now.")).toBe("refused plan");
-	expect(await by([{ why: "It deletes", instead: "Move it.", always: true }], { asking: "bypass" })).toBe("refused guard");
+	expect(await by([{ why: "It deletes", instead: "Move it.", final: true }], { asking: "bypass" })).toBe("refused guard");
 });
 
 test("where a call sends something stands in its row from when it runs, also after a stop and when the chat is opened again", async () => {

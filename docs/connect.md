@@ -58,7 +58,7 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 - **What models wrote stays theirs.** A new session is told what connectors there are, with the notes in `connectors/RULES.md`, as
   notes of earlier sessions. What the user wants of connectors belongs in the user's rules.
 - **Guards** hold an action back: always, until other actions ran in the same session, or until its own check says yes. Arbor
-  remembers the strictest guard it has seen. An action that lost a part of it asks the user until they agree.
+  remembers the strictest guard it has seen. An action that lost a part of it asks the user until they agree, but in Bypass.
 - An action that only reads asks when an address among its arguments leads into the user's own network, as the web tool does.
 - Each call has a process and a time limit of its own.
 

@@ -371,6 +371,7 @@ test("whether a text is in a file outside of the folder is asked for", async () 
 	expect(await needs("x", "key")).toBe(0);
 	const far = (asking: "auto" | "bypass") => timers.tool.check({ note: "x", file: "//server.example/share/x" }, context({ asking }));
 	for (const asking of ["auto", "bypass"] as const) expect((await far(asking)).needs).toMatchObject([{ always: true }]);
+	for (const asking of ["auto", "bypass"] as const) expect((await far(asking)).needs?.[0].final).toBeUndefined();
 });
 
 test("Secure refuses a timer that runs a command, or looks out of the folder or at this computer's servers", async () => {

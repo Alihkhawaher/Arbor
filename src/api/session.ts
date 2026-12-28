@@ -12,7 +12,7 @@ export type State = "idle" | "working" | "waitsForYou" | "waitsForOthers" | "fai
 export type Mode = "plan" | "act";
 /**
  * Whether tools ask first. Only the user changes it, on the page: no tool, setting, file or link can. Bypass stays over a
- * restart, sealed, for the sessions that the user themself put into it. What still asks in Bypass: `Need.always`. Secure asks as Auto does, stays over
+ * restart, sealed, for the sessions that the user themself put into it. What still asks in Bypass: `Need.final`. Secure asks as Auto does, stays over
  * a restart, and refuses what leads out of the session's folder: `Need.beyond`, and all that `engine/secure.ts` names.
  */
 export type Asking = "auto" | "bypass" | "secure";
@@ -73,7 +73,7 @@ export interface SessionInfo {
 	turn?: number; // How long its last turn took, in ms, without the time in which it waited for the user. Missing: not known.
 	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
-	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
+	queued: { id: string; text: string; by?: Origin["by"] }[]; // Messages that wait for the running turn's next step. `by`: whose, when not the user's.
 	adviser?: true; // A stronger model that was asked for advice: it has no tools, no rules and no folder of the user's, only what was written to it.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
 }
