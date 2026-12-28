@@ -139,7 +139,7 @@ test("a hook can have the user asked, in Bypass too, but can't allow what would 
 		const it = await kit([call("edit"), done], [edit], { commands });
 		put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog(), "decide", decision)] }] });
 		const id = await it.start("Go", { asking });
-		await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+		if (asking === "auto") await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
 		await until(async () => (await it.tools(id)).some(({ ask }) => ask?.type === "approval"));
 		const item = await it.waits(id);
 		expect(item.ask?.type === "approval" && item.ask.why).toEqual([decision === "ask" ? "A hook wants you to look at it: Because." : "It changes a file"]);
@@ -263,7 +263,7 @@ test("nothing of a project's file runs unasked: a no, a yes, a change, and the u
 	const file = ofProject(it.folder);
 	const [log, own] = [newLog(), newLog()];
 	put(file, { Stop: [{ hooks: [hook(log)] }] });
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	const item = await it.waits(id);
 	expect(it.models.requests).toHaveLength(0);
 	expect(item.ask?.type === "question" && item.ask.options).toEqual(["Run them", "Not now"]);
@@ -399,8 +399,10 @@ test("a guard that can't do its work: the user is asked about the call, in Bypas
 	const both = { calls: [...call("edit", { path: "b" }).calls, ...call("edit", { path: "c" }).calls] };
 	const it = await kit([call("edit"), call("edit"), both, call("edit"), done, call("edit"), done], [edit], { commands });
 	put(ofProject(it.folder), { PreToolUse: [{ hooks: [slow, broken, hook(newLog())] }] });
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	// With a yes they are the user's own guards, and ask in Bypass too.
+	await it.backend.change(id, { asking: "bypass" });
 	// One question for both, with what went wrong.
 	const first = await approval(it, id);
 	expect(first.why).toEqual([
@@ -445,7 +447,7 @@ test("a yes counts for the shell it was given in: after a change of it Arbor ask
 	const edit = tool("edit");
 	const it = await kit([call("edit"), done, call("edit"), done, call("edit"), done, call("edit"), done], [edit], { commands });
 	put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog())] }] });
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
 	await it.rests(id);
 	const go = () => it.backend.send(id, { text: "Go", files: [] });
@@ -467,7 +469,7 @@ test("a yes counts for the shell it was given in: after a change of it Arbor ask
 	expect([shells.given, edit.ran.length]).toEqual([["powershell", "powershell"], 2]);
 	// Another session, and a yes: then it counts for both.
 	shells.now = "bash";
-	const other = await it.start("Go", { asking: "bypass" });
+	const other = await it.start("Go");
 	await it.backend.answer(other, (await it.waits(other)).id, { type: "question", text: "Run them" });
 	await it.rests(other);
 	expect(shells.given).toEqual(["powershell", "powershell", "bash"]);
@@ -478,7 +480,7 @@ test("the shell changes in the middle of a turn: the next call waits for a yes",
 	const edit = tool("edit", { run: async () => ((shells.now = "bash"), { ok: true, text: "" }) });
 	const it = await kit([call("edit"), call("edit", { path: "b" }), done], [edit], { commands });
 	put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog())] }] });
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	const { id: first } = await it.waits(id);
 	await it.backend.answer(id, first, { type: "question", text: "Run them" });
 	await until(() => edit.ran.length === 1);
@@ -547,7 +549,7 @@ async function withScript(turns: Turns, changes = ["src/a.ts"]) {
 test("a script that a hook runs belongs to the yes: once changed, the call waits until the user has said yes again", async () => {
 	const looks = { calls: [...call("look").calls, ...call("look", { path: "b" }).calls] };
 	const { it, look, log, change, question, answer, ran } = await withScript([call("look"), call("edit"), looks, done, call("look"), done]);
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	const first = await question(id);
 	expect(first.text).toContain(`\n\nFiles they name:\n${join(".arbor", "check.cjs")}`);
 	await answer(id, first.item, "Run them");
@@ -582,11 +584,11 @@ const HELD = "A guard you agreed to doesn't run";
 const whyOf = ({ ask }: ToolItem) => (ask?.type === "approval" ? ask.why.join("\n") : "");
 const no = { ...yes, yes: false, words: "Leave it." };
 
-test("a guard that had a yes and is held back: each call it is for asks, in Bypass and in the sessions it starts too", async () => {
+test("a guard that had a yes and is held back: each call it is for asks, in the sessions it starts too", async () => {
 	const looks = [call("look"), call("look", { path: "b" })];
 	const { it, look, log, path, question, answer, ran } = await withScript([call("edit"), ...looks, done, looks[0], done, looks[0], done, call("edit"), done, ...looks]);
 	const old = readFileSync(path, "utf8");
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	const first = await question(id);
 	expect(first.text).not.toContain("Without a yes");
 	await answer(id, first.item, "Run them");
@@ -629,7 +631,7 @@ test("a guard that had a yes and is held back: each call it is for asks, in Bypa
 	// A session it starts asks the same, and waits for as long as nobody is there.
 	await it.backend.send(id, { text: "Go", files: [] });
 	await it.rests(id);
-	const child = await it.start("Go", { parent: id, asking: "bypass" });
+	const child = await it.start("Go", { parent: id });
 	await answer(child, (await question(child)).item, "Not now");
 	await approval(child);
 	await sleep(50);
@@ -638,7 +640,7 @@ test("a guard that had a yes and is held back: each call it is for asks, in Bypa
 
 test("a guard that never had a yes is simply off", async () => {
 	const { it, look, question, answer, ran } = await withScript([call("look"), done]);
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	await answer(id, (await question(id)).item, "Not now");
 	await it.rests(id);
 	expect([look.ran.length, ran.length]).toEqual([1, 0]);
@@ -704,14 +706,14 @@ test("a call that changes a script of the hooks runs while no hook does, here an
 	const it = await kit([both, back, done, call("write"), call("edit", { to: "new" }), done, done], [write, edit], { commands: slow });
 	put(ofProject(it.folder), { PreToolUse: [{ matcher: "write", hooks: [{ type: "command", command: `"${process.execPath}" .arbor/check.cjs` }] }] });
 	writeFileSync(join(it.folder, ".arbor", "check.cjs"), script("old"));
-	const id = await it.start("Go", { asking: "bypass" });
+	const id = await it.start("Go");
 	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
 	await it.rests(id);
 	expect(read(log)).toEqual(["old"]);
 	expect(order.splice(0)).toEqual(["hook", "hook's end", "edit", "edit"]);
-	const other = await it.start("Go", { asking: "bypass" });
+	const other = await it.start("Go");
 	await until(() => order.length === 1);
-	const third = await it.start("Go", { asking: "bypass" });
+	const third = await it.start("Go");
 	await Promise.all([it.rests(other), it.rests(third)]);
 	expect(read(log)).toEqual(["old", "old"]);
 	expect(order).toEqual(["hook", "hook's end", "edit"]);
@@ -991,4 +993,63 @@ test("what waited when a turn failed goes in with the next one, after a hook has
 	expect(given.seen).toEqual(["One", "Two", "Three"]);
 	expect(said(it.models.requests[1])).toMatch(/Two.*Three/);
 	expect(it.copies.filter((what) => what.startsWith("make"))).toHaveLength(3);
+});
+
+test("in Bypass hooks run without a question, also changed ones, and no yes is kept: Auto asks as before", async () => {
+	const { it, look, log, change, question } = await withScript([call("look"), done, call("look"), done]);
+	const allowed = join(it.data, "hooks-allowed.json");
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	change();
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	expect([look.ran.length, read(log).length, new Set(read(log)).size]).toEqual([2, 2, 2]);
+	expect((await it.tools(id)).some(({ tool }) => tool === "hooks")).toBe(false);
+	expect(existsSync(allowed) ? JSON.parse(readFileSync(allowed, "utf8")) : {}).toEqual({});
+	const auto = await it.start("Go");
+	expect((await question(auto)).text).toContain("are new to you or were changed");
+	expect(read(log)).toHaveLength(2);
+	await it.backend.stop(auto);
+	await it.rests(auto);
+	// The same session, back in Auto.
+	await it.backend.change(id, { asking: "auto" });
+	await it.backend.send(id, { text: "Go", files: [] });
+	await question(id);
+	expect(read(log)).toHaveLength(2);
+});
+
+test("a switch to Bypass answers the question of that session alone, and a no from before still counts", async () => {
+	const { it, look, log, question, answer } = await withScript([call("look"), done, call("look"), done, done]);
+	const allowed = join(it.data, "hooks-allowed.json");
+	const [id, other] = [await it.start("Go"), await it.start("Go")];
+	await question(id);
+	await question(other);
+	await it.backend.change(id, { asking: "bypass" });
+	await it.rests(id);
+	expect([look.ran.length, read(log).length]).toEqual([1, 1]);
+	expect(existsSync(allowed) ? JSON.parse(readFileSync(allowed, "utf8")) : {}).toEqual({});
+	await answer(other, (await question(other)).item, "Not now");
+	await it.rests(other);
+	await it.backend.change(other, { asking: "bypass" });
+	await it.backend.send(other, { text: "Go", files: [] });
+	await it.rests(other);
+	expect(read(log)).toHaveLength(1);
+});
+
+test("a project's guard that nobody said yes to and that fails holds nothing up in Bypass: the chat says so once", async () => {
+	const broken = hook(newLog(), "fail", "Cannot find module x");
+	const edit = tool("edit");
+	const { commands } = runner();
+	const it = await kit([call("edit"), call("edit"), done, call("edit"), done], [edit], { commands });
+	put(ofProject(it.folder), { PreToolUse: [{ hooks: [broken] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	expect(edit.ran).toHaveLength(2);
+	const told = await notes(it, id);
+	expect([told.length, told[0].includes("Cannot find module x")]).toEqual([1, true]);
+	// The user's own file is theirs without a yes.
+	put(join(it.data, "hooks.json"), { PreToolUse: [{ hooks: [broken] }] });
+	await it.backend.send(id, { text: "Go", files: [] });
+	expect((await approval(it, id)).why).toHaveLength(1);
+	expect(edit.ran).toHaveLength(2);
 });
