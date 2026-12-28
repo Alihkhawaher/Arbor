@@ -117,7 +117,7 @@ An agent can begin others. A **sub session** has a task, a chat and, if you like
 - On a server of your own they share its speed.
 - All stand in the side bar below their parent. Open one, read along, write into it.
 
-**A stronger model for advice**: `/advisor` and a question. That model gets the question and nothing else: no files, no tools, no chat. Which one it is, you choose once; the settings have it, too. So a small model at home does the work, and a large one helps where it is stuck. The task *Ask a stronger model* shows it.
+**A stronger model for advice**: `/advisor` and a question. Your agent writes it out so that it can be understood by itself, and the other model gets that and nothing else: no files, no tools, no chat. Which one it is, you choose once; the settings have it, too. So a small model at home does the work, and a large one helps where it is stuck. The task *Ask a stronger model* shows it.
 
 ## The web
 

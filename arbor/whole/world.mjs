@@ -212,7 +212,7 @@ export class World {
 		const path = join(this.project, file)
 		const script = `$bin = (New-Object -ComObject Shell.Application).NameSpace(10); $n = 0
 			foreach ($one in @($bin.Items())) { if ((Join-Path $one.ExtendedProperty('System.Recycle.DeletedFrom') $one.Name) -eq '${path}') { Remove-Item -LiteralPath $one.Path -Force; $n++ } }; $n`
-		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true }))
+		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 60_000, windowsHide: true }))
 	}
 
 	/** What is wrong with the list of MCP servers, if anything: each has to be one of ours, or an address that leads nowhere. */

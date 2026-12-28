@@ -1,0 +1,277 @@
+/** Steps in VS Code that more than one try-out has: `thirteen.mjs` for a release, `sandbox.mjs` on a fresh Windows. Each throws when it isn't as it should be. */
+
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { call } from "./calls.mjs"
+import { must } from "./code.mjs"
+import { WORDS } from "./hand.mjs"
+import { until, wait } from "./page.mjs"
+
+export const flat = (text) => text.replace(/\s+/g, " ").trim()
+
+/** `shot` takes a picture of the window by its name. `me.page` is the tab that is worked in. */
+export function stepsIn({ w, code, shot }) {
+	const me = { page: null }
+	const all = () => me.page.text()
+	/** The dialog's words. */
+	const dialog = async () => flat(await me.page.look("dialog", undefined, "([one]) => one?.element.innerText ?? ''"))
+	const fresh = async () => {
+		await code.command("Arbor: New Session")
+		me.page = await code.shows("Tasks to try")
+	}
+	const put = async (text) => {
+		await me.page.fill(WORDS.message, text)
+		await me.page.key("Enter")
+	}
+
+	/** Sends this, says yes to what is asked, and tells what that was. */
+	me.tell = async (text, turns, answer) => {
+		const asked = []
+		w.server.script(text, [...turns, { say: answer }])
+		await put(text)
+		await until(answer, async () => {
+			if (await me.page.has("button", WORDS.allow)) {
+				await wait(700)
+				asked.push(flat(await me.page.look(".ask, [class*=ask]", undefined, "(all) => all.at(-1).element.innerText")).slice(0, 300))
+				await me.page.click("button", WORDS.allow)
+				await wait(500)
+			}
+			return (await all()).includes(answer)
+		}, 60_000)
+		return asked
+	}
+	me.begin = async (text, turns, answer) => (await fresh(), me.tell(text, turns, answer))
+	me.bypass = async () => {
+		await fresh()
+		await me.page.click("radio", WORDS.bypass)
+		await wait(600)
+	}
+	me.checked = (name, page = me.page) => page.look("radio", name, "(all) => all.some(({ element }) => element.ariaChecked === 'true' || element.checked)")
+	/** What the last tool gave the model. */
+	me.result = () => w.server.requests.at(-1).body.messages.filter(({ role }) => role === "tool").map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))).at(-1)
+	/** The page that this command opens. */
+	me.opened = async (command, ready) => {
+		await code.command(command)
+		return until(command, async () => { const at = await code.tab(); return (await ready(at).catch(() => false)) && at }, 30_000)
+	}
+	/** Sends this, waits for a question with this button, presses it, and gives the question's words. */
+	me.answered = async (text, turns, answer, button, name) => {
+		w.server.script(text, [...turns, { say: answer }])
+		await put(text)
+		await until(`a question with ${button}`, () => me.page.has(".ask button", button), 60_000)
+		await wait(700)
+		const words = flat(await me.page.run("[...document.querySelectorAll('.ask')].at(-1).innerText"))
+		await shot(name)
+		await me.page.click(".ask button", button)
+		await me.page.sees(answer, 60_000)
+		return words
+	}
+	/** The folder of the session that was changed last. */
+	me.folder = () => readFileSync(join(w.data, "sessions/list.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line).kept).filter(Boolean).at(-1).folder
+
+	/** The first page, as a new user finds it. */
+	me.first = async () => {
+		await code.command("Arbor: New Session")
+		me.page = await code.shows("Connect your model")
+		await shot("first-page")
+		const found = { full: await me.checked("Full"), folder: (await all()).includes("Folder for new sessions") }
+		must(found.full && found.folder, found)
+		return "Web search is on Full, and the folder for new sessions stands there"
+	}
+	/** The made-up server by its address and key, its model, and without another click the first message. */
+	me.connect = async () => {
+		const { page } = me
+		await page.fill(/address/i, w.server.url)
+		await page.key("Enter")
+		await until("it wants a key", () => page.has("textbox", /key/i), 15_000)
+		await page.fill(/key/i, w.server.key)
+		await page.key("Enter")
+		await until("the models", () => page.has("choice", "Model"), 20_000)
+		await page.choose("Model", "birch-small")
+		await until("the message box", () => page.has("textbox", WORDS.message), 20_000)
+		await shot("ready")
+		w.server.script("Say hello", { say: "Hello from the made-up model." })
+		await put("Say hello")
+		me.page = await code.shows("Hello from the made-up model.")
+		await shot("first-answer")
+		must(!(await me.page.has(".ask")), "Something was asked")
+	}
+
+	/** Back by the window: only the chat, chat and files, and Undo of both. */
+	me.rewind = async () => {
+		const found = {}, first = "Write one line for me", there = async () => (await all()).includes("The line is there.")
+		await me.begin(first, [{ calls: [call("write_file", { file_path: "made-up-line.txt", content: "a line\n" })] }], "The line is there.")
+		const file = join(me.folder(), "made-up-line.txt")
+		must(existsSync(file), `It wasn't written: ${file}`)
+		const window = async () => {
+			await put("/rewind")
+			await me.page.click("dialog button", first)
+			await until("what goes back", async () => /made-up-line\.txt/.test(await dialog()), 10_000)
+		}
+		/** It is undone at once, or after a window when something stays as it is. */
+		const undo = async () => {
+			await me.page.click("button", "Undo")
+			await wait(1000)
+			if (await me.page.has("dialog")) found.window = (await dialog()).slice(0, 200), await me.page.click("dialog button", "Undo")
+			await until("the chat is back", there, 15_000)
+		}
+		await window()
+		found.words = (await dialog()).slice(0, 300)
+		await shot("rewind")
+		await me.page.click("dialog button", "Only the chat")
+		await until("the chat went back", async () => !(await there()), 15_000)
+		found.kept = existsSync(file)
+		await undo()
+		await window()
+		await me.page.click("dialog button", "Chat and files")
+		await until("the chat and the file went back", async () => !existsSync(file) && !(await there()), 15_000)
+		await shot("gone-back")
+		await undo()
+		await until("the file is back", () => existsSync(file), 15_000)
+		must(found.kept && /goes away/.test(found.words), found)
+		return "The chat alone, then chat and file; Undo brought both back"
+	}
+
+	/** The list after a slash, `/help`, and `/models` with its list. */
+	me.slash = async () => {
+		await fresh()
+		await me.page.fill(WORDS.message, "/")
+		await until("the list", () => me.page.has("option", "/help"), 10_000)
+		const list = await me.page.names("option")
+		await shot("slash")
+		await me.page.fill(WORDS.message, "/help")
+		await until("the list for it", () => me.page.has("option", "/help"), 10_000)
+		await me.page.key("Enter")
+		await until("the help", async () => /What can follow a slash/.test(await dialog()), 10_000)
+		await shot("help")
+		await me.page.click("dialog button", /^Close/)
+		await me.page.fill(WORDS.message, "/models")
+		await until("the list for that", () => me.page.has("option", "/models"), 10_000)
+		await me.page.key("Enter")
+		await until("the models", () => me.page.has("option", "birch-large"), 10_000)
+		await shot("models")
+		await me.page.key("Escape")
+		must(["/advisor", "/models", "/rewind"].every((name) => list.some((one) => one.startsWith(name))), list)
+	}
+
+	/** `/advisor`: the agent writes the question, the user chooses who gets it, once, and that one gets nothing else. */
+	me.adviser = async () => {
+		const question = "Does fur felt or wool felt keep its shape for longer?", advice = "Fur felt lasts longer.", before = "Tell me of two felts"
+		await me.begin(before, [], "There are fur felt and wool felt.")
+		const folder = me.folder()
+		// Its first try is sent back once, with what an adviser isn't to get.
+		const asks = { calls: [call("arbor", { command: `/advisor ${question}` })] }
+		w.server.script("/advisor Which felt", [asks, asks, { say: "I have asked." }])
+		w.server.script(question, { say: advice })
+		w.server.script(advice, { say: "So we take fur felt." })
+		await put("/advisor Which felt")
+		const choice = '.ask [role="combobox"]'
+		await until("the choice of a model", () => me.page.has(choice), 30_000)
+		await me.page.click(choice)
+		await me.page.click("option", "birch-large")
+		await me.page.click(".ask button", "Take this one")
+		await me.page.sees("So we take fur felt.", 60_000)
+		await shot("adviser")
+		const asked = w.server.of(question).find(({ body }) => !body.tools?.length)
+		must(asked?.body.model === "birch-large" && !asked.raw.includes(before) && !asked.raw.includes(JSON.stringify(folder).slice(1, -1)), asked?.raw.slice(0, 400) ?? "The adviser was never asked")
+	}
+
+	/** What waits for the next step goes in at once. */
+	me.sendNow = async () => {
+		await fresh()
+		w.server.script("Tell a slow story", [{ say: "It was a dark night, and it was long.", hold: "say" }])
+		w.server.script("Make it short", [{ say: "The end." }])
+		await put("Tell a slow story")
+		await until("the story hangs", () => w.server.holding() > 0, 20_000)
+		await put("Make it short")
+		await me.page.sees("Goes in at the next step", 10_000)
+		await shot("waits")
+		const begun = Date.now()
+		await me.page.click("link", "Send now")
+		await me.page.sees("The end.", 20_000)
+		must(!(await all()).includes("Goes in at the next step"), "It still waits")
+		return `${Date.now() - begun} ms`
+	}
+
+	/** Pastes a made-up picture by the page's own event: the clipboard is the user's, and stays as it is. Gives what tells its file. */
+	me.paste = async () => {
+		await fresh()
+		await me.page.look("textbox", WORDS.message, `async ([{ element }]) => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 200 }), pen = canvas.getContext("2d")
+			pen.fillStyle = "#dfe8dc"; pen.fillRect(0, 0, 320, 200)
+			const blob = await new Promise((done) => canvas.toBlob(done, "image/png")), data = new DataTransfer()
+			data.items.add(new File([blob], "made-up hat.png", { type: "image/png" }))
+			element.focus()
+			element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+		}`)
+		const chip = () => me.page.run("document.querySelector('.file-chip.seen')?.dataset.file ?? ''")
+		await until("the picture in the box", chip, 15_000)
+		return chip
+	}
+	/** Sends the picture that is in the box: it has to be with the model. */
+	me.sendPicture = async () => {
+		await me.tell("What is on this picture?", [], "A green field.")
+		await shot("picture-sent")
+		must(/data:image\//.test(w.server.of("What is on this picture?").at(-1).raw), "No picture went to the model")
+	}
+
+	/** `show_media` and `show_visual`, in the session that is open. */
+	me.shown = async () => {
+		const folder = me.folder()
+		writeFileSync(join(folder, "made-up-dot.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"))
+		writeFileSync(join(folder, "made-up-page.html"), `<!doctype html><title>Made-up page</title><body style="background:#dfe8dc"><h1>Hats of the week</h1>`)
+		const asked = await me.tell("Show me both", [{ calls: [call("show_media", { paths: ["made-up-dot.png"], caption: "A made-up dot" })] }, { calls: [call("show_visual", { url: "made-up-page.html", caption: "The hats of the week" })] }], "There they are.")
+		const pictures = await until("both in the chat", async () => {
+			const found = await me.page.run("[...document.querySelectorAll('button.picture img')].map((one) => [one.alt, one.naturalWidth])")
+			return found.length >= 2 && found.every(([, width]) => width > 0) && found
+		}, 15_000)
+		await shot("shown")
+		must(!asked.length, asked)
+		return pictures.map(([name]) => name).join(", ")
+	}
+
+	/** The chat that is open, as a file, by VS Code's own box. `words` have to stand in it. */
+	me.save = async (file, words) => {
+		const box = "document.querySelector('.quick-input-widget')?.checkVisibility()"
+		await me.page.click("button", "This session")
+		await me.page.click("item", WORDS.saveChat)
+		await until("the form", () => me.page.has("dialog button", "Save"), 10_000)
+		await me.page.click("dialog button", "Save")
+		await until("VS Code's question where to", () => code.window.run(`${box} && document.querySelector('.quick-input-widget input').value.endsWith('.md')`), 15_000)
+		await code.window.key("Control+a")
+		await code.window.send("Input.insertText", { text: file })
+		await wait(700)
+		await shot("save")
+		await code.window.key("Enter")
+		const text = await until("the file", () => existsSync(file) && readFileSync(file, "utf8"), 15_000)
+		must(words.every((one) => text.includes(one)), text.slice(0, 400))
+		return `${text.length} characters`
+	}
+
+	/** The bell, its page and What's new. `version`: what runs; `isNew`: there was no Arbor before, so it has nothing to say of a new version. */
+	me.bell = async (version, isNew) => {
+		const found = {}, wants = (text) => [text.includes(`Arbor is now ${version}`) !== isNew, text.includes("Take your time")]
+		await fresh()
+		w.server.script("Take your time", [{ say: "I took my time.", hold: "start" }])
+		await put("Take your time")
+		await until("it works", () => w.server.holding() > 0, 20_000)
+		await me.opened("Arbor: Settings", (at) => at.has("textbox", "Find a setting"))
+		w.server.release()
+		const side = await code.side()
+		await until("a number at the bell", () => side.has("button", /^Notifications, \d+ new/), 20_000)
+		await side.click("button", /^Notifications/)
+		await until("the list of the bell", () => side.has("button", "See all"), 10_000)
+		await wait(500)
+		await shot("bell")
+		found.list = wants(flat(await side.text()))
+		await side.click("button", "See all")
+		found.page = wants(flat(await (await code.shows("Mark all as seen")).text()))
+		await shot("notifications")
+		await side.click("button", /what's new$/)
+		const told = flat(await (await code.shows(`This is Arbor ${version}.`)).text())
+		found.news = ["Start here: learn Arbor", "5.0.12", "Read the guide"].map((words) => told.includes(words))
+		await shot("news")
+		must(Object.values(found).flat().every(Boolean), found)
+	}
+	return me
+}

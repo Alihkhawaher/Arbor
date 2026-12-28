@@ -8,7 +8,7 @@
 - **Web search from the first start.** Off, Basic or Full, with nothing else to set up.
 - **Back to an earlier message**, with the files or only the chat, chosen each time. You see before what stays as it is, and can undo it.
 - **A bell** for what finished, failed or waits for you while you looked elsewhere, with a page for all of it.
-- **Ask a stronger model.** `/advisor` sends one question to a model of your choice. It gets no files and no chat.
+- **Ask a stronger model.** With `/advisor` your agent asks a model of your choice one question. That model gets no files and no chat.
 - **How much a model thinks** is chosen beside its name, from the levels that it has.
 - **A look for keys and private data** before a project goes to a public place, and before a question goes to an adviser.
 - **Turn a website into a connector**, a ready task that practises on a made-up shop first.
