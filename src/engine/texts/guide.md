@@ -150,4 +150,4 @@ The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of 
 
 ## What stays with you
 
-Chats, settings and the vault are in the folder `.arbor` in your home folder. The model's provider gets the chat, and a page or service gets what you send it. Nobody counts what you do. Before a project goes to a public place, and before a question goes to an adviser, Arbor looks for keys and private data in it. You can look yourself: *Look for private things…* in the project's menu.
+Chats, settings and the vault are in the folder `.arbor` in your home folder. The model's provider gets the chat, and a page or service gets what you send it. Nobody counts what you do. Before a project goes to a public place, and before a question goes to an adviser, Arbor looks for keys and private data in it. You can look yourself: *Look for private things* in the project's menu.
