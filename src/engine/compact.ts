@@ -3,7 +3,7 @@
  * for the model. The chat keeps every item.
  */
 
-import { type ContextUse, ModelError, type ModelInfo, type ModelMessage } from "../api";
+import { type ContextUse, ModelError, type ModelInfo, type ModelMessage, OWN } from "../api";
 import type { Core } from "./engine";
 import { type Entry, type Head, idOf, isGiven, type Log, type Row } from "./log";
 import { minuteOf } from "./prompt";
@@ -86,16 +86,27 @@ export function contextUse(core: Core, talk: Talk, log: Log, window: number): Co
 		else parts.answers += entrySize(entry);
 	}
 	for (const key of Object.keys(parts) as (keyof typeof parts)[]) parts[key] = Math.round(parts[key] * scale);
-	const most = Number.isFinite(limit) ? Math.round(Math.max(0, limit - headSize(log) * scale) / 4) : 0;
-	return { window, compactAt: Number.isFinite(limit) ? Math.round(limit) : 0, least, stays: Math.min(MOST_KEPT, most), mostStays: most, parts };
+	const { stays, most } = Number.isFinite(limit) ? staying(core, talk.id, Math.max(0, limit - headSize(log) * scale)) : { stays: 0, most: 0 };
+	return { window, compactAt: Number.isFinite(limit) ? Math.round(limit) : 0, least, stays: Math.round(stays), mostStays: Math.round(most), parts };
+}
+
+/**
+ * How much of the chat's end stays word for word when the older part is put away, and the most that can, in tokens. `space`: what there is
+ * beside the head. The server reads anew what stays: without a wish of the user's it is what that one reads in half a minute, but never
+ * less than 30,000 where a quarter of the room is as much, and never more than that quarter.
+ */
+function staying(core: Core, id: string, space: number): { stays: number; most: number } {
+	const most = space / 2;
+	const own = core.store.session(id).stays || Number(core.setting(OWN.stays));
+	return { most, stays: own ? Math.min(own, most) : Math.min(Math.max(KEPT_AT_LEAST, core.store.readSpeed(id) * READ_FOR), space / 4) };
 }
 
 // ---- Making it shorter
 
 export type CompactWhy = "asked" | "full" | "tooLong";
 
-/** What stays word for word is read anew by the server: a quarter of the room beside the head, and never more than this. */
-const MOST_KEPT = 30_000;
+const KEPT_AT_LEAST = 30_000;
+const READ_FOR = 30; // Seconds.
 const LONGEST_SUMMARY = 12_000;
 const SHORTEST_SUMMARY = 1_500;
 /** Of a result, for a summary by a model that can't read all of it. */
@@ -142,8 +153,10 @@ export class Compactor {
 		// A server that refuses the chat as too long shows how large its window really is. Until then one that nobody knows is large enough.
 		const window = why === "tooLong" ? Math.min(context || before, before) : context || before * 2;
 		const limit = Math.min(limitOf(turn, window), window);
-		const share = Math.min(spaceIn(turn, limit), before) / 4;
-		const room = Math.min(MOST_KEPT, share) / talk.scale;
+		const space = Math.min(spaceIn(turn, limit), before);
+		const share = space / 4;
+		const { stays } = staying(turn.core, talk.id, space);
+		const room = stays / talk.scale;
 		const older = (than: number) => chat.entries.filter((entry) => idOf(entry) < than && entry.t !== "note");
 		let from = cutAt(chat, room);
 		let gone = older(from);
@@ -155,8 +168,8 @@ export class Compactor {
 		const rows = () => this.#rows(from);
 		const cuts = (chat.compacted?.cuts ?? 0) + 1;
 		const plan = !rowsIn(chat, () => false).some(({ as, id }) => as === "plan" && id >= from);
-		// The note is a third of the room at most and what stays a quarter, so there is some left to work in.
-		const note = slides ? slideNote(cuts, from, said(), rows(), { most: (share * 4) / 3 / talk.scale, share: share / talk.scale, plan, earlier: chat.compacted?.way ? null : chat.compacted, end }) : "";
+		// The note is a third of the room at most and what stays a quarter, or a half with a quarter for the note, so there is some left to work in.
+		const note = slides ? slideNote(cuts, from, said(), rows(), { most: Math.min((share * 4) / 3, (space - stays) / 2) / talk.scale, share: share / talk.scale, plan, earlier: chat.compacted?.way ? null : chat.compacted, end }) : "";
 		// A summary of a few words would be longer than they are, and a cut that frees little would soon be followed by the next.
 		const frees = (sum(gone) + (slides ? sizeOf(chat.compacted?.text ?? "") - sizeOf(note) : 0)) * talk.scale;
 		if (!gone.length || (slides && frees <= 0) || (why === "full" && frees < (slides ? Math.max(share * 0.6, 1) : limit / 10))) {

@@ -18,6 +18,10 @@ export const SETTINGS: Setting[] = [
 		help: "Then the model gets a summary in place of the older part. The chat itself keeps everything.",
 	},
 	{
+		key: OWN.stays, page: "Models", label: "What stays of a chat made shorter", default: 0, kind: { type: "number", min: 0, max: 1_000_000, step: 5000, unit: "tokens" },
+		help: "So much of its newest part stays word for word, at most half of the room, and the server reads it anew. 0: by how fast it reads. Each session can have its own.",
+	},
+	{
 		key: OWN.folder, page: "Sessions", label: "Folder for new sessions", kind: { type: "folder" }, default: "",
 		help: "A new session without a project gets a folder of its own in it, named after its first words. Empty: the folder \"Arbor\" in your own one.",
 	},

@@ -32,7 +32,7 @@ interface Call {
 	asking?: Asking; // As it was then.
 	context: ToolContext;
 }
-type End = Pick<ResultEntry, "state" | "text" | "refusedBy"> & Partial<Pick<ToolResult, "files" | "session" | "left">>;
+type End = Pick<ResultEntry, "state" | "text" | "refusedBy"> & Partial<Pick<ToolResult, "files" | "session" | "left" | "show">>;
 /** Why a call may not run: what the model is told, and who says so. */
 type No = { text: string; refusedBy: NonNullable<ToolItem["refusedBy"]> };
 
@@ -373,7 +373,7 @@ export class Calls {
 				// Another program has it open: its path stays.
 			}
 			files.push(kept ?? file);
-			if (kept) media.push(kept);
+			if (kept && !end.show) media.push(kept);
 		}
 		this.#details.delete(call.item);
 		const { at, title, detail, detailKind, to } = shown;
@@ -382,7 +382,7 @@ export class Calls {
 		turn.add({
 			t: "result", id: call.item, at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
 			title, detail, detailKind, text: text + more, media, files, session: end.session ?? null,
-			...(to && { to }), ...(end.left && { left: end.left }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
+			...(to && { to }), ...(end.left && { left: end.left }), ...(end.show && { show: end.show }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
 			...(turn.talk.outside && { outside: true }),

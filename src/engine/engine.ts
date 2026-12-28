@@ -386,6 +386,21 @@ export class Core {
 	}
 
 	/** Goes on with a turn that failed, without a new message. */
+	/** All that waits goes in at once, also what other sessions sent and the user didn't want for now. */
+	sendNow(id: string) {
+		this.follow();
+		const talk = this.talk(id);
+		if (!talk.turn && this.store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Send it there.");
+		this.collect(talk);
+		if (!talk.queue.length) return;
+		[talk.heard, talk.resting] = [0, false];
+		for (const queued of talk.queue) queued.rests = false;
+		talk.wrote?.();
+		if (talk.turn) talk.turn.sendNow();
+		else this.begin(talk);
+		this.touch(id);
+	}
+
 	again(id: string) {
 		this.follow();
 		const talk = this.talk(id);

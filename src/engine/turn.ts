@@ -80,8 +80,11 @@ export class Turn {
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
 	#asks = ""; // The provider of the last try.
-	readonly #stopper = new AbortController();
+	/** Of the step that runs now: a stop ends it for good, and what goes in at once ends it for the next one. */
+	#stopper = new AbortController();
 	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
+	#isWanted = false; // What waits is to go in at once.
+	#isLoose = false; // An answer, calls or a hook at the end run, which may be broken off for it.
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
 	/** Notes that came while an answer was written: they stand behind it in the log. */
@@ -128,6 +131,22 @@ export class Turn {
 			this.#stopped = new Set(this.talk.queue);
 		}
 		this.#stopper.abort();
+	}
+
+	/** What waits goes in at once. What runs is broken off for it, as by a stop, but the turn goes on. */
+	sendNow() {
+		this.#isWanted = true;
+		if (this.#isLoose) this.#stopper.abort();
+	}
+
+	/** This may be broken off for what is to go in at once. */
+	async #loose<T>(work: () => Promise<T>): Promise<T> {
+		this.#isLoose = true;
+		try {
+			return await work();
+		} finally {
+			this.#isLoose = false;
+		}
 	}
 
 	check() {
@@ -255,19 +274,20 @@ export class Turn {
 		}
 		let cut = 0;
 		let empty = 0;
-		for (;;) {
+		const step = async (): Promise<boolean> => {
 			this.check();
+			if (this.#isWanted) await this.#take();
 			if (this.compact) {
 				this.compact = false;
 				await this.#compactor.run("asked");
 			} else if (isFull(this, await this.model())) await this.#compactor.run("full");
-			const answer = await this.#answer();
+			const answer = await this.#loose(() => this.#answer());
 			if (answer.end === "refused") {
 				this.calls.close("Nothing was done: the answer was refused before its end.");
 				throw new Error("The model, or its provider's filter, declined to answer.");
 			} else if (answer.calls.length) {
 				[cut, empty] = [0, 0];
-				await this.calls.run(answer);
+				await this.#loose(() => this.calls.run(answer));
 				this.check();
 				if (this.halted) throw new Error(this.halted);
 			} else if (answer.end === "length") {
@@ -277,13 +297,26 @@ export class Turn {
 				if (++empty > 1) throw new Error("The model gave no answer.");
 				this.nudge(SAY_SOMETHING);
 			} else {
-				if (await this.#take()) continue;
-				const why = await this.hooks.end();
+				if (await this.#take()) return true;
+				const why = await this.#loose(() => this.hooks.end());
 				if (why !== null) this.nudge(`[A hook says that the work isn't at its end: ${why}]`);
-				else if (!(await this.#take())) return;
-				continue;
+				else return this.#take();
+				return true;
 			}
 			await this.#take();
+			return true;
+		};
+		for (;;) {
+			try {
+				if (!(await step())) return;
+			} catch (error) {
+				if (!this.#isWanted || !this.signal.aborted || this.#stopped) throw error;
+				[cut, empty] = [0, 0];
+				if (this.#retry) this.#retried(this.#retry.said);
+				this.calls.close(INTERRUPTED);
+				// Taken back meanwhile: the model goes on where it was.
+				if (!(await this.#take())) this.#goOn();
+			}
 		}
 	}
 
@@ -364,6 +397,8 @@ export class Turn {
 	async #take(first = false): Promise<boolean> {
 		const { talk } = this;
 		let got = false;
+		this.#isWanted = false;
+		if (this.signal.aborted && !this.#stopped) this.#stopper = new AbortController();
 		this.core.collect(talk);
 		for (const item of talk.uncopied.splice(0)) await this.#copy(item);
 		if (talk.next) await this.hooks.load();

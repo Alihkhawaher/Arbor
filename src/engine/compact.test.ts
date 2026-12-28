@@ -446,6 +446,23 @@ test("what stays is a quarter of the room beside the head, not of the limit", as
 	expect(kept).toBeLessThan(30_000 / 4 + 1_000);
 });
 
+test("a cut keeps as much of the newest part as the card says, also when the session wants half of the room", async () => {
+	for (const whenFull of ["summary", "slide"] as const) {
+		const it = await kit(Array(140).fill(reader(60)), [read()], { context: 400_000 });
+		const id = await it.start("Read them all.", { limit: 1, stays: 1_000_000, whenFull });
+		await it.rests(id);
+		const { stays, mostStays } = await it.backend.context(id);
+		expect(stays).toBe(mostStays);
+		const log = new Log(join(it.data, "sessions", id, "log.jsonl"));
+		const cuts = readFileSync(join(it.data, "sessions", id, "log.jsonl"), "utf8").split("\n").filter((line) => line.includes('"t":"compacted"'));
+		expect(cuts.length).toBeGreaterThan(1);
+		const { after } = log.compacted!;
+		// A quarter would be 7,500 beside the head and the note.
+		expect(after - headOf(it.models.requests.at(-1)!)).toBeGreaterThan(10_000);
+		for (const request of it.models.requests) sound(request);
+	}
+});
+
 test("the user's own words get a quarter of the room at most, the first and the newest", async () => {
 	// Two bytes a letter, so more tokens than so many letters of English.
 	const words = (n: number) => `${n}: ${"كلمة ".repeat(700)}`;

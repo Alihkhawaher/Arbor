@@ -67,6 +67,7 @@ export function makeBackend(core: Core): Backend {
 			const secure = asking === "secure" ? asking : undefined;
 			// Too low or too high is no fault: what counts is worked out where it is used.
 			if (change.limit && !(change.limit > 0)) throw new Error("A limit is a number of tokens.");
+			if (change.stays && !(change.stays > 0)) throw new Error("How much stays is a number of tokens.");
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
 			const fields = {
@@ -120,7 +121,7 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
-		sendNow: () => Promise.reject(new Error("This isn't built yet.")),
+		sendNow: async (id) => core.sendNow(id),
 		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();

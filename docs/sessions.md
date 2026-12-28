@@ -35,6 +35,8 @@ folder of its own** in `Arbor` in your own folder, or in the one you choose in t
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
   box: *Edit* takes it back into the box, *Remove* takes it away.
+- **Send now** doesn't wait for the step: the answer, the calls that run and a question that waits are broken off as by *Stop*, what was written until
+  then stays, and all that waits goes in, in its order. The same turn goes on with it. While the chat is just being made shorter, it goes in right after that.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
@@ -77,7 +79,8 @@ folder of its own** in `Arbor` in your own folder, or in the one you choose in t
     own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
     change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
     or too high to count as it stands. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
-    *Slide*, where it is taken out at once and the model can look it up. More in [turn.md](turn.md).
+    *Slide*, where it is taken out at once and the model can look it up. And there stands how much of the newest part stays word for word then, for this
+    session. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
 - **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
