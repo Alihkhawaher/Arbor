@@ -836,8 +836,10 @@ describe("the page", () => {
 		await run("document.querySelectorAll('.media .picture')[1].click()");
 		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
 		await run("document.querySelector('.media .picture').click()");
-		await browser.until("!document.querySelector('.composer')");
+		await browser.rest();
 		expect(lastCall(made, "browser.open")).toEqual(["https://seeds.example.org/hours"]);
+		// In VS Code it is a tab of its own, beside the chat.
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "p1" }]);
 	});
 
 	inPage("replies to code, a table and Arabic keep their lines; a message with them is changed in its pieces", async () => {
@@ -1227,8 +1229,7 @@ describe("the page", () => {
 		// All taken back, it is the first one again.
 		await browser.click(".composer .file-chip.seen button");
 		await browser.until("document.querySelectorAll('.sight path').length === 2");
-		await press("Take back", "document.querySelector('.dialog')");
-		await press("Take back", "document.querySelector('.dialog')");
+		for (let time = 0; time < 2; time++) await run("[...document.querySelectorAll('.dialog .foot .button')].find((each) => each.querySelector('.cut').textContent === 'Take back').click()");
 		expect(await lines()).toBe(0);
 		await press("Done", "document.querySelector('.dialog')");
 		await browser.until("document.querySelector('.composer .file-chip').dataset.file === '/made-up/assets/shelf.png'");
@@ -1236,11 +1237,23 @@ describe("the page", () => {
 	});
 
 	inPage("a picture that was sent is shown in the chat, any other file by its name", async () => {
-		await open("done", (program) => (program.chats.done = numbered([ask("Look", ["/made-up/assets/shelf.png", "/made-up/notes.txt"])])));
+		await open("done", (program) => {
+			program.chats.done = numbered([ask("Look", ["/made-up/assets/shelf.png", "/made-up/notes.txt"])]);
+			program.workspace.exist = async (_folder, paths) => paths;
+		});
 		await browser.until("document.querySelector('.mine .file-chip.seen img')");
 		expect(await run("[...document.querySelectorAll('.mine .file-chip')].map((each) => each.textContent)")).toEqual(["", "notes.txt"]);
 		await browser.click(".mine .file-chip.seen button");
 		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
+		// A picture is answered from its menu, too; a file with text isn't, as a piece of it can be marked.
+		const answered = async (name: string) => {
+			await run(`document.querySelector('.mine [data-file$="${name}"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`);
+			await browser.until("document.querySelector('[role=menu]')");
+			const found = await run("[...document.querySelectorAll('[role=menu] .item')].some((each) => each.textContent === 'Reply')");
+			await browser.key("Escape");
+			return found;
+		};
+		expect([await answered("shelf.png"), await answered("notes.txt")]).toEqual([true, false]);
 	});
 
 	inPage("Bypass is seen, Plan to Act carries the plan out", async () => {
@@ -1318,7 +1331,7 @@ describe("the page", () => {
 			program.backend.restore = async (...how) => (program.calls.push(["backend.restore", ...how]), program.change("done", { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The chat is as it was.", undo: true } }), []);
 			program.backend.undoRestore = async (...how) => (program.calls.push(["backend.undoRestore", ...how]), []);
 		});
-		const sheet = () => run<string>("document.querySelector('.rewind').innerText");
+		const sheet = () => run<string>("document.querySelector('.rewind').textContent");
 		const buttons = () => run("[...document.querySelectorAll('.dialog .foot .button > .cut')].map((each) => each.textContent)");
 		await start(found);
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
@@ -4480,7 +4493,8 @@ describe("the page", () => {
 				expect({ theme, place, poor: await run(poor) }).toEqual({ theme, place, poor: [] });
 			}
 		}
-	}, 90_000);
+		// Some 180 pages: half a second for each on a busy computer.
+	}, 180_000);
 
 	const box = "document.querySelector('.long-list > [tabindex]')";
 	const toEnd = `${box}.scrollHeight - ${box}.clientHeight - ${box}.scrollTop`;
@@ -4821,8 +4835,9 @@ describe("the page", () => {
 	inPage("beside the model stands how much it thinks: its own levels only, on or off where it has no more, nothing where it doesn't", async () => {
 		const levels = async (thinking: ModelInfo["thinking"]) => {
 			await open("done", (program) => {
-				const offered = program.backend.models;
-				program.backend.models = async (id, fresh) => (await offered(id, fresh)).map((model) => ({ ...model, thinking }));
+				// Another made-up program's: its own would ask itself.
+				const { backend } = madeUpLibrary({ page: "chat", session: "done" });
+				program.backend.models = async (id, fresh) => (await backend.models(id, fresh)).map((model) => ({ ...model, thinking }));
 			});
 			await browser.rest();
 		};

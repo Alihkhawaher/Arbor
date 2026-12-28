@@ -29,7 +29,8 @@ export function Tips() {
 			}
 		};
 		const over = (event: Event) => show(event.target, WAIT);
-		const focus = (event: Event) => (event.target as Element).matches(":focus-visible") && show(event.target, 0);
+		// What can be typed or dragged has its words beside it, and its Esc is for what it stands in.
+		const focus = (event: Event) => (event.target as Element).matches(":focus-visible:not(input)") && show(event.target, 0);
 		const hide = (event: Event) => {
 			if (!(event instanceof KeyboardEvent) || event.key === "Escape") {
 				// It is all that this Esc closes.
