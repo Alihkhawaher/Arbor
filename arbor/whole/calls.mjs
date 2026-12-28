@@ -1,6 +1,6 @@
 /** Calls as a model writes them: the only place that knows the tools' names and arguments. */
 
-const call = (tool, args) => ({ tool, args })
+export const call = (tool, args) => ({ tool, args })
 export const read = (file_path) => call("read_file", { file_path })
 export const write = (file_path, content) => call("write_file", { file_path, content })
 export const edit = (file_path, old_string, new_string) => call("edit", { file_path, old_string, new_string })

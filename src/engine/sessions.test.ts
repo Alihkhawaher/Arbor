@@ -6,6 +6,7 @@ import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, ty
 import { madeUpModels, madeUpSeals, MODEL, PROVIDER } from "../testing";
 import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
+import { GUIDE, NEWS } from "./texts";
 
 afterEach(end);
 
@@ -460,7 +461,7 @@ test("a chat of another program comes in as it was, and goes on", async () => {
 test("the tasks that come with Arbor: the recorded example without a model, the others in a folder of their own", async () => {
 	const it = await kit([{ text: "I look." }, { text: "Again." }]);
 	const all = await it.backend.templates();
-	expect(all.map(({ id }) => id).filter((id) => id !== "check-my-pc")).toEqual(["example", "check-my-linux"]);
+	expect(all.map(({ id }) => id).filter((id) => id !== "check-my-pc")).toEqual(["first-lesson", "website-to-connector", "ask-a-stronger-model", "example", "check-my-linux"]);
 	const seen = await it.backend.useTemplate("example", true);
 	expect(seen).toMatchObject({ recorded: true, state: "idle" });
 	const { items } = await it.backend.open(seen.id);
@@ -484,6 +485,29 @@ test("the tasks that come with Arbor: the recorded example without a model, the 
 	expect(readdirSync(next.folder)).toHaveLength(2);
 	expect(readFileSync(join(it.data, "tasks-earlier", "check-my-linux", "notes.md"), "utf8")).toBe("mine");
 	expect(await it.backend.projects()).toHaveLength(2);
+});
+
+test("the lesson has the guide beside it, and every heading and task that a text names is there", async () => {
+	const it = await kit([{ text: "Let's begin." }]);
+	const lesson = await it.backend.useTemplate("first-lesson", false);
+	await it.rests(lesson.id);
+	expect(lesson).toMatchObject({ title: "Start here: learn Arbor", asking: "auto" });
+	expect(readFileSync(join(lesson.folder, "GUIDE.md"), "utf8")).toBe(GUIDE);
+	const titles = (await it.backend.templates()).map(({ title }) => title);
+	const prompt = readFileSync(join(import.meta.dirname, "templates/first-lesson/prompt.md"), "utf8");
+	for (const text of [GUIDE, prompt]) for (const title of ["Turn a website into a connector", "Ask a stronger model"]) expect([text.includes(`*${title}*`), titles.includes(title)]).toEqual([true, true]);
+	expect(GUIDE).toContain(`*${titles[0]}*`);
+	expect(GUIDE).toContain("\n## The first time\n");
+});
+
+test("the news begin with the version that is built, and no line of them gets lost", () => {
+	const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
+	expect(NEWS[0].version).toBe(version);
+	expect(NEWS.length).toBeGreaterThan(3);
+	const lines = NEWS.flatMap(({ fresh, better, fixed }) => [...fresh, ...better, ...fixed]);
+	expect(lines).toEqual(readFileSync(join(import.meta.dirname, "texts/news.md"), "utf8").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2)));
+	for (const line of lines) expect(line).toMatch(/^\*\*.+\*\*.+\.$/);
+	for (const { version, day, fresh, better, fixed } of NEWS) expect([/^\d+\.\d+\.\d+$/.test(version), /^20\d\d-\d\d-\d\d$/.test(day), fresh.length + better.length + fixed.length > 0]).toEqual([true, true, true]);
 });
 
 test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {

@@ -10,6 +10,7 @@ import { openExtras } from "../extras";
 import { models } from "../models";
 import { openTools } from "../tools";
 
+export { GUIDE, NEWS } from "../engine";
 export { oldFolder } from "./old";
 
 export interface Given extends Omit<ConnectGiven, "files"> {
