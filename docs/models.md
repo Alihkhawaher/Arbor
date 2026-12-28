@@ -52,7 +52,8 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
   its server finds what it has read. What a request took from there stands in its numbers.
 - **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for
   that and shows it. For other servers the speeds are measured and marked with "about"; an answer that was too short to measure
-  shows none.
+  shows none. How fast a server reads, for what depends on it, comes from the last requests to that model
+  (`readSpeed` in `src/engine/store.ts`).
 - **Pictures and files** go along when the model takes that kind; else a line says what was there. When they are too many for a
   request, the oldest are left out, half of them at a time, so that the cache breaks seldom.
 - **A refused picture or file.** The failure names the files it may be about: the one whose place the server gives, or all that were
