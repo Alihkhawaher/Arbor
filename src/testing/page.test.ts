@@ -1755,14 +1755,20 @@ describe("the page", () => {
 	});
 
 	inPage("a session that is in front is seen, also when its state changes", async () => {
-		await open("winter");
-		await wait(400);
-		expect(lastCall(made, "notices.seen")).toEqual([{ session: "winter" }]);
 		const count = () => made.calls.filter(([call]) => call === "notices.seen").length;
+		await open("winter");
+		// Without the keyboard, as while the user is at another program, it is only open: the bell keeps what happens there.
+		await run("document.hasFocus = () => false");
 		const before = count();
+		made.update("winter", { state: "idle" });
+		await wait(500);
+		expect(count()).toBe(before);
+		await run("{ document.hasFocus = () => true; dispatchEvent(new Event('focus')); }");
+		await browser.rest();
+		expect([count(), lastCall(made, "notices.seen")]).toEqual([before + 1, [{ session: "winter" }]]);
 		made.update("winter", { state: "working" });
-		await wait(400);
-		expect(count()).toBe(before + 1);
+		await wait(500);
+		expect(count()).toBe(before + 2);
 	});
 
 	inPage("all notifications by day: words, kind, project, time and what is new; older ones by a press", async () => {
@@ -1797,7 +1803,9 @@ describe("the page", () => {
 		expect([await titles(), await run("document.querySelector('.sheet > .quiet:last-child').textContent")]).toEqual([[], "Nothing here fits this."]);
 		await run("[...document.querySelectorAll('.sheet [role=radio]')].find((each) => each.textContent === 'All').click()");
 		await pick("Time", "Last 30 days");
-		expect(new Date((lastCall(made, "notices.list") as [{ since: number }])[0].since).getHours()).toBe(0);
+		// By the clock of the page: the tests themselves run in UTC. Today is one of the 30 days, and one of them may have 23 or 25 hours.
+		const [{ since }] = lastCall(made, "notices.list") as [{ since: number }];
+		expect(await run(`{ const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - 29); [day.getTime(), new Date(${since}).getHours()]; }`)).toEqual([since, 0]);
 		await browser.click("[aria-label='Search in the notifications']");
 		await browser.type("arbor is now");
 		await wait(300);
