@@ -579,7 +579,7 @@ test("a sign-in goes to its own site and nowhere else, a card to any safe one af
 	const context = { session: { id: "s1" }, did: ({ secret }: { secret: string }) => used.push(secret) } as never;
 	const take = (of: string, to: string | null, fields = ["user", "password", "otp"]) => store.take(context, { name: of, fields, who: "the browser", at: to });
 
-	const blue = { name: card, label: "Blue", kind: "card" as const, fields: ["number", "code"] };
+	const blue = { name: card, label: "Blue", kind: "card" as const, fields: ["number", "code"], asks: true as const };
 	expect(await store.fits(SHOP)).toEqual([{ name, label: "The shop", kind: "login", fields: ["user", "password"] }, blue]);
 	expect(await take(name, SHOP)).toEqual({ user: "sam", password: SECRET });
 	expect(await take(name, SHOP, ["user"])).toEqual({ user: "sam" });

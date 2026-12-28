@@ -196,15 +196,17 @@ inBrowser("the user and the browser", () => {
 		expect(await why(`fetch("//news.example/x")`)).toEqual([`Sends something to news.example`]);
 	}, 40_000);
 
-	test("Bypass asks for a script on a site only when it plainly sends something, or buys", async () => {
+	test("Bypass asks for a script on a site only when it buys; Auto asks for each that may change something", async () => {
 		await hand.use("open", { url: web.at("/shop", "shop.example") });
 		const bypass = hand.context();
 		bypass.session.asking = "bypass";
-		const always = async (script: string) => (await hand.tools.tools.find(({ name }) => name === "browser_run")?.check({ script }, bypass))?.needs?.filter((need) => need.always);
-		const sends = { why: `Sends something to shop.example:${web.port}: the script below`, always: true, once: true, again: { keys: [`browser.send:shop.example:${web.port}`], label: `for what is sent to shop.example:${web.port} in this session`, until: "session" as const } };
-		for (const script of ["document.title", "window.app?.deleteItem(5)", "window.app = 5", "document.body.append('x')"]) expect([script, await always(script)]).toEqual([script, []]);
-		for (const script of ["fetch('/more')", "document.forms[0].requestSubmit()", "document.querySelector('button').click()", "location.href = '/more'"]) expect([script, await always(script)]).toEqual([script, [sends]]);
-		expect((await always("window.app.buy.now()"))?.map(({ why, again }) => [why, again])).toEqual([[`May buy or pay something on shop.example:${web.port}: the script below`, undefined]]);
+		const needs = async (script: string, context = bypass) => (await hand.tools.tools.find(({ name }) => name === "browser_run")?.check({ script }, context))?.needs ?? [];
+		const final = async (script: string) => (await needs(script)).filter((need) => need.final);
+		for (const script of ["window.app?.deleteItem(5)", "fetch('/more')", "document.forms[0].requestSubmit()", "document.querySelector('button').click()", "location.href = '/more'"]) {
+			expect([script, await final(script)]).toEqual([script, []]);
+			expect([script, (await needs(script, hand.context())).at(-1)?.why]).toEqual([script, `May send or change something on shop.example:${web.port}: the script below`]);
+		}
+		expect((await final("window.app.buy.now()"))?.map(({ why, again }) => [why, again])).toEqual([[`May buy or pay something on shop.example:${web.port}: the script below`, undefined]]);
 	}, 40_000);
 
 	test("Plan mode looks and changes nothing", async () => {

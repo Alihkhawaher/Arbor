@@ -237,7 +237,7 @@ export class ConnectorTools implements Connectors {
 			const had = loosened.guard ? guardText(entry.name, loosened.guard) : "It asked you each time.";
 			needs.push({ why: `This action has less of a guard than before. Before: ${had}`, always: true });
 		}
-		if (action.kind === "destructive") needs.push({ why: `${entry.title}: this can't be taken back`, always: true });
+		if (action.kind === "destructive") needs.push({ why: `${entry.title}: this can't be taken back`, always: true, final: true });
 		if (action.kind === "write") {
 			needs.push({
 				why: `Changes something with the connector ${entry.title}`, allowedBy: FREE,

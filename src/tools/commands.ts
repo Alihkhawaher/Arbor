@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Args, Host, Message, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
+import type { Args, Host, Message, Need, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, neededText, oneLine, schema, stopIfAsked } from "./args";
 import type { Changes } from "./changes";
 import { lookAt, type Look } from "./guard";
@@ -18,6 +18,9 @@ const EARLY = 3_000; // How long one that is to be left running is watched: most
 const TAIL = 2_000; // Characters of its output in the message at its end.
 
 interface Left { session: string; stop(): Promise<void> }
+
+/** What the user has to have seen before it runs. */
+const warns = ({ session }: ToolContext) => ({ always, final }: Need) => final || (always && session.asking !== "bypass");
 
 export class Commands {
 	/** Why each command asked, by session and command: what is new when it runs wasn't seen by anybody. */
@@ -45,7 +48,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			check: async (args, context) => {
 				const command = neededText(args, "command");
 				const { needs, inPlan, changes, to } = await this.look(command, args, context);
-				const why = needs.filter((need) => need.always).map((need) => need.why);
+				const why = needs.filter(warns(context)).map((need) => need.why);
 				this.asked.set(`${context.session.id} ${command}`, new Set(why));
 				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes, to };
 			},
@@ -64,7 +67,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const known = this.asked.get(key);
 		this.asked.delete(key);
 		// Files may have come or changed since the user said yes.
-		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
+		const fresh = look.needs.filter(warns(context)).find((need) => !known?.has(need.why));
 		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
 		const undo = [...look.undo];
 		const kept: Kept[] = [];

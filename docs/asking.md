@@ -9,7 +9,7 @@ It guards against mistakes of a model. It is no wall against a program that mean
 |---|---|
 | **Plan** | The model looks and makes a plan. What isn't known to only read is refused, with the reason, and nobody is asked. *Carry out* changes to Act |
 | **Act, Auto** | Reads what is in the folder and asks before the rest. "Don't ask again" makes the questions fewer |
-| **Act, Bypass** | Asks only for what can't be taken back and what leaves this computer |
+| **Act, Bypass** | Asks only before something is gone for good or costs money, and where you want it yourself: an entry of the vault on "Ask me each time", a hook of yours |
 | **Act, Secure** | Asks as Auto does, and refuses what leads out of the project: see "Secure" |
 
 **Only the user switches between Auto, Bypass and Secure**, in the page or in the terminal. No tool, setting, file, variable or link can. A
@@ -79,14 +79,18 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | runs |
 | The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy where there can be one, and the user is told |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | runs |
-| Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
-| Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
+| Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | runs |
+| A timer's command, which runs again and again while nobody looks | asks each time | runs |
+| Using a page of others in the user's name, and sending something there: a click, a script, a sign-in to another place | asks once in a session for each place | runs |
+| **Buying in the browser**, and a card in a form that sends to another place | asks each time; the card once in a session | the same; of the card the vault itself asks instead, while its switch is on |
+| Changing the user's own rules | asks each time | runs, and the user is told |
 | An entry of the vault with the switch "Ask me each time" | asks each time, by the vault itself | the same |
 | Web pages | runs; one in the user's own network asks | runs |
-| Loading a page again that a form led to | asks as the form did | asks as the form did |
+| Loading a page again that a form led to | asks as the form did | asks where the form bought something |
 | An MCP tool that says it only reads | runs | runs |
-| Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
+| Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or the server says nothing of it and its name does |
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |
+| One that has less of a guard than before | asks each time | runs |
 | A connector's action that only reads | runs; one with an address in the user's own network asks | runs |
 
 **"Don't ask again" for a folder** isn't offered for a whole drive, the user's own folder, one that the project is in, or where programs keep what is
@@ -96,8 +100,8 @@ A question names its reasons. *Allow*, *Don't ask again for ...* (it says for wh
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
 
-**Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
-something may be lost for good, or the browser may buy something. On the page Ctrl+Enter or a press on *Allow* is the yes
+**Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is where something may be lost for good or goes
+out, or the browser may buy something, and every question of Bypass. On the page Ctrl+Enter or a press on *Allow* is the yes
 there, and *Don't ask again* has no key; Enter doesn't press that button either, while Space presses both, as it is no key for sending; in the terminal it is the letter `y`. Enter then only says so. Where nothing warns Enter is a yes
 as before. No question tells of the costs of a picture, a video or speech that a paid server makes.
 
@@ -112,8 +116,8 @@ stands under the message box, and a press on it ends it; in the terminal the lin
 `/auto` takes it back. Another window doesn't have it.
 
 **After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session read
-something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
-message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
+something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Auto whatever was allowed before, until the
+user writes the next message to begin a turn. In Bypass it doesn't ask. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
 the memory gives counts as well, as it keeps pages word for word. Nothing else asks more by it. **What it doesn't see:** a page that a command
 fetched (`curl`, `gh issue view`), and what an earlier chat left in a file.
 
@@ -219,11 +223,11 @@ on another drive.
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
 
-What this chapter says of questions is about Auto. In Bypass one thing asks:
+What this chapter says of questions is about Auto. In Bypass one thing of them asks:
 
 ## Bypass asks before something is gone for good
 
-Nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
+Of files and commands nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
 program or a command that can't be read. `src/tools/gone.ts` alone says what is gone for good.
 
 **A copy comes first.** What a command deletes is in a checkpoint, or it is copied into the session's own store before the command runs: also what git

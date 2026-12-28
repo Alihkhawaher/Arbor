@@ -167,8 +167,12 @@ test("a message sent meanwhile goes in at the next step, or is taken back", asyn
 	await it.backend.send(id, { text: "Two", files: [] });
 	await it.backend.send(id, { text: "Three", files: [] });
 	const { queued } = await it.info(id);
-	expect(queued.map(({ text }) => text)).toEqual(["Two", "Three"]);
+	expect(queued.map(({ text, by }) => [text, by])).toEqual([["Two", undefined], ["Three", undefined]]);
 	expect(await it.backend.unqueue(id, queued[1].id)).toEqual({ text: "Three", files: [] });
+	await it.host.send(id, { text: "Four", files: [] }, { by: "session", session: "other" });
+	const other = (await it.info(id)).queued[1];
+	expect(other.by).toBe("session");
+	await it.backend.unqueue(id, other.id);
 	expect(await it.backend.unqueue(id, queued[1].id)).toBeNull();
 	go();
 	await it.rests(id);

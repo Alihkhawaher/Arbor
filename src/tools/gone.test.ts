@@ -12,6 +12,7 @@ import { deleteTool } from "./delete";
 import { onWindows, slashes } from "./files";
 import type { Bin } from "./gone";
 import { lookAt } from "./guard";
+import { asksForSkills, asksToEdit, asksToRead } from "./places";
 import type { Shell } from "./reading";
 import { shellFor } from "./shells";
 
@@ -54,7 +55,7 @@ function made(files: string[], hasGit = true) {
 	for (const name of Object.keys(temporary)) process.env[name] = elsewhere;
 	const look = (line: string, shell: Shell = "bash", bin: Bin | null = TAKES_ALL) => lookAt(line, shell, context, points, false, bin);
 	/** Why it asks; empty when it doesn't. */
-	const asks = async (line: string, shell: Shell = "bash", bin: Bin | null = TAKES_ALL) => (await look(line, shell, bin)).needs.filter(({ always }) => always).map(({ why }) => why).join("\n");
+	const asks = async (line: string, shell: Shell = "bash", bin: Bin | null = TAKES_ALL) => (await look(line, shell, bin)).needs.filter(({ final }) => final).map(({ why }) => why).join("\n");
 	/** Those that ask, though they shouldn't, with what they ask. */
 	const askers = async (lines: string[], shell: Shell) => {
 		const all: string[] = [];
@@ -233,7 +234,7 @@ test("what no checkpoint holds is copied: without git, outside the project, of a
 	p.git("worktree", "add", "-q", "-b", "side", "../tree");
 	p.write("tree/new.txt");
 	const look = await p.look("rm -rf ../tree");
-	expect([look.needs.filter(({ always }) => always), filesIn(look.own ?? [])]).toEqual([[], ["new.txt"]]);
+	expect([look.needs.filter(({ final }) => final), filesIn(look.own ?? [])]).toEqual([[], ["new.txt"]]);
 
 	// The first one of these lies elsewhere when it is deleted.
 	p.write("work/.gitignore", "*.log\n");
@@ -296,11 +297,33 @@ test("a command deletes, says where the copies are, and a restore brings it all 
 	await commands.end();
 });
 
+test("what isn't gone for good has the same needs in Auto, Secure and Bypass, and there none that is final", async () => {
+	const p = made(["work/a.txt", "data/notes.json", "data/skills/hats/SKILL.md"], false);
+	const needs = (asking: "auto" | "secure" | "bypass") => {
+		const where = { ...p.context, outside: true, session: { ...p.session, asking } };
+		return [asksToRead(where, p.at("data/notes.json")), asksToRead(where, "\\\\host.invalid\\share\\a"),
+			...["data/notes.json", "work/.git/config", "work/.arbor/hooks.json", "data/skills/hats/SKILL.md"].map((name) => asksToEdit(where, p.at(name))),
+			asksForSkills(where), asksForSkills({ ...where, outside: false }, "", "a link would go")];
+	};
+	expect(needs("auto").map((need) => [need?.always, need?.final])).toEqual(needs("auto").map(() => [true, undefined]));
+	expect([needs("secure"), needs("bypass")]).toEqual([needs("auto"), needs("auto")]);
+
+	// A command that nobody was asked about runs: only what is final has to have been seen.
+	const commands = new Commands(p.points, p.changes, TAKES_ALL);
+	const tool = commands.tool(shellFor("bash"), 60);
+	const args = { command: "cat ../data/notes.json" };
+	expect((await tool.check(args, p.context)).needs?.map((need) => need?.always)).toContain(true);
+	expect(await tool.run(args, p.context)).toMatchObject({ ok: true });
+	expect(await tool.run(args, p.context)).toMatchObject({ ok: true }); // Without a look before it.
+	await expect(tool.run(args, { ...p.context, session: { ...p.session, asking: "auto" } })).rejects.toThrow("Nothing was run");
+	await commands.end();
+});
+
 test("delete_file asks nothing in Bypass where a copy can do what the bin can't", async () => {
 	const p = made(["work/a.txt", "work/b.txt", "work/large.bin"], false);
 	const trash = { ...TAKES_ALL, refuses: async () => "it is off", take: async () => Promise.reject(new Error("it is off")), find: async () => null };
 	const tool = deleteTool(p.changes, trash);
-	const needs = async (file_path: string) => ((await tool.check({ file_path }, p.context)).needs ?? []).filter((need) => need?.always).map((need) => need?.why);
+	const needs = async (file_path: string) => ((await tool.check({ file_path }, p.context)).needs ?? []).filter((need) => need?.final).map((need) => need?.why);
 	expect(await needs("a.txt")).toEqual([]);
 	const { text } = await tool.run({ file_path: "a.txt" }, p.context);
 	expect([p.has("work/a.txt"), text.startsWith("Deleted a.txt, which the recycle bin can't take, as it is off. What it deleted has a copy: a.txt as ")]).toEqual([false, true]);
