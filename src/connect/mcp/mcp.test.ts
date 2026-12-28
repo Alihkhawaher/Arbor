@@ -318,9 +318,9 @@ test("what asks: by the server's words, by the name where it says nothing, and t
 	expect(make.inPlan).toContain("Plan mode only reads");
 	expect(make).toMatchObject({ title: "one: Make a thing", needs: [{ always: false, allowedBy: "approvals.mcp" }] });
 	expect(make.changes).toBeUndefined();
-	expect(drop_all.needs[0]).toMatchObject({ always: true, again: { until: "ever" } });
-	expect(drop_kindly.needs[0].always).toBe(false);
-	expect(end.needs[0].always).toBe(true);
+	expect(drop_all.needs[0]).toMatchObject({ always: true, final: true, again: { until: "ever" } });
+	expect([make, drop_kindly].map(({ needs: [{ always, final }] }) => [always, final])).toEqual([[false, undefined], [false, undefined]]);
+	expect([end.needs[0].always, end.needs[0].final]).toEqual([true, true]);
 	expect(end.needs[0].allowedBy).toBeUndefined();
 
 	const asks = async () => (await at.servers.list())[0].tools.filter((tool) => tool.asks).map((tool) => tool.name);

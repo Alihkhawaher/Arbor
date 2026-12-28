@@ -66,7 +66,7 @@ export type DetailKind = "text" | "command" | "diff";
 export type Ask =
 	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
 	| { type: "approval"; why: string[]; again: string | null; inPerson?: true
-		warns?: true // One of the reasons is `Need.always`: a plain Enter is no yes to it, on a page and in the terminal.
+		warns?: true // One of the reasons is `Need.always` or `final`: a plain Enter is no yes to it, on a page and in the terminal.
 		commands?: true } // "Don't ask again" is here for any command of the session (`SessionInfo.commands`): what that means has to stand there.
 	/** The user can always type an answer, also where there are options. `models`: one of the user's models is meant, the options are "provider/model": the screen shows its list of them. */
 	| { type: "question"; question: string; options: string[]; models?: true }

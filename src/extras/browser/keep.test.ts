@@ -29,7 +29,7 @@ inBrowser("a key of a site for a connector", () => {
 		expect(await hand.use("read", { what: "request", id: Number(number) }, context)).toMatch(/x-api-key: \(hidden\)/i);
 		const kept = await keep();
 		expect(kept).toEqual({ ok: true, text: `Kept as "${NAME}" in the vault.` });
-		expect(hand.needs.map(({ always }) => always)).toEqual([undefined]);
+		expect(hand.needs.map(({ always, final }) => [always, final])).toEqual([[undefined, undefined]]);
 		expect(hand.needs[0].why).toMatch(/^Puts "x-api-key" of .*shop\.example.* into the vault as "connectors\/tea-shop\/key": with it the connector tea-shop can act there/);
 		expect(vault.get(NAME)).toBe(KEY);
 		await keep({ text: "sid", name: "connectors/tea-shop/session" });
@@ -43,7 +43,7 @@ inBrowser("a key of a site for a connector", () => {
 		expect(hand.needs.length).toBe(1);
 		vault.set(NAME, "the user's own");
 		await keep();
-		expect(hand.needs.map(({ always }) => always)).toEqual([undefined, true]);
+		expect(hand.needs.map(({ always, final }) => [always, final])).toEqual([[undefined, undefined], [true, true]]);
 		expect(vault.get(NAME)).toBe(KEY);
 		// It came into the vault while the user was asked: that wasn't what they said yes to.
 		const between = hand.whole("act", args(), context, async () => void vault.set(NAME, "the user's own"));

@@ -14,7 +14,7 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
   once when they send the session a message. It is told that something was changed there. To move the mouse or to scroll is only looking,
   and what the model only reads doesn't wait. The user's stop ends the wait.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
-  one in the user's name asks once for each place, sending something asks in Bypass too, and buying asks each time. What a button
+  one in the user's name asks once for each place, and so does sending something; buying asks each time. In Bypass only buying asks. What a button
   does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it
   asks as the form did and is refused in Plan. Back and forward send nothing: they show what the browser kept.
 - **Whose a page is:** a page without an address of its own (`about:blank`, a frame or window that a page wrote itself) is of the site
@@ -48,8 +48,8 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
     After a `$` may stand the kind (`script`, `image`, `xhr`, `frame` and so on), `third-party`, and `domain=`. What can't be read, or would be nearly every
     address, is refused with the reason. They stand in `~/.arbor/extras/browser/rules.txt`, over each who added it, when and on which site; the file may be edited by hand.
   - **The model** does all of this as well, with `browser_ads` and without a question. The user sees each rule and whose it is, and the history has it.
-- **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
-  a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
+- **Files of another computer** (`\\server\...`) ask each time, but in Bypass, as a look at them may send the user's sign-in there. What
+  a page wants from there by itself is not fetched, unless a page of that computer was opened, with the user's yes or in Bypass.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
@@ -75,7 +75,7 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
   **It sends nothing.** Sending is the model's next click, and that asks as buying does, each time and in Bypass too, whatever is written on
   the button. In Plan and Secure it is refused.
   - **The question comes first:** the vault asks you before each filling in, with the card's last four digits and the site, as long as the
-    card's switch "Ask me each time" is on. A form that sends to another origin is asked about besides, once in a session.
+    card's switch "Ask me each time" is on. A form that sends to another origin is asked about besides, once in a session; in Bypass only where the vault doesn't ask.
   - **Where:** in a form of the page's own site. Many shops have the fields for the card in a frame of a payment service: there nothing
     is filled in, and you type it in by hand on the page *Browser*. So it is with four fields for one number, and with any field that
     doesn't take what the vault has: then all stay as they were.
@@ -125,7 +125,7 @@ soon as a command, a file or an address says something else than now. So a model
 - A timer outlives the program. When Arbor was closed, what was missed goes off once at the next start.
 - The plain terminal (`arbor`) lets only the timers of sessions go off that had a turn in it, as nobody would see the others there. Those
   wait for VS Code or `arbor web`.
-- A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
+- A command that is asked again and again asks the user first, but in Bypass, as it runs while nobody looks. Watching ends after a
   day unless the model says otherwise.
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
 - **Only what Arbor wrote goes off.** Any program can put a file into Arbor's folder, so each timer has a seal of the vault in it, over its
@@ -165,7 +165,7 @@ As the words are the user's own, what they allowed for good counts in it.
 - **What the seals don't hold:** timers and schedules from before there were seals count as they lie there at the first start,
   if there was a vault already. In a new or emptied vault nothing is from before, so there they wait once for the user. An older
   file of Arbor's own that is put back counts again.
-- **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
+- **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, but in Bypass, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
 

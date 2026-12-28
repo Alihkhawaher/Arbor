@@ -47,7 +47,8 @@ export interface Check {
 export interface Need {
 	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
 	why: string;
-	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	always?: boolean; // Auto and Secure warn with it (`Ask.warns`): what is lost has no copy, or something leaves this computer. Bypass passes over it.
+	final?: true; // The one mark that asks in Bypass too: something is gone for good, or money is spent. And a hook of the user's that wants it so.
 	beyond?: true; // It leads out of the session's folder, or to this computer's own network: Secure refuses it, whatever was allowed before.
 	inPerson?: true; // Only whoever looks at it now can say yes, no answer given beforehand (`arbor -p --allow`): a guard of theirs doesn't run.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
