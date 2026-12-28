@@ -189,7 +189,9 @@ export default {
 				const requests = () => w.server.of("Each minute, please")
 				await until("its first time", () => requests().length, first + LATE - Date.now())
 				await wait(SECOND)
-				w.check("Its first time is one session", requests().length === 1 && (await begun(w, often.id)).length === 1, requests().length)
+				// The other one may have begun it: that is heard of up to two seconds later.
+				await until("its session", async () => (await begun(w, often.id)).length, 3000).catch(() => {})
+				w.check("Its first time is one session", requests().length === 1 && (await begun(w, often.id)).length === 1, { requests: requests().length, sessions: (await begun(w, often.id)).length })
 				for (const each of [w, other]) {
 					await each.kill()
 					const its = await until("its request breaks off", () => requests()[0].closed, 1500).catch(() => false)

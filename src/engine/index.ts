@@ -4,6 +4,9 @@ import type { Checkpoints, CommandRunner, Engine, FindPrivate, Models, Secrets, 
 import { adopt, makeBackend } from "./backend";
 import { Core } from "./engine";
 
+export { tellNews } from "./news";
+export { GUIDE, NEWS } from "./texts";
+
 export interface EngineParts {
 	/** Arbor's folder, `~/.arbor` when the program runs for its user. */
 	data: string;

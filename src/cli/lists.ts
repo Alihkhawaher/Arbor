@@ -1,10 +1,10 @@
-/** `arbor sessions` and `arbor providers`. */
+/** `arbor sessions`, `arbor providers` and `arbor news`. */
 
-import type { SessionInfo } from "../api";
+import type { News, SessionInfo } from "../api";
 import type { Core } from "./follow";
 import { MARKS, seconds } from "./items";
 import type { Choice } from "./terminal";
-import { columns, cut, oneLine, paint } from "./text";
+import { columns, cut, inline, oneLine, paint, paintAll } from "./text";
 
 const STATES: Record<SessionInfo["state"], string> = {
 	idle: "", working: "works", waitsForYou: "waits for you", waitsForOthers: "waits", failed: "failed",
@@ -42,3 +42,10 @@ export async function providers({ backend }: Core, json: boolean): Promise<strin
 		return [head, ...(problem ? [paint("bad", `  ${MARKS.failed} ${oneLine(problem)}`)] : []), ...models.map(({ id }) => `  ${provider.id}/${oneLine(id)}`)];
 	}).join("\n");
 }
+
+/** The newest at the end, where a terminal stands. */
+export const newsText = (all: News[]): string =>
+	all.toReversed().map(({ version, day, fresh, better, fixed }) => [
+		`${paint("strong", version)}  ${paint("quiet", day)}`,
+		...([["New", fresh], ["Better", better], ["Fixed", fixed]] as const).flatMap(([name, lines]) => (lines.length ? [name, ...lines.map((line) => `  - ${paintAll(inline(line, ""))}`)] : [])),
+	].join("\n")).join("\n\n");

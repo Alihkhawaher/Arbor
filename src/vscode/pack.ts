@@ -108,11 +108,18 @@ function filesOf(folder: string, as: string): File[] {
 		.sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
+/** Throws where a version has no line of its own in the news: no package goes out without. */
+export function hasNews(version: string, news: string): void {
+	const own = news.split(/^## /m).find((part) => part.startsWith(`${version} · `));
+	if (!/^- /m.test(own ?? "")) throw new Error(`Nothing says what is new in ${version}. Add it to src/engine/texts/news.md.`);
+}
+
 /** `dist`: what the build made. */
 export function pack(dist: string): { name: string; bytes: Buffer } {
 	const here = import.meta.dirname;
 	const read = (...path: string[]) => readFileSync(join(here, ...path));
 	const { version } = JSON.parse(String(read("../package.json"))) as { version: string };
+	hasNews(version, String(read("../engine/texts/news.md")));
 	const about = { ...(JSON.parse(String(read("package.json"))) as typeof import("./package.json")), version };
 	const files: File[] = [
 		["extension/package.json", Buffer.from(JSON.stringify(about, null, "\t"))],

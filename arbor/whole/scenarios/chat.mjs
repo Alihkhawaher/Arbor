@@ -452,6 +452,9 @@ export default {
 			const note = () => h.all("note").findLast(({ text }) => text.includes("before the message"))
 			w.check("One note says so, and offers to undo it", note()?.undo && note().text.includes("Say Salam instead"), note())
 			await h.picture(w.shot("restored"))
+			// Of the first message: the greeting and Hallo.txt.
+			const changed = async (many) => many === (await w.program.workspace.changes(h.session)).length
+			await w.comes("The changed files are those of the first message", () => changed(2), 5000)
 			await w.restart()
 			w.check("After a new start it still does", note()?.undo && h.items.filter(({ undo }) => undo).length === 1, h.all("note"))
 			if (h.page) {
@@ -463,6 +466,7 @@ export default {
 			w.check("Undone, all is back", w.read(GREET).includes("Salam") && w.read("Salam.txt") !== null && w.read("mine.txt") !== null)
 			await w.comes("The chat too", () => h.items.some(({ text }) => text === "It says Salam."))
 			await h.back(h.items[0], "Restore the files")
+			await w.comes("No file is a changed one any more", () => changed(0), 5000)
 			w.check("Files alone, back to the start", w.read(GREET).includes("Hello") && h.items.some(({ text }) => text === "It says Salam."))
 			w.check("The user's own git is as it was", w.git("log", "--oneline").trim().split("\n").length === 1 && w.git("diff", "--cached").trim() === "", w.git("status", "-s"))
 			w.server.script("Still there?", { say: "Yes." })

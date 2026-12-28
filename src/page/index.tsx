@@ -6,11 +6,14 @@ import { watchLook } from "./look";
 import { Button, IconButton } from "./parts/button";
 import { Empty } from "./parts/mark";
 import { Tips } from "./parts/tip";
-import { BrowserScreen } from "./pages/browser";
+import { Aside, BrowserScreen } from "./pages/browser";
 import { ConnectorsScreen } from "./pages/connectors";
 import { FilesScreen } from "./pages/files";
+import { GuideScreen } from "./pages/guide";
 import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
+import { NewsScreen } from "./pages/news";
+import { Bell, NoticesScreen, useLooked } from "./pages/notices";
 import { PrivacyScreen } from "./pages/privacy";
 import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
@@ -32,7 +35,7 @@ function Screen({ at }: { at: Place }): Child {
 		case "stats":
 			return at.session ? <SessionStats id={at.session} /> : <AllStats />;
 		case "browser":
-			return <BrowserScreen id={at.id} />;
+			return <BrowserScreen id={at.id} session={at.session} />;
 		case "sessions":
 			return <div className="screen"><Sessions /></div>;
 		case "memory":
@@ -49,8 +52,12 @@ function Screen({ at }: { at: Place }): Child {
 			return <PrivacyScreen key={at.folder} folder={at.folder} />;
 		case "schedules":
 			return <SchedulesScreen />;
-		case "notices": case "news": case "guide":
-			return <Empty title="This page isn't built yet" />;
+		case "notices":
+			return <NoticesScreen />;
+		case "news":
+			return <NewsScreen />;
+		case "guide":
+			return <GuideScreen />;
 	}
 }
 
@@ -92,12 +99,14 @@ function Page() {
 	const at = place.use();
 	// The settings, and the files, keep what is searched and typed while one goes from page to page.
 	const { page } = at;
+	useLooked(at.page === "chat" ? at.session : null);
 	const beside = begun.where === "browser" && page !== "sessions";
 	return (
 		<main className={`arbor ${begun.where}`}>
 			{beside && <Sessions />}
-			{beside && <div className="way-back"><Button icon={<FolderOpen size={16} />} kind="plain" onPress={() => go({ page: "sessions" })}>Sessions</Button></div>}
+			{beside && <div className="way-back"><Button icon={<FolderOpen size={16} />} kind="plain" onPress={() => go({ page: "sessions" })}>Sessions</Button><Bell /></div>}
 			<Guard key={page === "settings" || page === "browser" || page === "files" ? page : JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
+			{begun.where === "browser" && <Guard key="aside" instead={(error: unknown) => <Broken error={error} />}><Aside session={at.page === "chat" ? at.session : null} /></Guard>}
 			<Notice />
 			{page !== "sessions" && <News />}
 			<Tips />

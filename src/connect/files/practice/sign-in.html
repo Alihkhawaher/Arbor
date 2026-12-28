@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Practice shop: sign in</title>
+<style>
+	body { font: 17px system-ui, sans-serif; margin: 48px; color: #23312a; }
+	form { display: grid; gap: 14px; width: 260px; }
+	input, button { font: inherit; padding: 8px; }
+</style>
+<h1>Practice shop</h1>
+<p>A made-up shop for hats. It runs only on this computer.</p>
+<form method="post" action="/sign-in">
+	<label>Name<br><input name="user" autocomplete="username"></label>
+	<label>Password<br><input name="password" type="password" autocomplete="current-password"></label>
+	<button>Sign in</button>
+</form>
+<p id="wrong" hidden>That isn't the name and the password. The vault has them as "practice-shop/mira".</p>
+<script>wrong.hidden = location.search !== "?wrong"</script>
+</html>

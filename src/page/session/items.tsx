@@ -49,7 +49,7 @@ export function SessionLink({ id }: { id: string }) {
 export const pageOf = (pages: readonly BrowserPage[], session: string): BrowserPage | undefined => pages.filter((page) => page.session === session).at(-1);
 const showPage = (session: string) => void run(arbor.browser.pages().then((pages) => {
 	const page = pageOf(pages, session);
-	if (page) go({ page: "browser", id: page.id });
+	if (page) go({ page: "browser", id: page.id, session });
 	else notice.set({ text: "The page that this session used in the browser is closed.", bad: false });
 }));
 

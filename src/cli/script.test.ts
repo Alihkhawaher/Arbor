@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played, tempFolder } from "../testing";
+import { version } from "../package.json";
 import { main } from "./main";
 
 async function run(program: MadeUpProgram, args: string[], { piped = "", env = {}, stop = new AbortController() }: { piped?: string | null; env?: Record<string, string>; stop?: AbortController } = {}) {
@@ -231,6 +232,13 @@ test("arbor sessions and arbor providers", async () => {
 	expect(JSON.parse((await run(program, ["sessions", "--json"])).out)).toHaveLength(2);
 	expect((await run(program, ["providers"])).out).toBe("Made up  made-up · http://made.up/v1\n  made-up/small\n");
 	expect((await run(program, ["--version"])).code).toBe(0);
+});
+
+test("arbor news: every version, the newest at the end, without the program", async () => {
+	const { out, ends } = await run(madeUpProgram([]), ["news"]);
+	const versions = [...out.matchAll(/^(\d+\.\d+\.\d+)  \d{4}-\d\d-\d\d$/gm)].map(([, version]) => version);
+	expect([versions.at(-1), versions.length > 3, out.includes("**"), ends]).toEqual([version, true, false, null]);
+	expect((await run(madeUpProgram([]), ["news", "today"])).code).toBe(2);
 });
 
 test("arbor save: the chat as a file, under the session's name or a given one, never in another file's place", async () => {

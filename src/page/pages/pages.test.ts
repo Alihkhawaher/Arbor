@@ -4,7 +4,8 @@ import { familiesOf, type FileEntry, type HistoryRow, type Project, type Provide
 import { nameFor, titlesOf } from "../models";
 import { ahead, since, soon } from "../say";
 import { below, entryRows, folderRows, isIn, isSame, parentOf, placeIn, sorted, wayTo } from "./folders";
-import { groupsOf, joined } from "./history";
+import { daysOf, groupsOf, joined } from "./history";
+import { dayBack } from "./notices";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
 import { foundRows, iconOf, rowsOf, sameRows } from "./rows";
@@ -210,6 +211,12 @@ test("the tree of folders shows one below the nearest root, with all over it ope
 	const inside = new Map([["C:\\work", [file("C:\\work\\a", { folder: true }), file("C:\\work\\e", { folder: true })]], ["C:\\work\\e", []]]);
 	const rows = folderRows(roots, inside, new Set(["C:\\work\nC:\\work", "C:\\\nC:\\"]));
 	expect(rows.map(({ name, level, at, of, open }) => [name, level, at, of, open])).toEqual([["Disk", 1, 1, 2, false], ["Work", 1, 2, 2, true], ["a", 2, 1, 2, false], ["e", 2, 2, 2, undefined]]);
+});
+
+test("the last days begin at midnight, over the end of a year, too", () => {
+	const now = new Date(2027, 0, 2, 15).getTime();
+	expect([1, 7, 30].map((days) => dayBack(days, now))).toEqual([new Date(2027, 0, 2), new Date(2026, 11, 27), new Date(2026, 11, 4)].map((day) => day.getTime()));
+	expect(daysOf([{ at: dayBack(1, now) }, { at: dayBack(1, now) - 1 }, { at: dayBack(2, now) }], now).map(({ day, rows }) => [day, rows.length])).toEqual([["Today", 1], ["Yesterday", 2]]);
 });
 
 test("the history by days and sessions, and what is new stands before what was fetched already", () => {

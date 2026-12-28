@@ -32,6 +32,8 @@ folder of its own** in `Arbor` in your own folder, or in the one you choose in t
 - It gets git by itself, if there is git on this computer, so that *Rewind* can take its files back.
 - When the session is deleted the folder stays, unless it is empty and no other session works in it.
 
+The page of a new session says which folder it is, and *A new folder for it* chooses that also where one is open.
+
 ## Messages
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
@@ -248,10 +250,25 @@ sessions.
 
 ## Tasks that come along
 
+- **Start here: learn Arbor**, the first one: a lesson in six steps. Its agent reads Arbor's guide, says one step at a time (models, projects, sessions,
+  sub sessions, agents that work together, the way back), and looks by its tools whether it worked. The user does each step.
+- **Turn a website into a connector**: the agent finds the request behind a page and builds a connector from it, first on a practice shop, then
+  on a site of the user's, only reading at first. The shop is made up and runs on this computer (`src/connect/practice.ts`). The tool
+  `practice_shop` opens it, which only this task's sessions have, and puts its sign-in into the vault; password and key are other ones each time.
+  It closes with Arbor. In Secure there is none of it, as that has neither vault nor connectors.
+- **Ask a stronger model**: with a made-up letter the agent shows what it leaves out of a question to an adviser, and then does it for one
+  of the user's.
 - **Arbor's example**: a made-up hat shop with two bugs. A recording of a finished run can be read before there is any model. The
   live run uses the browser, mends the shop and has a second session look at the change.
 - **Check my PC** (Windows) and **Check my Linux** (a server over ssh, or WSL), both in the project *Health Check*. Each has a
   script that only looks, and a guide with what each finding means, its fix, how to undo that, and what is never done. The agent
   shows a table, asks which to fix, fixes one at a time and looks again. They always start in Auto.
 
+A task begins with a message that the user reads in full: it shows how one asks an agent for something, with the aim, what is there, how one
+wants it and when it is done. What only the agent needs, such as names of tools, stands in a file of the task, `STEPS.md` or `GUIDE.md`.
+
 A task's files are copied fresh for each run. What the run before left is kept aside, once.
+
+**The guide and the news** (`src/engine/texts/`) come with the program and need no model: how to set Arbor up, with *The first time* for
+somebody who has no model yet, and what is new in each version. What changes on the screen changes there, too, and a test refuses a version
+without news.

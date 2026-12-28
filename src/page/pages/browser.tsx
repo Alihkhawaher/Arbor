@@ -1,29 +1,47 @@
 /** Arbor's browser: the page a session works on, or one's own, as a picture that takes the mouse and the keys. */
 
 import type { BrowserInput, BrowserPage } from "../../api";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RefreshCw, X } from "../../view/icons";
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RefreshCw, Shield, ShieldOff, Volume2, VolumeX, X } from "../../view/icons";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
+import { Float } from "../parts/float";
+import { formOf, keepForm } from "../kept";
 import { Empty } from "../parts/mark";
-import { arbor, go, run, say, useAsked } from "../program";
+import { arbor, begun, go, run, say, Store, useAsked } from "../program";
 import { seen } from "../say";
-import { SessionLink } from "../session/items";
+import { pageOf, SessionLink } from "../session/items";
 import { type Happening, useEffect, useRef, useState } from "../view";
 
-export function BrowserScreen({ id }: { id: string | null }) {
+const ASIDE = "browser beside";
+/** The session whose chat has the browser beside it, in a browser. VS Code has a tab for that. */
+const aside = new Store<string | null>(null);
+const setAside = (session: string | null) => (aside.set(session), keepForm(ASIDE, session));
+/** A second press takes it away again, where it is a part of this page. */
+export const openBeside = (session: string): void => (begun.where === "browser" ? setAside(aside.value === session ? null : session) : go({ page: "browser", id: null, session }));
+
+export function Aside({ session }: { session: string | null }) {
+	const open = aside.use();
+	const [id, setId] = useState<string | null>(null);
+	useEffect(() => aside.set(formOf<string>(ASIDE) ?? null), []);
+	useEffect(() => setId(null), [session]);
+	return session !== null && open === session && <BrowserScreen id={id} session={session} onShow={setId} onClose={() => setAside(null)} />;
+}
+
+/** `session`: beside its chat, so without an `id` it shows the page of that one, and what is opened here is its. `onShow`: it isn't the place that is shown, but a part of it. */
+export function BrowserScreen({ id, session, onShow, onClose }: { id: string | null; session?: string; onShow?: (id: string | null) => void; onClose?: () => void }) {
 	const [pages] = useAsked(() => arbor.browser.pages(), [], "browser");
 	const [typed, setTyped] = useState<string | null>(null);
 	const address = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
 	if (!pages) return <div className="screen" />;
-	const page = pages.find((each) => each.id === id) ?? (id === null ? pages[0] : undefined);
-	const show = (to: string | null) => (setTyped(null), go({ page: "browser", id: to }, true));
+	const page = pages.find((each) => each.id === id) ?? (id !== null ? undefined : session ? pageOf(pages, session) : pages[0]);
+	const show = (to: string | null) => (setTyped(null), onShow ? onShow(to) : go({ page: "browser", id: to, ...(session && { session }) }, true));
 	const act = (to: Parameters<typeof arbor.browser.go>[1]) => page && void run(arbor.browser.go(page.id, to));
 	const enter = () => {
 		const url = typed?.trim();
 		if (!url) return;
 		if (page) act({ url });
-		else void run(arbor.browser.open(url).then((opened) => show(opened.id)));
+		else void run(arbor.browser.open(url, session).then((opened) => show(opened.id)));
 		setTyped(null);
 		address.current?.blur();
 	};
@@ -34,19 +52,53 @@ export function BrowserScreen({ id }: { id: string | null }) {
 				<IconButton icon={<ArrowRight size={16} />} label="Forward" disabled={!page?.forward} onPress={() => act("forward")} />
 				{page?.loading ? <IconButton icon={<X size={16} />} label="Stop" onPress={() => act("stop")} /> : <IconButton icon={<RefreshCw size={16} />} label="Load again" disabled={!page} onPress={() => act("reload")} />}
 				<Field value={typed ?? page?.url ?? ""} onChange={setTyped} onEnter={enter} label="Address" placeholder="Type an address" mono hold={address} autoFocus={!page} />
+				{page?.sound !== undefined && <IconButton icon={page.sound ? <Volume2 size={16} /> : <VolumeX size={16} />} label="Sound of this page" pressed={page.sound} onPress={() => void run(arbor.browser.sound(page.id, !page.sound))} />}
+				{page?.ads && <LeftOut key={page.id} id={page.id} ads={page.ads} />}
 				{page && <IconButton icon={<ExternalLink size={16} />} label="Open in your own browser" onPress={() => void run(arbor.shell.openLink(page.url))} />}
 				{pages.length > 1 && <Choice label="Page" none="Pages" value={page?.id} onChange={show} options={pages.map((each) => ({ value: each.id, label: `${each.incognito ? "Incognito: " : ""}${each.title || each.url}` }))} />}
-				{page && <IconButton icon={<Plus size={16} />} label="Another page" onPress={() => show("")} />}
+				{page && !session && <IconButton icon={<Plus size={16} />} label="Another page" onPress={() => show("")} />}
 				{page && <IconButton icon={<X size={16} />} label="Close this page" onPress={() => void run(arbor.browser.close(page.id).then(() => show(null)))} />}
+				{onClose && <Button kind="plain" onPress={onClose}>Done</Button>}
 			</div>
-			{page?.session && <div className="browser-by quiet">{page.incognito && <strong>Incognito. </strong>}Used by <SessionLink id={page.session} />. What you do here, it sees.</div>}
+			{page?.session && <div className="browser-by quiet">{page.incognito && <strong>Incognito. </strong>}<Hand page={page} /></div>}
 			{page?.offer && <Offer key={`${page.id} ${page.offer.site} ${page.offer.user}`} id={page.id} offer={page.offer} />}
 			{page ? (
 				<Stage key={page.id} page={page} onAddress={() => (address.current?.focus(), address.current?.select())} />
 			) : (
-				<Empty icon={<Globe size={24} />} title={id ? "This page is closed" : "No page is open"}>Type an address above, or let a session open one.</Empty>
+				<Empty icon={<Globe size={24} />} title={id ? "This page is closed" : "No page is open"}>{session ? "Type an address above. The agent of this chat sees the page, too." : "Type an address above, or let a session open one."}</Empty>
 			)}
 		</div>
+	);
+}
+
+/** Whose page it is, and who is at work on it. Nobody has to take it over: the user's first click or key counts. */
+function Hand({ page: { session, hand } }: { page: BrowserPage }) {
+	const who = <SessionLink id={session!} />;
+	if (hand === "user") return <>You are at work here. {who} waits until you are done.</>;
+	return hand ? <>{who} is at work here. Click or type whenever you like.</> : <>Used by {who}. What you do here, it sees.</>;
+}
+
+/** What this page went without, and the way to have it all the same. */
+function LeftOut({ id, ads: { count, by, shown } }: { id: string; ads: NonNullable<BrowserPage["ads"]> }) {
+	const [at, setAt] = useState<Element | null>(null);
+	const box = useRef<HTMLDivElement | null>(null);
+	useEffect(() => void (at && box.current?.querySelector<HTMLElement>(".button")?.focus()), [at]);
+	const label = shown ? "Ads are let in for this site" : `What was left out: ${count.toLocaleString("en")}`;
+	const change = () => (setAt(null), void run(arbor.browser.showAds(id, !shown)));
+	return (
+		<span className="bell quiet-count">
+			<IconButton icon={shown ? <ShieldOff size={16} /> : <Shield size={16} />} label={label} open={at !== null} onPress={(event) => setAt(at ? null : (event.currentTarget as Element))} />
+			{!shown && count > 0 && <i aria-hidden="true">{count > 99 ? "99+" : count}</i>}
+			{at && (
+				<Float at={at} end className="left-out" onClose={() => setAt(null)} role="dialog" aria-label={label}>
+					<div ref={box}>
+						<b>{shown ? "Ads are let in for this site" : count ? "Left out of this page" : "Nothing was left out of this page"}</b>
+						{!shown && by.map((one) => <div key={one.name} className="numbered"><bdi className="cut">{seen(one.name)}</bdi><span className="number">{one.count.toLocaleString("en")}</span></div>)}
+						<Button onPress={change}>{shown ? "Leave out again" : "Let in for this site"}</Button>
+					</div>
+				</Float>
+			)}
+		</span>
 	);
 }
 

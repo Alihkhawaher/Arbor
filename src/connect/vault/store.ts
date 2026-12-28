@@ -202,7 +202,8 @@ export class VaultStore implements Secrets {
 	}
 
 	/** Makes one that is no key, or changes it: then `next` gets it as it is, while no other window changes it. */
-	private async keep(name: string, who: string, next: Entry | ((entry: Entry) => Entry)): Promise<void> {
+	/** An entry that isn't a key. A function: it is there, and this is what becomes of it. */
+	async keep(name: string, who: string, next: Entry | ((entry: Entry) => Entry)): Promise<void> {
 		const { db, key } = await this.ready();
 		alone(db, () => {
 			const before = this.entry(db, key, name);

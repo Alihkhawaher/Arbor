@@ -53,7 +53,7 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 				</div>
 			))}
 			{page && (
-				<button type="button" className="line-row" data-tip="Show it in Arbor's browser" onClick={() => go({ page: "browser", id: page.id })}>
+				<button type="button" className="line-row" data-tip="Show it in Arbor's browser" onClick={() => go({ page: "browser", id: page.id, session: info.id })}>
 					<Globe size={14} />
 					<span className="quiet">In the browser</span>
 					<bdi className="cut">{page.title || page.url}</bdi>

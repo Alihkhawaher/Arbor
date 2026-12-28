@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Engine, type Event, ModelError, type ToolSource } from "../api";
 import { openConnect } from "../connect";
-import { openEngine } from "../engine";
+import { NEWS, openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { madeUpClaude, madeUpCodex, madeUpModels, tempFolder } from "../testing";
@@ -75,6 +75,7 @@ test("all of Arbor opens, talks, closes, and finds everything again", async () =
 
 	const again = await openArbor(around(data));
 	try {
+		expect(readFileSync(join(data, "version"), "utf8")).toBe(NEWS[0].version);
 		expect((await again.backend.sessions()).map((info) => [info.id, info.state])).toEqual([[id, "idle"]]);
 		// The guide to the tools of a server is there while the server is on.
 		const hasGuide = async () => (await again.workspace.skills(tempFolder())).some(({ name }) => name === "devbox-vms");
