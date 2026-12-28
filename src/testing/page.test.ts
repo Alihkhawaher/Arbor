@@ -1076,6 +1076,12 @@ describe("the page", () => {
 		await browser.until("document.querySelector('dialog input')?.value === 'Smaller pictures for the app'");
 	});
 
+	inPage("an adviser is called so, and its folder in Arbor's own isn't shown as one of the user's", async () => {
+		await open("done", (program) => (program.list = program.list.map((info) => (info.id === "done" ? { ...info, folder: "/made-up/data/advisers", adviser: true } : info))));
+		expect(await run("document.querySelector('.composer .folder').textContent")).toBe("Adviser");
+		expect(await run("document.documentElement.outerHTML.includes('/data/advisers')")).toBe(false);
+	});
+
 	inPage("without a folder nothing is looked for after @: it would be in the program's own", async () => {
 		await open("done", (program) => {
 			program.list = program.list.map((info) => (info.id === "done" ? { ...info, folder: "" } : info));

@@ -51,7 +51,7 @@ export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[]
 		const model = info.model && [info.model.model, titles.get(info.model.provider)].filter(Boolean).join(", ");
 		return {
 			id, name, open, says: [STATES[info.state], want, bypass && "bypass", differ && (info.model?.model ?? false), waits > 0 && `${waits} inside waiting for you`, works > 0 && `${works} inside working`, end],
-			own: { type: "session", session: info.id, state: info.state, want, end, icon, bypass, waits, works, tip: [name, info.folder, model, bypass && "Bypass: it asks for nothing", info.state !== "working" && `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n") },
+			own: { type: "session", session: info.id, state: info.state, want, end, icon, bypass, waits, works, tip: [name, info.adviser ? "Adviser" : info.folder, model, bypass && "Bypass: it asks for nothing", info.state !== "working" && `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n") },
 			under: () => (open ? [...info.jobs.map((each) => job(info, each)), ...some(under, id)] : front(under)),
 		};
 	};

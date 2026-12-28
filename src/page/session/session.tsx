@@ -187,7 +187,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 							}} onWrites={onWrites}
 							onSession={(does) => (does === "rewind" ? back("list") : void run(arbor.backend.compact(id)))}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
-							first={<FolderName folder={info.folder} />} fill={<Fill info={info} always={context} />}
+							first={info.adviser ? <span className="folder" data-tip="It sees only what is written to it, and has no tools">Adviser</span> : <FolderName folder={info.folder} />} fill={<Fill info={info} always={context} />}
 						/>
 						<Numbers info={info} live={followed.live} numbers={shows.parts.has("numbers")}><ShowsMenu parts={shows.parts} context={context} /><Thinking on={thinks} /></Numbers>
 					</>
@@ -272,7 +272,7 @@ export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): Men
 	!info.recorded && { label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
 	{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
 	{ label: "Save as a file…", onPick: () => ask("save") },
-	{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
+	!info.adviser && { label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
 	"-",
 	{ label: "Delete", risky: true, onPick: () => ask("remove") },
 ];
