@@ -1,7 +1,7 @@
 /** What a session has beside its files and commands: the memory of all sessions, a browser, timers, and schedules that begin new ones. */
 
 import { join } from "node:path";
-import type { Browser, Memory, OldArbor, Schedules, ToolSource } from "../api";
+import type { Browser, Event, Memory, Notices, OldArbor, Schedules, ToolSource } from "../api";
 import { Tabs } from "./browser";
 import { SETTINGS } from "./browser/ads";
 import { BrowserTools } from "./browser/tools";
@@ -10,7 +10,10 @@ import { Timetable } from "./schedules";
 import { Timers } from "./timers";
 
 /** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. `once`: the program ends after one turn. `chat`: it shows only the sessions that are open in it. */
-export function openExtras(data: string, old?: OldArbor, once = false, chat = false): { source: ToolSource; memory: Memory; browser: Browser; schedules: Schedules } {
+export function openExtras(data: string, old?: OldArbor, once = false, chat = false): {
+	source: ToolSource; memory: Memory; browser: Browser; schedules: Schedules; notices: Notices;
+	heard(event: Event): void; // All that the engine tells its pages, for the notices.
+} {
 	const folder = join(data, "extras");
 	const memory = new SessionMemory(join(folder, "memory"), old && join(old.folder, "data"));
 	const timers = new Timers(join(folder, "timers"), once, chat);
@@ -21,6 +24,8 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 		memory: memory.memory,
 		browser: tabs.browser,
 		schedules: timetable.schedules,
+		notices: { list: async () => ({ rows: [], more: false, fresh: 0 }), seen: async () => {}, put: async () => {}, settle: async () => {} },
+		heard: () => {},
 		source: {
 			settings: [...(memory.source.settings ?? []), ...SETTINGS],
 			start: (host) => {

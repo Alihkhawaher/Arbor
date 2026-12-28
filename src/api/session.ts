@@ -17,6 +17,10 @@ export type Mode = "plan" | "act";
  */
 export type Asking = "auto" | "bypass" | "secure";
 
+const ORDER: Asking[] = ["secure", "auto", "bypass"];
+/** Whether a session with the first may start one with the second, or write to it: one that may do as much or less, never more. The one that started it always hears from it. */
+export const covers = (own: Asking, other: Asking): boolean => ORDER.indexOf(own) >= ORDER.indexOf(other);
+
 /** Who a message, or a session, is from. The engine knows it; it is never read from a text. */
 export type Origin =
 	| { by: "user" }
@@ -30,8 +34,8 @@ export type Origin =
 /** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */
 export interface SessionChange {
 	title?: string; project?: string | null;
-	/** The session's own, all six: changing one changes no other session and no default. */
-	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null; whenFull?: SessionInfo["whenFull"];
+	/** The session's own, all seven: changing one changes no other session and no default. */
+	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null; stays?: number | null; whenFull?: SessionInfo["whenFull"];
 	web?: boolean; browser?: boolean; // The two switches of Secure: "Web search" and "Browser".
 	/** Takes back `SessionInfo.commands`. To give it there is only the user's answer to a question. */
 	commands?: false;
@@ -39,8 +43,12 @@ export interface SessionChange {
 
 /** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
 export interface NewSession extends Omit<SessionChange, "commands"> {
-	folder?: string; parent?: string;
-	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or a lower one that it asks for. */
+	/** Without one, a project and a parent it gets a folder of its own in the user's folder for new sessions (`OWN.folder`), named after `first`, the first message. */
+	folder?: string; first?: string; parent?: string;
+	/**
+	 * Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or a lower one that is
+	 * asked for (`covers`); a higher one fails.
+	 */
 	asking?: Asking;
 }
 
@@ -52,6 +60,7 @@ export interface SessionInfo {
 	thinking: Thinking; mode: Mode; asking: Asking;
 	web: boolean; browser: boolean; // In Secure: whether it may use the search that Arbor comes with, and open pages of the internet. Elsewhere they say nothing.
 	limit: number | null; // Its own, in tokens, for when the older part is put away; null: the settings' share. What counts: `ContextUse.compactAt`.
+	stays: number | null; // Its own, in tokens: how much of the chat's end stays word for word then; null: the settings' (`OWN.stays`). What counts: `ContextUse.stays`.
 	whenFull: "summary" | "slide"; // How that part is put away: the model writes a summary of it, or it is taken out and can be looked up.
 	/**
 	 * The user said "Don't ask again" for any command here, until this Arbor ends; false in another window, and in a session that this one
@@ -65,6 +74,7 @@ export interface SessionInfo {
 	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
+	adviser?: true; // A stronger model that was asked for advice: it has no tools, no rules and no folder of the user's, only what was written to it.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
 }
 
@@ -100,6 +110,7 @@ export interface ContextUse {
 	window: number; // The model's; 0 when unknown.
 	compactAt: number; // Where the conversation is made shorter by itself, before the next request; 0 when unknown.
 	least: number; // A limit below it counts as this one; 0: the window is too small for one of its own.
+	stays: number; mostStays: number; // How much stays word for word when it is made shorter, and the most that can; 0 when unknown.
 	parts: Record<"system" | "rules" | "tools" | "user" | "answers" | "results" | "media" | "summary", number>;
 }
 
