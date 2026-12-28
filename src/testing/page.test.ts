@@ -4142,7 +4142,7 @@ describe("the page", () => {
 		await browser.type("localhost:5173");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(lastCall(made, "browser.open")).toEqual(["localhost:5173"]);
+		expect(lastCall(made, "browser.open")).toEqual(["localhost:5173", null]); // No session's: what is left out comes as null.
 		expect(await run("Boolean(document.querySelector('.stage'))")).toBe(true);
 	});
 
