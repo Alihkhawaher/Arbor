@@ -1522,6 +1522,19 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "news" }]);
 	});
 
+	inPage("what is new, by a click on the version: a part for each, without those that are empty; the row at the bell goes", async () => {
+		await openAt({ page: "sessions" });
+		expect(await run("document.querySelector('.version-link').textContent")).toBe("5.0.0");
+		await browser.click(".version-link");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "news" }]);
+		await openAt({ page: "news" });
+		expect(await run("[...document.querySelectorAll('.version')].map((each) => [each.querySelector('h2').textContent, ...[...each.querySelectorAll('h3, li')].map((one) => one.textContent)])")).toEqual([
+			["5.0.0 31 December 2026", "New", "A bell for what finished.", "Rules of the browser's own.", "Better", "The page is quicker."],
+			["4.9.0 1 December 2026", "Fixed", "Dates at the end of a month."],
+		]);
+		expect(lastCall(made, "notices.settle")).toEqual(["news"]);
+	});
+
 	inPage("where a folder is open, a new session works in it, or in a new one of its own", async () => {
 		await open(null, (program) => void (program.begins.folders = ["/made-up/mail"]));
 		const where = () => run<string>("document.querySelector('.column .title-line + .quiet').textContent");
@@ -4077,7 +4090,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "Browser", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" }, { page: "news" },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));

@@ -808,6 +808,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .tree > .row.sub { margin: 0; }
 .tree > .row.sub::before { left: calc(var(--in) - 13.75px); top: -15px; height: 30px; }
 .tree > .row.sub[aria-posinset="1"]::before { top: -6px; height: 21px; }
+.version-link { margin-inline-start: auto; padding: 4px; border-radius: 6px; font-size: 12px; color: var(--quiet); }
+.version-link:hover, .version-link[aria-current] { color: var(--text); text-decoration: underline; }
+.version h3 { margin: 8px 0 2px; font: 600 13px/20px var(--head); color: var(--quiet); }
 .icons { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding-inline: 10px; }
 .icon-button[aria-current="true"] { background: var(--hover); color: var(--text); }
 @container (max-width: 215px) {

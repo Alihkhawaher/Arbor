@@ -64,6 +64,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `history.jsonl` | What was done in all sessions, and what the user changed ([sessions.md](sessions.md)). It stays when a session is deleted |
 | `trash/` | Deleted sessions, each as its whole folder. Nothing empties it |
 | `pasted/` | Pictures and other files that were pasted into a message box |
+| `version` | The newest Arbor that was here, so that the bell tells of each update once |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |
 | `untold.json` | What agents changed of the user's rules and shared skills in Bypass, until the user was told in the chat they write in next |
 | `bypass.json` | Which sessions the user put into Bypass, a seal for each ([asking.md](asking.md)) |

@@ -11,6 +11,7 @@ import { ConnectorsScreen } from "./pages/connectors";
 import { FilesScreen } from "./pages/files";
 import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
+import { NewsScreen } from "./pages/news";
 import { Bell, NoticesScreen, useLooked } from "./pages/notices";
 import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
@@ -50,7 +51,7 @@ function Screen({ at }: { at: Place }): Child {
 		case "notices":
 			return <NoticesScreen />;
 		case "news":
-			return <Empty title="This page isn't built yet" />;
+			return <NewsScreen />;
 	}
 }
 

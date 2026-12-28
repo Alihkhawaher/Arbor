@@ -37,6 +37,7 @@
 			{ "command": "arbor.browser", "category": "Arbor", "title": "Browser" },
 			{ "command": "arbor.stats", "category": "Arbor", "title": "Use of Models" },
 			{ "command": "arbor.notices", "category": "Arbor", "title": "Notifications" },
+			{ "command": "arbor.news", "category": "Arbor", "title": "What's New" },
 			{ "command": "arbor.lookAtExample", "category": "Arbor", "title": "Look at the Example" },
 			{ "command": "arbor.runExample", "category": "Arbor", "title": "Run the Example" },
 			{ "command": "arbor.newProject", "category": "Arbor", "title": "New Project..." },

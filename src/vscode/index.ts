@@ -129,6 +129,7 @@ function commands(program: Promise<Arbor>, known: Known, tabs: Tabs) {
 		browser: page({ page: "browser", id: null }),
 		stats: page({ page: "stats", session: null }),
 		notices: page({ page: "notices" }),
+		news: page({ page: "news" }),
 		lookAtExample: () => example(true),
 		runExample: () => example(false),
 		newProject,

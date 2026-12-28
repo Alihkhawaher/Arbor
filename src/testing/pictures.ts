@@ -143,6 +143,7 @@ const SCREENS: Record<string, Screen> = {
 	newlogin: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('.button')].find((each) => each.textContent === 'New').click()"); await browser.until("document.querySelector('dialog input')"); } },
 	bell: { at: { page: "sessions" }, then: async (browser) => (await browser.click(".bell button"), await browser.rest()) },
 	notices: { at: { page: "notices" } },
+	versions: { at: { page: "news" } },
 	history: { at: { page: "history" }, then: async (browser) => { await browser.until("document.querySelector('.done')"); await browser.run("document.querySelectorAll('.done > button')[3].click()"); await browser.until("document.querySelector('.done .buttons')"); } },
 	folder: { at: { page: "files", folder: null }, then: async (browser) => { await browser.until("document.querySelectorAll('.files-list .row').length > 5"); await browser.click(".files-list .row:nth-child(6)"); } },
 	schedules: { at: { page: "schedules" } },

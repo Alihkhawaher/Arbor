@@ -5,7 +5,7 @@
 
 import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
-import { openEngine } from "../engine";
+import { openEngine, tellNews } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { openTools } from "../tools";
@@ -78,7 +78,12 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 		throw error;
 	}
 
-	if (typeof extras !== "string") engine.listen(extras.heard);
+	if (typeof extras !== "string") {
+		const { heard, notices } = extras;
+		engine.listen(heard);
+		// Only a word to the user: Arbor runs without it. A script has nobody who would read it.
+		if (!once) void engine.backend.sessions().then((all) => tellNews(data, all.length > 0, notices)).catch((error) => console.error(`What is new could not be told: ${reason(error)}`));
+	}
 	let closed: Promise<void> | null = null;
 	return {
 		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
