@@ -76,7 +76,7 @@ export function shellOf(
 		return (await vscode.window.showWarningMessage(`${path} is on another computer.`, { modal: true, detail }, "Open")) === "Open";
 	};
 	return {
-		news: async () => NEWS,
+		news: async () => NEWS, guide: async () => "",
 		openFile: async (path, line) => {
 			if (!(await mayOpen(path))) return;
 			const what = await stat(path).catch(() => null);

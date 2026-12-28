@@ -105,7 +105,7 @@ export type Place =
 	| { page: "vault"; name?: string } // This entry, or a new one of this name when there is none.
 	| { page: "memory" | "connectors" | "schedules" }
 	| { page: "history"; session?: string } // Of this session, or of all.
-	| { page: "notices" | "news" } // All notifications; what each version brought.
+	| { page: "notices" | "news" | "guide" } // All notifications; what each version brought; how Arbor is used.
 	| { page: "sessions" } // The side bar as a page: VS Code's own, or a narrow browser's.
 	| { page: "files"; folder: string | null } // Null: the folder that is open.
 	| { page: "privacy"; folder: string } // What is private in this project's repository.
@@ -144,6 +144,7 @@ export interface Shell extends Spelling {
 	/** Saves `Backend.chatFile`, whole or not at all. VS Code asks where to and says that it is done: null. A browser downloads it from the address this gives. */
 	saveChat(session: string, as: ChatForm): Promise<string | null>;
 	news(): Promise<News[]>; // The newest version first.
+	guide(): Promise<string>; // Markdown, out of the package: it needs no model.
 }
 
 /** The files a session works on. */

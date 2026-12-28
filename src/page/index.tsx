@@ -55,6 +55,8 @@ function Screen({ at }: { at: Place }): Child {
 			return <NoticesScreen />;
 		case "news":
 			return <NewsScreen />;
+		case "guide":
+			return <Empty title="This page isn't built yet" />;
 	}
 }
 
