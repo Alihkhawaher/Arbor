@@ -72,6 +72,10 @@ the user is at it, the model waits.
   offered, and it hears nothing of the offer. Until you answer, the password is only in the program's memory, and it is gone with the page.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
+- **Beside the chat:** the globe above a chat opens the browser beside it, in VS Code as a tab at its side, in `arbor web` on the same page. It
+  shows the page of this session; an address typed there opens one for it. As it is the session's own, the agent looks at it without a question.
+- **The bar over the page** has a toggle for its sound, a shield with the number of what was left out, by network, and the press that lets it in for this site,
+  and a line that says whose page it is and who is at work on it.
 - **In Secure a page is private** ("Incognito" stands above it). Each session has a context of its own there: none of the cookies, sign-ins and storage of the
   other pages, nothing of it on the disk, no downloads, nothing in the session memory. It is gone when the page closes, and the page closes when the user
   switches the session to Secure or back, or its browser off. Screenshots that the model takes stay with the chat. It leads to the internet only: all that a page asks for,

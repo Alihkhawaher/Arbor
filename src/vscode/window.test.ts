@@ -258,6 +258,20 @@ test("a session has one tab, with its name and its mark; a new one gets them whe
 	expect(code.panels[0].disposed).toBe(true);
 });
 
+test("the browser opens beside the chat it is asked from, one tab for each session", async () => {
+	await start([{ id: "a" }, { id: "b" }]);
+	await code.run("arbor.browser");
+	expect(code.panels.map(({ column }) => column)).toEqual([-1]);
+	await code.run("arbor.new");
+	const chat = code.panels[1];
+	await begin(chat);
+	await chat.ask("shell", "openPlace", { page: "browser", id: null, session: "a" });
+	await chat.ask("shell", "openPlace", { page: "browser", id: "p1", session: "a" });
+	await chat.ask("shell", "openPlace", { page: "browser", id: null, session: "b" });
+	expect(code.panels.map(({ column }) => column)).toEqual([-1, -1, -2, -2]);
+	expect((await begin(code.panels[2])).place).toEqual({ page: "browser", id: "p1", session: "a" });
+});
+
 test("settings are one tab, which goes to where they are asked for", async () => {
 	await start();
 	await code.run("arbor.settings");

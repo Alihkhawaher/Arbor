@@ -462,7 +462,16 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			read: async (id) => ({ ...memos[id], cut: false, text: `${memos[id].text} And here is the rest of it.` }), forget: async () => {},
 		} as Program["memory"],
 		browser: {
-			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {}, sound: async () => {}, showAds: async () => {}, rules: async () => [...rules],
+			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
+			async sound(id, on) {
+				for (const page of pages) if (page.id === id) page.sound = on;
+				made.tell({ type: "changed", what: "browser" });
+			},
+			async showAds(id, shown) {
+				for (const page of pages) if (page.id === id && page.ads) page.ads = shown ? { count: 0, by: [], shown } : { count: 3, by: [{ name: "ads.example", count: 3 }], shown };
+				made.tell({ type: "changed", what: "browser" });
+			},
+			rules: async () => [...rules],
 			async addRule(text, site) {
 				if (/\s/.test(text)) throw new Error("A rule has no space in it.");
 				const rule: BrowserRule = { id: `r${rules.length + 1}`, text, by: "user", at: NOW, site };

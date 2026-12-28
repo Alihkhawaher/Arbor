@@ -180,6 +180,12 @@ const SCREENS: Record<string, Screen> = {
 	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
 	page: { at: { page: "browser", id: "p1" } },
+	shield: {
+		at: { page: "browser", id: "p1" },
+		set: async (made) => void Object.assign((await made.browser.pages())[0], { sound: false, hand: "model", ads: { count: 12, by: [{ name: "ads.example", count: 9 }, { name: "looks.example", count: 3 }], shown: false } }),
+		then: async (browser) => (await browser.until("document.querySelector('.quiet-count')"), await browser.click(".quiet-count button")),
+	},
+	aside: { at: chat("late"), set: (made) => void (made.begins.where = "browser"), then: (browser) => browser.click("[aria-label='Open the browser beside this chat']") },
 	browsing: { at: chat("late"), set: (made) => void (made.chats.late = numbered([say("I look at the page."), tool("browser", "Open http://localhost:5173/loans", { took: 900 }), tool("browser", "Look at localhost:5173: console", { took: 90 })])) },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},

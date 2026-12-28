@@ -9,14 +9,6 @@ takes it out here and writes it into its page.
   themselves.
 - **More of the vault in the browser**: Arbor fills in a one-time code itself, too, without the model seeing it, and a card also where its
   fields are in frames of a payment service. A form for a new password gets one from the vault.
-- **A shield in the bar of the browser's page**: how many requests for ads the page went without, whose they were, and a press that lets
-  ads in for this site or leaves them out again, then loads the page anew. Until then it is in the settings. It needs:
-  - of the contract (`src/api/program.ts`): in `BrowserPage` a field `ads: { count; names; shown } | null`. `shown`: the user lets them in
-    here. Null: nothing is ever left out here, as on the user's own pages, or the switch is off. The press needs no call of
-    its own: it changes the setting "Sites with ads" and calls `go(id, "reload")`.
-  - of the page (`src/page/pages/browser.tsx`): the shield with its number, what it says when pressed, and that it fits in a narrow bar.
-  - of `src/extras`: a count for each page that begins anew when the page goes on, told with `changed` but not for every single request.
-  - It stays the user's: no tool of the model's presses it. The message to the model then names the shield instead of the settings.
 - **More commands that only read** pass without a question: `du -sh *`, `echo $PATH`, `git diff --name-only | Split-Path -Leaf`.
 
 ## Before a release

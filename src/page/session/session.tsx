@@ -1,9 +1,10 @@
 /** The screen of one session. */
 
 import type { ChatForm, Message, MessageItem, NoteItem, Project, SessionChange, SessionInfo, SettingValue, State } from "../../api";
-import { FolderPlus, Lightbulb, MoreHorizontal } from "../../view/icons";
+import { FolderPlus, Globe, Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
-import { Button } from "../parts/button";
+import { openBeside } from "../pages/browser";
+import { Button, IconButton } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field, Segments, Switch } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
@@ -228,6 +229,7 @@ function Head({ info }: { info: SessionInfo }) {
 				{begun.where === "browser" && <bdi className="title cut">{info.title}</bdi>}
 				{info.parent && <Parent id={info.parent} />}
 			</div>
+			{!info.recorded && <IconButton icon={<Globe size={16} />} label="Open the browser beside this chat" onPress={() => openBeside(info.id)} />}
 			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={sessionItems(info, setAsked)} />
 			{asked && <SessionAsked what={asked} info={info} onClose={() => setAsked(null)} />}
 		</div>

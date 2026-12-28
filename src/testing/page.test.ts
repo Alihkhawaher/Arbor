@@ -15,7 +15,7 @@ import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
-import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
+import { type BrowserInput, type BrowserPage, type Item, ModelError, type ModelInfo, type Place } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
 
@@ -3705,11 +3705,11 @@ describe("the page", () => {
 		const line = () => run<string | null>("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser'))?.textContent ?? null");
 		expect(await line()).toBe("In the browserPage c");
 		await run("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser')).click()");
-		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c" }]);
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c", session: "late" }]);
 		pages = pages.slice(0, 2);
 		await browser.click(".step-line .link");
 		await browser.rest();
-		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b" }]);
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b", session: "late" }]);
 		// The press was for the page: the row isn't opened by it.
 		expect(await run("document.querySelector('.step-line').ariaExpanded")).toBe("false");
 		pages = [];
@@ -3725,6 +3725,65 @@ describe("the page", () => {
 		made.tell({ type: "changed", what: "browser" });
 		await browser.rest();
 		expect(await line()).toBeNull();
+	});
+
+	inPage("the browser's bar: the sound of this page, what was left out and the way to have it, and who is at work", async () => {
+		const set = async (more: Partial<BrowserPage>) => {
+			Object.assign((await made.browser.pages())[0], more);
+			made.tell({ type: "changed", what: "browser" });
+			await browser.rest();
+		};
+		const by = () => run<string>("document.querySelector('.browser-by').textContent");
+		await openAt({ page: "browser", id: "p1" });
+		// A page that can't be heard, and one of this computer, have neither.
+		expect(await run("document.querySelectorAll('[aria-label=\"Sound of this page\"], .quiet-count').length")).toBe(0);
+		expect(await by()).toContain("What you do here, it sees.");
+		await set({ sound: false, hand: "model", ads: { count: 120, by: [{ name: "ads.example", count: 100 }, { name: "looks.example", count: 20 }], shown: false } });
+		expect(await by()).toContain("is at work here. Click or type whenever you like.");
+		expect(await run("[...document.querySelectorAll('.button')].some((each) => /take/i.test(each.textContent))")).toBe(false);
+		await browser.click("[aria-label='Sound of this page']");
+		await browser.rest();
+		expect([lastCall(made, "browser.sound"), await run("document.querySelector('[aria-label=\"Sound of this page\"]').ariaPressed")]).toEqual([["p1", true], "true"]);
+		expect(await run("document.querySelector('.quiet-count > i').textContent")).toBe("99+");
+		await browser.click("[aria-label='What was left out: 120']");
+		await browser.rest();
+		expect(await run("[...document.querySelectorAll('.numbered')].map((each) => [...each.children].map((one) => one.textContent))")).toEqual([["ads.example", "100"], ["looks.example", "20"]]);
+		await press("Let in for this site");
+		await browser.rest();
+		expect([lastCall(made, "browser.showAds"), await run("document.querySelector('.quiet-count > i')")]).toEqual([["p1", true], null]);
+		await browser.click("[aria-label='Ads are let in for this site']");
+		await browser.rest();
+		await press("Leave out again");
+		expect(lastCall(made, "browser.showAds")).toEqual(["p1", false]);
+		await set({ hand: "user" });
+		expect(await by()).toMatch(/^You are at work here\. .+ waits until you are done\.$/);
+	});
+
+	inPage("the browser beside a chat: a tab in VS Code, a part of the page in a browser, and what is opened there is the session's", async () => {
+		await open("winter");
+		await browser.click("[aria-label='Open the browser beside this chat']");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: null, session: "winter" }]);
+		await browser.size(1300, 800);
+		try {
+			await open("winter", (program) => void (program.begins.where = "browser"));
+			const screens = () => run<number>("document.querySelectorAll('.arbor > .screen').length");
+			expect(await screens()).toBe(1);
+			await browser.click("[aria-label='Open the browser beside this chat']");
+			await browser.rest();
+			// The page of another session isn't shown here.
+			expect([await screens(), await run("document.querySelector('.empty b').textContent")]).toEqual([2, "No page is open"]);
+			await browser.click("[aria-label=Address]");
+			await browser.type("tides.example");
+			await browser.key("Enter");
+			await browser.rest();
+			expect(lastCall(made, "browser.open")).toEqual(["tides.example", "winter"]);
+			expect([await run("Boolean(document.querySelector('.stage'))"), await run("Boolean(document.querySelector('.composer'))")]).toEqual([true, true]);
+			await press("Done");
+			await browser.rest();
+			expect(await screens()).toBe(1);
+		} finally {
+			await browser.size(900, 800);
+		}
 	});
 
 	inPage("a private page of the browser says so", async () => {
@@ -3921,7 +3980,7 @@ describe("the page", () => {
 			// Once it asks each time, it does so in Bypass too, and only the user's own press is a yes.
 			await run(`[...document.querySelectorAll('.row')].find((each) => each.textContent.includes('${user}')).querySelector("[aria-label='Change it']").click()`);
 			await browser.until("document.querySelector('dialog [role=switch]')");
-			await browser.click("dialog [role=switch]");
+			await browser.click("dialog .tick");
 			await press("Save", "document.querySelector('dialog')");
 			await browser.until("!document.querySelector('dialog') && document.body.textContent.includes('asks each time')");
 			const answers = async (words: string) => {

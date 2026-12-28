@@ -59,6 +59,8 @@ export class Panel {
 	iconPath: Uri | undefined;
 	visible = true;
 	viewColumn = 1;
+	/** Where it was asked to open. */
+	column = 0;
 	active = false;
 	disposed = false;
 	revealed = 0;
@@ -181,8 +183,9 @@ mock.module("vscode", () => ({
 	window: {
 		createTreeView: () => (code.count = { badge: undefined, dispose() {} } as never),
 		registerWebviewViewProvider: (_: string, provider: never, options: never) => ((code.side = { provider, options }), nothing),
-		createWebviewPanel: (type: string) => {
+		createWebviewPanel: (type: string, _: string, column: number) => {
 			const panel = new Panel(type);
+			panel.column = column;
 			code.panels.push(panel);
 			panel.show(true);
 			return panel;
