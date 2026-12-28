@@ -37,6 +37,7 @@ class MadeUpServer {
 	ways: {
 		plain?: boolean; link?: boolean; error?: string; noEvents?: boolean; fails?: boolean; hangs?: boolean; video?: Buffer;
 		unnamed?: boolean; lists?: number | "never"; locked?: boolean;
+		off?: string[]; // Its owner turned these kinds of work off.
 	} = {};
 	private readonly server = http.createServer((ask: any, answer: any) => void this.answer(ask, answer));
 	url = "";
@@ -92,7 +93,8 @@ class MadeUpServer {
 				{ id: "ears", media: { endpoint: "/v1/audio/transcriptions" } },
 				{ id: "filmer", media: { endpoint: "videos", loaded: false } }, { id: "chatter" },
 			];
-			return send(200, { data: ways.unnamed ? [{ id: "whisper-1" }, { id: "gpt-image-1" }, { id: "gpt-9" }] : rows });
+			const on = rows.filter(({ media }) => !ways.off?.includes(String((media as Fields | undefined)?.kind)));
+			return send(200, { data: ways.unnamed ? [{ id: "whisper-1" }, { id: "gpt-image-1" }, { id: "gpt-9" }] : on });
 		}
 		if (page === "picture.png") return send(200, PNG, { "content-type": "image/png" });
 		if (ways.hangs) return;
@@ -100,6 +102,7 @@ class MadeUpServer {
 		const isStream = json.stream === true || json.stream_format === "sse" || body.includes('name="stream"');
 		if (ways.plain && isStream) return refuse(400, "Unknown field", json.stream_format ? "stream_format" : "stream");
 		if (page.startsWith("images/")) {
+			if (ways.off?.includes("image")) return send(501, { error: { type: "not_supported_error", message: "Pictures are turned off here." } });
 			if (json.model === "nobody") return refuse(404, "No such model: nobody");
 			const row = ways.link ? { url: `${this.url}/picture.png` } : { b64_json: PNG.toString("base64") };
 			if (!isStream) return send(200, { data: [row, row].slice(0, Number(json.n ?? 1)) });
@@ -249,14 +252,17 @@ test("the tools are those the server has a model for, and the list is the server
 			+ '"seconds":{"load":4,"run":9}}'
 	);
 	expect(server.asked.every(({ key }) => key === `Bearer ${KEY}`)).toBe(true);
-	// The same text whatever the server says, and at once from what was kept.
-	const before = JSON.stringify([...all().values()]);
+	// Of what a server says the tools have the names alone, and at once from what was kept.
+	const named = (name: string) => ((all().get(name)!.schema.properties as Record<string, Fields>).model.description as string).split(". ")[0];
+	const words = ["generate_image", "edit_image", "generate_speech", "transcribe_audio", "generate_video"].map(named);
+	expect(words.map((one) => one.replace("The model that does it: ", ""))).toEqual(["painter", "painter", "speaker", "ears", "filmer"]);
+	expect(JSON.stringify([...all().values()])).not.toContain("noor");
 	server.ways.unnamed = true;
 	expect((await call("list_media_models", {})).text).toBe(
 		"The server doesn't say what its models do. Its models: whisper-1, gpt-image-1, gpt-9"
 	);
 	expect([...all().keys()]).toEqual(["read_media", "list_media_models", "generate_image", "edit_image", "transcribe_audio"]);
-	expect(before).toContain(JSON.stringify(all().get("generate_image")));
+	expect(named("generate_image")).toBe("The model that does it: gpt-image-1");
 	host.providers = () => [];
 	expect(media.tools(context.session).map(({ name }) => name)).toEqual(["read_media"]);
 });
@@ -647,6 +653,53 @@ test("a refused call gives the server's words, without the key, and the models w
 	expect({ ok, text }).toEqual({ ok: false, text: "The media server refused this (400, field size): size is too large …" });
 	expect((await call("generate_image", { model: "painter" })).text).toBe("Give prompt as well.");
 	await expect(call("generate_image", { prompt: "A cat", model: "painter", path: "../x" })).rejects.toThrow("outside");
+});
+
+test("other models than a chat began with are told at its end, and only for the tools it has", async () => {
+	const { media, context: { session }, call, host } = await open();
+	const { now } = media.news(session, null)!;
+	expect(now).toBe("Pictures: painter\nChanging pictures: painter\nSpeech: speaker\nWriting down speech: ears\nVideos: filmer");
+	expect(media.news(session, now)).toBeNull();
+	server.ways.off = ["image"];
+	await call("list_media_models", {});
+	const { now: later, says } = media.news(session, now)!;
+	expect(says).toBe("The media models are others now than you know of. Pictures: none. Changing pictures: none. Speech: speaker. Writing down speech: ears. Videos: filmer.");
+	expect(media.news(session, later)).toBeNull();
+	// A chat without a tool for pictures hears nothing of them; what is back is told again.
+	server.ways.off = [];
+	await call("list_media_models", {});
+	expect(media.news(session, "Speech: speaker")).toBeNull();
+	expect(media.news(session, later)!.now).toBe(now);
+	host.providers = () => [];
+	expect(media.news(session, null)).toBeNull();
+});
+
+test("a kind of work that is turned off: its words, no second try, and the list anew before the next request", async () => {
+	const { all, call, context } = await open();
+	// As a chat has it that began before.
+	const painter = all().get("generate_image")!;
+	const paint = () => painter.run({ prompt: "A cat", model: "painter" }, context);
+	const asked = () => server.asked.splice(0).map(({ page }) => page);
+	const listed = () => wait(() => server.asked.some(({ page }) => page === "models"));
+	asked();
+	server.ways.off = ["image"];
+	const { ok, text } = await paint();
+	expect(ok).toBe(false);
+	expect(text.startsWith("The media server refused this (501): Pictures are turned off here.")).toBe(true);
+	expect(text).toContain("Tell the user");
+	await listed();
+	expect(asked()).toEqual(["images/generations", "models"]);
+	await wait(() => !all().has("generate_image"));
+	expect(all().has("generate_image")).toBe(false);
+	expect((await paint()).text).toBe(text);
+	expect(asked()).toEqual(["models"]);
+	expect((await call("generate_speech", { text: "Hello", model: "speaker" })).ok).toBe(true);
+	expect(asked()).toEqual(["models", "audio/speech"]);
+	server.ways.off = [];
+	expect((await paint()).ok).toBe(true);
+	expect(asked()).toEqual(["models", "images/generations"]);
+	expect((await paint()).ok).toBe(true);
+	expect(asked()).toEqual(["images/generations"]);
 });
 
 test("pictures are changed: one as `image`, several as `image[]`, with a mask", async () => {

@@ -135,6 +135,11 @@ isn't the session's own. One that doesn't answer holds up neither the others nor
 - `generate_image`, `edit_image`, `generate_speech`, `transcribe_audio`, `generate_video` and `list_media_models` are there when one
   of these servers has a model for them. What is made is saved in the folder `media` of the project, never over a file that is there, and
   shown or played in the chat.
+- **The tools name the models** that do their work, by their names alone. A chat keeps the words that it began with, so that its beginning
+  stays the same for the server's cache. When there are other models by its next message, or it goes on with a model of another server, the
+  model reads that behind the message: which there are now for the tools it has.
+- **A kind of work can be turned off at the server** while it runs. It answers 501 then. That isn't tried again: its words stand in the
+  chat, and before the next request to that server its list is read anew. What is on again works at once.
 - `read_media` shows the model a picture, a video or a sound. One that takes no videos gets pictures from it at even times. One that
   takes no pictures can have another model look and tell.
 - Videos, most sounds and large pictures need ffmpeg, which the user installs.

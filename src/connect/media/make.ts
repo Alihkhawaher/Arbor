@@ -1,6 +1,7 @@
 /**
- * The tools that make pictures, speech and videos and write down what is said, and the list of the models for it. What a server
- * says stands in no tool's text: that is the beginning of every request, and another word in it would cost the chat its cache.
+ * The tools that make pictures, speech and videos and write down what is said, and the list of the models for it. Of what a server
+ * says only its models' names stand in a tool's text: that is the beginning of every request. A chat keeps the text that it began
+ * with, as another word in it would cost it its cache, and hears of other models at its end.
  */
 
 import { basename, join, relative } from "node:path";
@@ -20,6 +21,7 @@ const LONGEST = 4 * 3600; // Seconds of sound in one call.
 
 interface Work {
 	name: string; about: string; title: string;
+	does: string; // For the model, when there are others for it.
 	needed: string[]; // Its arguments besides the model. The first is what it is about.
 	fields: Fields;
 	reads(args: Args): string[]; // Files that go to the server.
@@ -46,7 +48,7 @@ const wordsIn = (value: unknown): string[] => (Array.isArray(value) ? value.map(
 
 const WORKS: Record<Job, Work> = {
 	picture: {
-		name: "generate_image", title: "Make a picture", fallback: "picture", needed: ["prompt"], reads: () => [],
+		name: "generate_image", title: "Make a picture", does: "Pictures", fallback: "picture", needed: ["prompt"], reads: () => [],
 		about: "Makes a picture from a description and saves it. The user sees it in the chat.",
 		fields: {
 			prompt: text("What it shows, in detail."), size, quality: text("Such as low or high."),
@@ -57,7 +59,7 @@ const WORKS: Record<Job, Work> = {
 		}),
 	},
 	change: {
-		name: "edit_image", title: "Change a picture", fallback: "changed", needed: ["prompt", "images"],
+		name: "edit_image", title: "Change a picture", does: "Changing pictures", fallback: "changed", needed: ["prompt", "images"],
 		reads: (args) => [...imagesOf(args), textOf(args.mask)].filter(Boolean),
 		about: "Changes a picture, or makes one out of several, and saves it as a new file. The old ones stay as they are.",
 		fields: {
@@ -78,7 +80,7 @@ const WORKS: Record<Job, Work> = {
 		},
 	},
 	speech: {
-		name: "generate_speech", title: "Speak", fallback: "speech", needed: ["text"], reads: () => [],
+		name: "generate_speech", title: "Speak", does: "Speech", fallback: "speech", needed: ["text"], reads: () => [],
 		about: "Speaks a text and saves the sound. Pass on the voice, language or dialect that the user wants: if the model "
 			+ "doesn't have it, the answer says what it has.",
 		fields: {
@@ -100,7 +102,7 @@ const WORKS: Record<Job, Work> = {
 		},
 	},
 	transcript: {
-		name: "transcribe_audio", title: "Write down what is said in", fallback: "", needed: ["path"],
+		name: "transcribe_audio", title: "Write down what is said in", does: "Writing down speech", fallback: "", needed: ["path"],
 		reads: ({ path }) => [textOf(path)],
 		about: "Writes down what is said in a sound or a video, in the language it is said in.",
 		fields: {
@@ -135,7 +137,7 @@ const WORKS: Record<Job, Work> = {
 		},
 	},
 	video: {
-		name: "generate_video", title: "Make a video", fallback: "video", needed: ["prompt"],
+		name: "generate_video", title: "Make a video", does: "Videos", fallback: "video", needed: ["prompt"],
 		reads: ({ image }) => [textOf(image)].filter(Boolean),
 		about: "Makes a short video from a description and saves it. It can take minutes. The user can play it in the chat.",
 		fields: {
@@ -189,7 +191,15 @@ export class MediaTools {
 	/** Reading always; the others when the server has a model for it. */
 	tools(session: SessionInfo): Tool[] {
 		const jobs = this.offers.jobs(session);
-		return [this.reader.tool(), ...(jobs.length ? [this.list()] : []), ...jobs.map((job) => this.make(job))];
+		return [this.reader.tool(), ...(jobs.length ? [this.list()] : []), ...jobs.map((job) => this.make(job, session))];
+	}
+
+	/** Which models the tools name, a line for each kind of work. Of a chat that knows some, only of the kinds that it has tools for. */
+	news(session: SessionInfo, told: string | null): { now: string; says: string } | null {
+		const jobs = told === null ? this.offers.jobs(session)
+			: (Object.keys(WORKS) as Job[]).filter((job) => told.split("\n").some((line) => line.startsWith(`${WORKS[job].does}: `)));
+		const now = jobs.map((job) => `${WORKS[job].does}: ${this.offers.names(session, job) || "none"}`).join("\n");
+		return now && now !== told ? { now, says: `The media models are others now than you know of. ${now.replaceAll("\n", ". ")}.` } : null;
 	}
 
 	private list(): Tool {
@@ -205,10 +215,12 @@ export class MediaTools {
 		};
 	}
 
-	private make(job: Job): Tool {
+	private make(job: Job, session: SessionInfo): Tool {
 		const { name, about, needed, fields } = WORKS[job];
 		const properties = {
-			...fields, model: text("The model that does it, from list_media_models. Nobody chooses one for you."),
+			...fields,
+			model: text(`The model that does it: ${this.offers.names(session, job) || "see list_media_models"}. What each can do and how long it takes, `
+				+ "list_media_models tells. Nobody chooses one for you."),
 		};
 		return {
 			name, about, kind: "media", outside: true, mostChars: 50_000,
@@ -254,7 +266,13 @@ export class MediaTools {
 		const choose = async () => "Name the model that suits best. There "
 			+ `are:\n${await this.offers.list(session, signal, job)}`;
 		if (!named) return { ok: false, text: await choose() };
-		const { server, model, about } = await this.offers.server(session, signal, (line) => context.output(line), named);
+		const found = await this.offers.server(session, signal, (line) => context.output(line), named).catch((error: unknown) => {
+			if (error instanceof Refused && error.status === 501) return say(error);
+			throw error;
+		});
+		const isOff = (words: string) => ({ ok: false, text: `${words}\nIt is turned off there, so don't try it again now. Tell the user what the server says.` });
+		if (typeof found === "string") return isOff(found);
+		const { server, model, about } = found;
 		// Before anything is made: a wrong place would cost minutes of work.
 		const place = job === "transcript" ? "" : this.place(job, args, context);
 		let made: Medium[] | string;
@@ -262,6 +280,10 @@ export class MediaTools {
 			made = await run(server, { ...extraOf(args), model }, args, context, about ?? {});
 		} catch (error) {
 			context.signal.throwIfAborted();
+			if (error instanceof Refused && error.status === 501) {
+				this.offers.turnedOff(found, say(error));
+				return isOff(say(error));
+			}
 			// When it may be the model that is wrong, the answer says which there are.
 			const isModel = error instanceof Refused && [400, 404, 422].includes(error.status)
 				&& (error.field ? error.field === "model" : error.status === 404 || !about);

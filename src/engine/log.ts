@@ -21,6 +21,7 @@ export type MessageEntry = {
 	outside?: true; // As `ToolContext.outside`, when it was written.
 	unsure?: true; // It says that it is the user's, but came through a file that any program could have written.
 	own?: true; // The engine's own words to the model: no item.
+	news?: string; // As in `Head`, from here on.
 	blocked?: true; // The model never got it: a hook said no.
 };
 export type AnswerEntry = {
@@ -52,7 +53,7 @@ export type CompactedEntry = {
 	cuts?: number; mode?: Mode; rows?: Row[];
 };
 /** What each request begins with. It stays until a compaction, whatever changes around it. */
-export type Head = { system: string; rules: string; tools: ToolSpec[] };
+export type Head = { system: string; rules: string; tools: ToolSpec[]; news?: string }; // `news`: what the tools name, see `ToolSource.news`.
 
 export type Entry =
 	| { t: "session"; info: object } // The first line: what the list knew of it then, in case the list is lost.
@@ -145,7 +146,7 @@ export class Log extends LogFile {
 	/** The last summary, then what came from its `from` on. */
 	compacted: CompactedEntry | null = null;
 	entries: Entry[] = [];
-	head: Head | null = null;
+	head: (Head & { id: number }) | null = null;
 	readonly leftOut = new Set<string>();
 	/** Left out as well for the moment, to see whether these are what a provider refuses. */
 	onTrial = new Set<string>();
@@ -196,6 +197,13 @@ export class Log extends LogFile {
 	/** Whether the last turn had words from elsewhere in it, also when they are put away. */
 	get foreign(): boolean {
 		return (this.lastSent ?? this.compacted)?.foreign === true;
+	}
+
+	/** What the model knows of what its tools name. An Arbor before 5.0.13 kept none. */
+	get news(): string | undefined {
+		const { head } = this;
+		const last = this.entries.findLast((entry) => entry.t === "message" && entry.news !== undefined && entry.id >= (head?.id ?? 0));
+		return (last as MessageEntry | undefined)?.news ?? head?.news;
 	}
 
 	/** Whether something from outside came in since the user's last message, also when it is put away. */

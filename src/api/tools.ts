@@ -136,6 +136,11 @@ export interface ToolSource {
 	ready?(session: SessionInfo): Promise<void>;
 	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
 	tools(session: SessionInfo): Tool[];
+	/**
+	 * What its tools' own words name that can change, for a chat that began with other ones. `told`: the `now` that this chat knows; null: it begins,
+	 * with the tools of just now. `says`: for the model, at the end of the chat, so that its beginning stays. Null: there is nothing to say. One part has it.
+	 */
+	news?(session: SessionInfo, told: string | null): { now: string; says: string } | null;
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;

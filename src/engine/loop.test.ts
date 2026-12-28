@@ -89,6 +89,27 @@ test("the same bytes go out over turns, a stop, a switch of the mode and a resta
 	expect(notes[1]).toContain("New since this chat began: newer");
 });
 
+test("what the tools name is told at the chat's end when it is another, once, and its beginning stays", async () => {
+	let now = "one";
+	const told: (string | null)[] = [];
+	const news = (_session: unknown, before: string | null) => (told.push(before), before === now ? null : { now, says: `It is ${now}.` });
+	const it = await kit([{ text: "A." }, { text: "B." }, { text: "C." }, { text: "D." }], [tool("read")], { source: { news } });
+	const id = await it.start("First");
+	await it.rests(id);
+	const say = async (text: string) => {
+		await it.backend.send(id, { text, files: [] });
+		await it.rests(id);
+		return said(it.models.requests.at(-1)!);
+	};
+	expect(await say("Second")).toBe("Second");
+	now = "two";
+	expect(await say("Third")).toBe("Third\n\n[It is two.]");
+	expect(await say("Fourth")).toBe("Fourth");
+	expect(told).toEqual([null, "one", "one", "two"]);
+	samePrefix(it);
+	expect((await it.rows(id)).join()).not.toContain("It is two");
+});
+
 test("calls that share no file run side by side, all others in order", async () => {
 	const log: string[] = [];
 	const slow = (name: string, changes: (path: string) => string[] | undefined) =>
