@@ -25,12 +25,13 @@ export function makeBackend(core: Core): Backend {
 
 	/** Names the files that a restore left as they are. */
 	const left = (stayed: Stayed[]): string[] =>
-		(["changed", "unclear"] as const).flatMap((why) => {
+		(["changed", "unclear", "noCopy"] as const).flatMap((why) => {
 			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
 			if (!names.length) return [];
 			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
 			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
-			return [`Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`];
+			const since = why === "noCopy" ? `there is no copy of ${them}` : `something else ${why === "changed" ? "changed" : "may have changed"} ${them}`;
+			return [`Left as ${as}, since ${since}: ${some}`];
 		});
 
 	async function remove(id: string) {
@@ -126,6 +127,8 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
+		sendNow: () => Promise.reject(new Error("This isn't built yet.")),
+		rewind: () => Promise.reject(new Error("This isn't built yet.")),
 		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
@@ -296,7 +299,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	const { id, title, folder, created, updated, recorded } = info;
 	const kept: Kept = {
 		id, title, folder, created, updated, recorded, project: info.project ?? null, origin: info.origin ?? { by: "user" }, parent: info.parent ?? null,
-		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, whenFull: info.whenFull ?? "summary", mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
+		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, stays: info.stays ?? null, whenFull: info.whenFull ?? "summary", mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
 	};
 	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(
