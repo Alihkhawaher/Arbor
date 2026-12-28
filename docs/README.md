@@ -75,7 +75,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
-| `extras/` | Memory, timers, schedules, the browser's profile |
+| `extras/` | Memory, timers, schedules, the bell's rows, the browser's profile and own rules |
 | `tasks/`, `tasks-earlier/` | The folders of the tasks that come along, and what the run before left |
 
 The JSON files may be edited by hand. When Arbor can't read one of them, as a comma is missing or it holds a list in place of an object, the

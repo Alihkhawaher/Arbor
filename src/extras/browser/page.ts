@@ -8,6 +8,7 @@ import { WATCHED } from "./ads";
 import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
+import { SILENT } from "./sound";
 
 /** How long a page may take to come, to answer a question, and to grow quiet after something was done. */
 const COMES = 30_000;
@@ -16,8 +17,8 @@ const QUIET = 4_000;
 const KEPT = 1_000;
 /** The longest side of a picture, in its pixels: services refuse larger ones when there are many in a request. */
 const SIDE = 3_000;
-/** So long after its last touch the user counts as using the page: the model waits. */
-const USING = 5_000;
+/** So long after their last click or key the page is still the user's; longer in a field with text in it, as they may be thinking about the rest. Tests make it short. */
+export const HAND = { rests: 4_000, writes: 20_000 };
 /** Where an element is pressed, across and down: its middle, or beside that when something lies over it, as a tip does. */
 const POINTS = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
 /** Nobody fetches the pictures any more: no new ones are made. */
@@ -54,10 +55,15 @@ export interface Around {
 	frame(page: string): void;
 	/** The passwords typed on any page: one can come back on another. */
 	hidden: Hidden;
-	/** The ad network that a page at this address wants something from and goes without. */
-	network(url: string, page: string): string | undefined;
+	/** The ad network that a page wants something from and goes without, or the own rule that leaves it out. `type`: what kind of request, as the browser calls it. */
+	network(url: string, type: string, page: Page): string | undefined;
+	/** Which addresses the browser asks about for the own rules, and the script that hides places by them. */
+	rules(page: Page): { watch: string[]; hides: string };
+	ads(page: Page): BrowserPage["ads"];
 	/** Whether a script of the model's ran in one of the other pages of its session: it may reach into this one. */
 	reached(page: Page): boolean;
+	/** Mutes this page's tab, and gives its number; null: it can't be muted by itself. */
+	mute(page: Page): Promise<number | null>;
 	/** The user has signed in by hand. */
 	signedIn(page: Page, site: string, user: string, password: string): void;
 }
@@ -81,6 +87,10 @@ export class Page {
 	news: string[] = [];
 	/** Whose ads were left out on which site. Null: the model has heard of it, once is enough. */
 	private readonly spared = new Map<string, Set<string> | null>();
+	/** What was left out of the page that is here, by whose it is, and how often. */
+	readonly out = new Map<string, number>();
+	/** The user let the ads of this site in, of a private page: that is written down nowhere. */
+	letIn = "";
 	/** Dialogs get a yes, for this call only. */
 	accept = false;
 	/** Downloads that still run. */
@@ -111,6 +121,8 @@ export class Page {
 	private focused = "";
 	/** While the model presses something: the script by which each new frame begins shut, of each session. */
 	private readonly shut = new Map<string, Promise<string>>();
+	/** The script that hides places, of each session. */
+	private readonly hiding = new Map<string, Promise<string>>();
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
 	private turn: Promise<unknown> = Promise.resolve();
 	/** The numbers of the pages here that a script of the model's may have changed, and of those that the vault filled something in on; its user names. */
@@ -128,17 +140,31 @@ export class Page {
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
+	/** Its tab, by which it is muted; null: a script in it does that, for good. */
+	tab: number | null = null;
+	heard = false;
+	/** Muted, and on its way. */
+	readonly begun: Promise<void>;
+
 	/** `target` is also the id of its main frame. `maker`: whose page opened it; "" for one that Arbor opened. */
-	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "") {
+	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "", context: Pick<Page, "context" | "incognito"> = { context: "", incognito: false }) {
+		Object.assign(this, context);
 		if (maker) this.ours = "none";
 		this.places.set(target, { url: this.url, parent: "", last: maker });
 		this.begin(main, "", target);
+		this.begun = around.mute(this).then((tab) => {
+			this.tab = tab;
+			if (tab === null) browser.tell(main, "Page.addScriptToEvaluateOnNewDocument", { source: SILENT, runImmediately: true });
+			browser.tell(main, "Runtime.runIfWaitingForDebugger");
+		});
 	}
 
 	get info(): BrowserPage {
+		const hand = this.isTheirs ? "user" : this.works ? "model" : undefined;
 		const { at, entries } = this.past;
 		const { password: _, ...offer } = this.offer ?? {};
-		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }) };
+		const ads = this.around.ads(this);
+		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }), ...(hand && { hand }), ...(this.tab !== null && { sound: this.heard }), ...(ads && { ads }) };
 	}
 
 	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
@@ -147,22 +173,37 @@ export class Page {
 		throw new Error(GONE);
 	});
 
-	/** Everything a session needs is sent at once, before the page's first own line runs. */
+	/** Everything a session needs is sent at once, before the page's first own line runs. The page itself begins once it is muted. */
 	private begin(session: string, parent: string, frame: string): void {
 		this.sessions.set(session, { parent, frame });
 		const tell = (method: string, params?: object) => this.browser.tell(session, method, params);
 		for (const part of ["Page", "Runtime", "Log"]) tell(`${part}.enable`);
 		tell("Network.enable", { maxPostDataSize: 65_536 });
-		tell("Fetch.enable", { patterns: [{ urlPattern: "file:*" }, ...WATCHED] });
 		tell("Runtime.addBinding", { name: BINDING, executionContextName: WORLD });
 		tell("Page.addScriptToEvaluateOnNewDocument", { source: SCRIPT, worldName: WORLD, runImmediately: true });
+		this.rule(session);
 		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { type: "worker" }] });
 		if (this.shut.size) this.shutNew(session);
 		if (session === this.main) {
 			this.measure();
 			tell("Emulation.setFocusEmulationEnabled", { enabled: true });
+			return;
 		}
+		if (this.tab === null) tell("Page.addScriptToEvaluateOnNewDocument", { source: SILENT, runImmediately: true });
 		tell("Runtime.runIfWaitingForDebugger");
+	}
+
+	/** What isn't fetched and what is hidden, by the rules as they are now. */
+	private rule(session: string): void {
+		const { watch, hides } = this.around.rules(this);
+		this.browser.tell(session, "Fetch.enable", { patterns: [{ urlPattern: "file:*" }, ...WATCHED, ...watch.map((urlPattern) => ({ urlPattern }))] });
+		this.hiding.get(session)?.then((identifier) => identifier && this.browser.tell(session, "Page.removeScriptToEvaluateOnNewDocument", { identifier }));
+		this.hiding.set(session, this.browser.call(session, "Page.addScriptToEvaluateOnNewDocument", { source: hides, worldName: WORLD, runImmediately: true }).then(({ identifier }) => identifier, () => ""));
+	}
+
+	/** The rules have changed. */
+	ruled(): void {
+		for (const session of this.sessions.keys()) this.rule(session);
 	}
 
 	/** A session has ended, and with it all below it: of those the browser tells nothing. */
@@ -170,6 +211,7 @@ export class Page {
 		if (!this.sessions.delete(session)) return;
 		for (const [id, { parent }] of this.sessions) if (parent === session) this.leave(id);
 		this.drop((frame) => frame.session === session);
+		this.hiding.delete(session);
 		this.browser.drop(session);
 		this.cut((request) => request.session === session);
 		for (const go of this.leaving) go();
@@ -247,6 +289,7 @@ export class Page {
 			this.places.clear();
 			this.places.set(frame.id, stand);
 			this.taken.clear();
+			this.out.clear();
 			this.loader = frame.loaderId;
 			if (this.around.reached(this)) this.mark("script");
 			this.crashed = false;
@@ -268,8 +311,10 @@ export class Page {
 		},
 		"Fetch.requestPaused": ({ requestId, request, networkId, frameId, resourceType }, session) => {
 			const frame = resourceType === "Document";
-			const network = frame && frameId === this.target ? undefined : this.around.network(request.url, this.url);
+			const network = frame && frameId === this.target ? undefined : this.around.network(request.url, resourceType, this);
 			if (network) {
+				this.out.set(network, (this.out.get(network) ?? 0) + 1);
+				this.around.changed();
 				const found = this.request(session, networkId);
 				if (found) found.failed = LEFT_OUT;
 				const site = siteOf(this.url);
@@ -434,11 +479,13 @@ export class Page {
 	/** What went wrong since the model last looked, and what else it should know. */
 	problems(): string[] {
 		const found = this.news.splice(0);
+		if (this.met) found.unshift("The user has changed something on this page since you last looked, so it may not be as you know it.");
+		this.met = false;
 		const names = [...(this.spared.get(siteOf(this.url)) ?? [])];
 		if (names.length) {
 			this.spared.set(siteOf(this.url), null);
 			const all = names.length > 3 ? `${names.slice(0, 2).join(", ")}, ${names.length - 2} more` : names.join(", ");
-			found.push(`Arbor left out what this page wanted from ad networks (${all}): no fault of the page. If it won't work without them, tell the user, who can let ads in for this site: settings, "Browser".`);
+			found.push(`Arbor left out what this page wanted from ad networks (${all}): no fault of the page. If it won't work without them, browser_ads lets them in: with "off" for this site, or with a rule for one address.`);
 		}
 		for (const { kind, text, where } of this.said.slice(this.told.said)) {
 			if (/error|assert|warning/.test(kind)) found.push(`Console, ${kind}: ${text.split("\n").slice(0, 6).join("\n")}${where && ` (${where})`}`);
@@ -891,30 +938,57 @@ export class Page {
 		return { jpeg: Buffer.from(data, "base64"), from: area.y, to: Math.round(area.y + area.height), height: whole.height };
 	}
 
-	cookies = async (): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [this.url] })).cookies;
+	cookies = async (url = this.url): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [url] })).cookies;
 	setCookie = (name: string, value: string) => this.call("Network.setCookie", { name, value, url: this.url });
 	removeCookie = (name: string) => this.call("Network.deleteCookies", { name, url: this.url });
 
 	// What the user sees and does.
 
-	private touched = 0;
+	/** When the user last did something here; whether the page is theirs by that, so that the model waits; and whether it has yet to hear of it. */
+	touched = 0;
+	isTheirs = false;
+	private met = false;
+	private over: NodeJS.Timeout | undefined;
+	private works = false;
 	private hand: BrowserInput[] = [];
 	private handing = false;
 	private held = 0;
 
-	/** The user's hand is on the page now: the model waits, a minute at most. */
-	async free(signal: AbortSignal): Promise<void> {
-		for (const end = Date.now() + 60_000; Date.now() - this.touched < USING; await sleep(200, undefined, { signal })) {
-			if (Date.now() > end) throw new Error("The user is using this page now, so nothing was done. Look at it again later with browser_read.");
-		}
-		if (this.touched) this.news.push("The user has used the page since you last did.");
-		this.touched = 0;
+	/** The user's first click or key takes the page, and each one keeps it for a while. */
+	touch(): void {
+		this.touched = this.used = Date.now();
+		this.met = true;
+		clearTimeout(this.over);
+		this.over = setTimeout(() => void this.rests(this.touched), HAND.rests).unref();
+		if (!this.isTheirs) this.around.changed();
+		this.isTheirs = true;
 	}
 
-	/** In order and one at a time; of the ways of a mouse that weren't sent yet, only the last. */
+	private async rests(touched: number): Promise<void> {
+		const ask = (frame: Frame) => this.call("Runtime.callFunctionOn", { functionDeclaration: "() => arbor.writes()", uniqueContextId: frame.world, returnByValue: true }, 2_000, frame.session);
+		const writes = (await Promise.all([...this.frames.values()].map((frame) => ask(frame).then(({ result }) => result.value === true, () => false)))).some(Boolean);
+		if (this.touched !== touched) return;
+		if (writes) this.over = setTimeout(() => this.release(), HAND.writes - HAND.rests).unref();
+		else this.release();
+	}
+
+	/** The user is done here. */
+	release(): void {
+		clearTimeout(this.over);
+		if (this.isTheirs) this.around.changed();
+		this.isTheirs = false;
+	}
+
+	/** The model is at work here, or no longer. */
+	work(works: boolean): void {
+		this.works = works;
+		this.around.changed();
+	}
+
+	/** In order and one at a time; of the ways of a mouse that weren't sent yet, only the last. To move it, or to scroll, is only looking. */
 	input(input: BrowserInput): void {
 		const isMove = (input?: BrowserInput) => input?.type === "mouse" && input.what === "move";
-		if (!isMove(input)) this.touched = this.used = Date.now();
+		if (!isMove(input) && input.type !== "wheel") this.touch();
 		if (isMove(input) && isMove(this.hand.at(-1))) this.hand.pop();
 		this.hand.push(input);
 		if (!this.handing) void this.handOver();

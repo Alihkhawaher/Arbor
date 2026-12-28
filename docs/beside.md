@@ -3,11 +3,10 @@
 ## The browser
 
 The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, with a profile of its own, so the user's own sign-ins
-are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well. While
-the user is at it, the model waits.
+are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well.
 
 - **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
-  console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
+  console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage), `browser_ads` (what is left out). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Beside a chat** the user opens a page for its session: the model hears of it once, and goes on with that page as with one it opened itself.
 - **`show_visual` shows a page to the user**, a web page or an HTML file, as a picture in the chat with a caption. It is drawn in a window of
@@ -15,6 +14,10 @@ the user is at it, the model waits.
   opens the page itself in a tab. The model gets its title and its address, and on a page of this computer what went wrong. A page asks
   nothing, a file outside of the project asks as reading it does. In Secure it is a page of the internet, without sign-ins. The model's own open
   page stays as it is. In the terminal the caption and the address stand in the row.
+- **The user's hand comes first:** their first click, key or address on a page takes it, and counts at once. The model's next deed there waits, as
+  long as it takes, and goes on by itself four seconds after the last click or key, twenty when the user is in a field that has text in it, and at
+  once when they send the session a message. It is told that something was changed there. To move the mouse or to scroll is only looking,
+  and what the model only reads doesn't wait. The user's stop ends the wait.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
   one in the user's name asks once for each place, and so does sending something; buying asks each time. In Bypass only buying asks. What a button
   does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it
@@ -33,18 +36,32 @@ the user is at it, the model waits.
   The user's own clicks and keys go on as they are.
 - **A page that hangs**, with a script that never ends, gives no answer for five seconds as another address is opened, on Back or as it is
   loaded again. Then Arbor ends it first: the next one comes in the same place, and the sign-ins stay. The model hears of it.
+- **No page is heard** until the user turns its sound on, with a toggle for each page. It holds until the page closes, wherever that goes meanwhile; a window
+  that it opens begins silent. Each tab is muted by the browser itself before the page's first line runs, speech included. For that Arbor
+  gives its browser a tiny extension of its own, a name and an empty page without any right (`src/extras/browser/sound.ts`), written anew at each
+  start. In a private page, and in a browser that doesn't take the extension, nothing can be muted page by page: there all stays silent, and there is no toggle.
 - **Ads are left out** on the sites of others: what a page wants from the large networks for ads and for watching visitors isn't fetched,
   so pages come faster and the model doesn't read the ads. The list, `src/extras/browser/ads.txt`, is short and written by
   hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
   and of the user's own network, a network's own site, Google's tools for advertisers, and a page that a click
   on an ad leads to. The model hears of it once for each site, and the list of requests says "left out (ad)". Settings, "Browser": a
-  switch, and the sites that keep their ads. No tool of the model's changes these.
+  switch, and the sites that keep their ads.
+  - **Site by site:** the page *Browser* says how much was left out of the page that is open, by network. *Let in* loads it anew with everything, own
+    rules included, and counts for the site from then on; the same way back. Of a private page it holds until that closes and is written down nowhere.
+  - **Own rules** come before the list, and count on the user's own pages too. They have the writing of ad blockers' lists: `||ads.example^`
+    leaves an address out, `@@||cdn.example^` lets one through, `shop.example##.banner` hides a place on a page, `shop.example#@#.banner` shows it again.
+    After a `$` may stand the kind (`script`, `image`, `xhr`, `frame` and so on), `third-party`, and `domain=`. What can't be read, or would be nearly every
+    address, is refused with the reason. They stand in `~/.arbor/extras/browser/rules.txt`, over each who added it, when and on which site; the file may be edited by hand.
+  - **The model** does all of this as well, with `browser_ads` and without a question. The user sees each rule and whose it is, and the history has it.
 - **Files of another computer** (`\\server\...`) ask each time, but in Bypass, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless a page of that computer was opened, with the user's yes or in Bypass.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
+- **A site's key for a connector:** with `keep` a header that a request sent, or a cookie, goes into the vault as `connectors/<connector>/<name>`. The
+  model names the request and the header, and neither it nor the chat gets the value. On the pages of others it asks, but in Bypass;
+  to put it in place of another value asks there too, as the old one is gone for good. In Plan and Secure it is refused.
 - **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
   names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
   sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it, unless
@@ -144,8 +161,8 @@ As the words are the user's own, what they allowed for good counts in it.
   If Arbor ends just between the two, this time is left out: better none than two. The page says so.
 - **Passed over** is a time at which the session of the last time still works or waits for the user, or a sub session of it does. A command or
   a timer that it left running doesn't count.
-- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page, and it stays on for its next time. One for a single time is off
-  after that time, whatever came of it.
+- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page and behind the bell. It stays on for its next time, however often it fails: nothing but the user, or the
+  model with their yes, switches it off. One for a single time is off after that time, whatever came of it.
 - **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
 - **By hand** it begins at once, also when it is off, and its times stay as they are.
 - **Only what the user saved begins,** by a seal as with the timers, over all but the time from which on it counts. One that another program
@@ -160,6 +177,20 @@ As the words are the user's own, what they allowed for good counts in it.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, but in Bypass, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
+
+## The bell
+
+What happened while the user looked at something else. Behind the bell stands what is still open, and on a page of its own all that was, by day, the newest
+5,000. It is kept over a restart, for all windows together, in `~/.arbor/extras/notices.jsonl`.
+
+- **What it tells of:** a schedule that failed, a session that finished, failed, or waits for an answer, and a new version of Arbor. Of a sub
+  session only that it waits. `arbor -p` and the plain terminal tell nothing, as the user sees there what comes of it.
+- **The same again is the same row,** with how often and since when: one for each schedule that fails, also when its sessions break off, with the last
+  reason; and one for the good ends of each schedule.
+- **Open until it is dealt with:** a question until it is answered, a session's end until the user looks at the session or it goes on, a
+  schedule until it runs well, is saved or removed. The number at the bell is of the open rows that nobody has seen.
+- **To find something:** words, the kind, the project, what is new, and from when on.
+- A deleted session takes its rows along.
 
 ## Files
 
