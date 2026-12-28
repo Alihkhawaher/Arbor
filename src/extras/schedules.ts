@@ -194,11 +194,7 @@ export class Timetable {
 	}
 
 	/** The user hears of it: one row for each schedule, however often. It stays on, and no number of failures changes that. */
-	private failed({ id, name, project = null }: Kept, text: string, due: number): void {
-		try {
-			this.bell?.note(`schedule:${id}`, { kind: "schedule", schedule: id, project, title: name, text }, due);
-		} catch {} // The disk again: the schedule's own page says why.
-	}
+	private failed = ({ id, name, project = null }: Kept, text: string, due: number) => this.bell?.note(`schedule:${id}`, { kind: "schedule", schedule: id, project, title: name, text }, due);
 
 	private async begin({ id, name, message, project, folder, model, thinking, mode }: Kept, due: number): Promise<SessionInfo> {
 		const { host } = this;
@@ -242,21 +238,14 @@ export class Timetable {
 		mkdirSync(this.folder, { recursive: true });
 		writeWhole(this.path(kept.id), JSON.stringify(kept));
 		this.waits.delete(kept.id);
-		this.over(kept.id);
+		this.bell?.settle(`schedule:${kept.id}`); // The user, or the model with their yes, has dealt with it.
 		this.tell();
 		return this.info(kept);
 	}
 
-	/** The user, or the model with their yes, has dealt with it. */
-	private over(id: string): void {
-		try {
-			this.bell?.settle(`schedule:${id}`);
-		} catch {}
-	}
-
 	private remove({ id }: Kept): void {
 		remove(this.path(id));
-		this.over(id);
+		this.bell?.settle(`schedule:${id}`);
 		for (const name of namesIn(this.folder)) if (name.startsWith(`${id}.`)) remove(join(this.folder, name));
 		this.tell();
 	}

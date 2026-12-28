@@ -144,6 +144,9 @@ export class Bell {
 		this.change(this.open().filter(({ key, id }) => keys.includes(key) || keys.includes(id)), { settled: true });
 	}
 
+	/** For the schedules, which go on when the disk doesn't take a row. */
+	readonly schedules = { note: (...given: Parameters<Bell["note"]>) => this.safely(() => this.note(...given)), settle: (key: string) => this.safely(() => this.settle(key)) };
+
 	/** All that the engine tells its pages. */
 	heard = (event: Event): void => this.safely(() => {
 		if (event.type === "sessionGone") {

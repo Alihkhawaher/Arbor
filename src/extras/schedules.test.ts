@@ -176,7 +176,7 @@ test("it fails with a reason, and stays on for the next time", async () => {
 test("however often it fails, it stays on; the bell has one row for it, until it is saved or runs well", async () => {
 	const { save, go, host, info, timetable, schedules, stop } = program();
 	const bell = new Bell(join(tempFolder(), "notices.jsonl"));
-	timetable.bell = bell;
+	timetable.bell = bell.schedules;
 	const rows = async () => (await bell.notices.list({ open: true }, null)).rows.map(({ kind, title, text, count, schedule }) => [kind, title, text, count, schedule]);
 	const { start } = host;
 	host.start = () => Promise.reject(new Error("There is no folder /made-up/gone."));
