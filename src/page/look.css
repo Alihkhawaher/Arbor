@@ -721,6 +721,9 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .form b { display: block; margin-bottom: 4px; }
 .look-for { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-for > .field { flex: 1 1 240px; }
+.private { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.private > :first-child { flex: 1 1 240px; display: grid; overflow-wrap: anywhere; }
+.private > .buttons { gap: 4px; }
 .memo { padding: 6px 0 12px; border-bottom: 1px solid var(--line); }
 .memo > p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memo > .button { margin: 4px 0 0 -12px; }

@@ -116,7 +116,7 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 				media.set(id, path);
 				return `/file/${id}`;
 			},
-			news: async () => [],
+			news: async () => [], guide: async () => "",
 			async saveChat(session, as) {
 				const id = word();
 				// Made now, so that the page hears what goes wrong with it.

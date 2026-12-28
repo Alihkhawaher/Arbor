@@ -72,9 +72,9 @@ export interface Secrets {
 	hide(text: string): Promise<string>;
 	/**
 	 * Where a hidden value of the vault stands in this text, and whose it is, "the password of “Shop”", never the value. Short and common ones are
-	 * left out. It is no reading either. Fails when not all can be read. For `Privacy` alone.
+	 * left out, and an entry that is damaged is, too. `names`: also the user names and card holders. It is no reading either. For `Privacy` alone.
 	 */
-	standsIn(text: string): Promise<{ from: number; to: number; what: string }[]>;
+	standsIn(text: string, names?: boolean): Promise<{ from: number; to: number; what: string }[]>;
 	/** A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. */
 	sealed(name: string, value: string): Promise<string>;
 	unsealed(name: string, sealed: string): Promise<string | null>;

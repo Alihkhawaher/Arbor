@@ -7,8 +7,12 @@ import { firstLine, Lines, newId, Programs, putAside, readBack, readOn, Shared, 
 import { dayOf } from "./prompt";
 import { COMMANDS } from "./talk";
 
-/** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
-export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure" };
+/** Tokens: of fewer the time for the way there says more than the speed. */
+const ENOUGH_READ = 2_000;
+const MOST_LOOKED = 500;
+
+/** What is kept of a session. `own`: Arbor made its folder. The rest of `SessionInfo` is only known to the program it works in. */
+export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure"; own?: true };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
@@ -220,6 +224,18 @@ export class Store {
 		const file = new Lines(join(this.folder(session), "usage.jsonl"));
 		file.add(usage);
 		file.close();
+	}
+
+	/** How many tokens a second this model's server reads for a session, by the last request that had enough to read; 0 when nobody knows. */
+	readSpeed(session: string): number {
+		const { model } = this.session(session);
+		let speed = 0;
+		let looked = 0;
+		readBack(join(this.folder(session), "usage.jsonl"), (one: Usage) => {
+			if (one.model?.model === model?.model && one.model?.provider === model?.provider && one.prompt - one.cached >= ENOUGH_READ) speed = one.readSpeed;
+			return speed > 0 || ++looked === MOST_LOOKED;
+		});
+		return speed;
 	}
 
 	stats(session: string): Usage[] {

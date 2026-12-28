@@ -73,6 +73,7 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
+| **Something private in what becomes public**: a key, a value of your vault, a person's data in a push, a package, a release ([tools.md](tools.md#before-something-becomes-public)) | asks, with the list | asks, with the list |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
 | The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy, and the user is told; asks where there can't be one, and after something from outside |
@@ -113,9 +114,9 @@ from elsewhere asks in spite of it and doesn't offer it. The user can take it ba
 stands under the message box, and a press on it ends it; in the terminal the line above the message box says "Auto, commands run", and
 `/auto` takes it back. Another window doesn't have it.
 
-**After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session read
-something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
-message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
+**After something from outside**, in Auto. A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session read
+something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks each time and says why, until the user writes the next
+message to begin a turn. Bypass doesn't ask. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
 the memory gives counts as well, as it keeps pages word for word. Nothing else asks more by it. **What it doesn't see:** a page that a command
 fetched (`curl`, `gh issue view`), and what an earlier chat left in a file.
 
@@ -125,8 +126,8 @@ descriptions of its tools reach the model before any of them is used, and don't 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
 
-**Words from elsewhere.** A turn that another session's or a program's words are in asks as in Auto, whatever the session is set to
-([sessions.md](sessions.md), "Whose words count").
+**Words from elsewhere.** A turn that another session's or a program's words are in asks in Auto and Secure as if
+nothing had been allowed ([sessions.md](sessions.md), "Whose words count"). In Bypass nobody asks whose words they are.
 
 ## Commands
 

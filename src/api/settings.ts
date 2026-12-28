@@ -24,6 +24,7 @@ export const OWN = {
 	folder: "sessions.folder", // `src/engine`: where new sessions without a project get a folder each. Empty: "Arbor" in the user's own folder.
 	adviser: "models.adviser", // `src/engine`: "provider/model" for `/advisor` in all sessions. Empty: the user is asked once.
 	stays: "chat.stays", // `src/engine`: `SessionInfo.stays` for those without one of their own. 0: by how fast the server reads.
+	privacy: "privacy.words", // `src/tools`: words of the user's that aren't to become public, by commas or lines.
 	ads: "browser.adsShown", // `src/extras`: the sites whose ads are let in.
 } as const;
 

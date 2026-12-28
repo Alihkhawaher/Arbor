@@ -1,7 +1,8 @@
 /** git, as Arbor itself runs it: with nothing of the repository's own started by it, and never with a question. */
 
-import { spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { delimiter, isAbsolute, join } from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { entryAt, onWindows } from "./files";
 
 /** Settings that no repository can take back: no program of its own as a watcher or hook, none that hides in another one. */
@@ -49,16 +50,28 @@ export function runProgram(program: string, args: string[], folder: string, more
 	});
 }
 
-export function git(folder: string, args: string[], more: More = {}): Promise<Answer> {
+/** The program, and what it runs with. */
+function ownGit(): { program: string; env: Record<string, string> } {
 	const program = programAt("git");
-	if (!program) return Promise.reject(new Error("git isn't installed"));
+	if (!program) throw new Error("git isn't installed");
 	const env: Record<string, string> = { ...settingsOfGit(), GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0",
 		GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" };
 	// What the program around Arbor may have set, such as a hook that started it, is about another repository.
 	const others = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
 		"GIT_NAMESPACE"];
 	for (const name of others) env[name] = undefined as unknown as string;
+	return { program, env };
+}
+
+export async function git(folder: string, args: string[], more: More = {}): Promise<Answer> {
+	const { program, env } = ownGit();
 	return runProgram(program, args, folder, { ...more, env: { ...env, ...more.env } });
+}
+
+/** The process itself, for what is too long to be held at once. What it says of errors is dropped. */
+export function startGit(folder: string, args: string[], signal: AbortSignal): ChildProcessByStdio<Writable, Readable, null> {
+	const { program, env } = ownGit();
+	return spawn(program, args, { cwd: folder, env: { ...process.env, ...env }, signal, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
 }
 
 /** What git says to a question; null when it has no answer. */

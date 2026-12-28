@@ -103,7 +103,7 @@ export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Ne
 }
 
 /** `git subtree push -P web origin pages`, `git lfs push origin main`: as `git push` has it, where the name is always the one there. */
-function sentBy(args: string[]): string[] | null {
+export function sentBy(args: string[]): string[] | null {
 	const from = args.indexOf("push");
 	const all = args.filter((_, at) => at > from && !/^(?:-P|--prefix|-b|--branch|-m|--message|--annotate|--onto)$/.test(args[at - 1]));
 	const [to, ...refs] = all.filter((arg) => !arg.startsWith("-"));
@@ -173,7 +173,7 @@ function sendsWhatIsRead(steps: Step[], at: number): boolean {
 }
 
 /** Where a program puts something for others to read or take, which asks for another reason or not at all: undefined when it doesn't. */
-function published(name: string, args: string[]): string | undefined {
+export function published(name: string, args: string[]): string | undefined {
 	const [one = "", two = ""] = names(args);
 	if (has(args, "--dry-run --help --version")) return undefined;
 	const isPublish = one === "publish" || (/^(?:run|run-script|npm)$/.test(one) && two === "publish");

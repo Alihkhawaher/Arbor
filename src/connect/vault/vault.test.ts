@@ -723,3 +723,45 @@ test("a vault from before the kinds keeps all it has as keys, and a copy of it s
 	expect(copy.prepare("SELECT count(*) AS lines FROM log").get()).toEqual(log);
 	expect(existsSync(join(folder(), "vault-before-kinds.db"))).toBe(false);
 });
+
+test("where a value stands is told however it is written, without the value", async () => {
+	const at = folder();
+	const store = vault(at);
+	const screen = store.screen();
+	const [password, pin, number] = ["Käse&\"Brot\"/77", "7391", "4929 1234 5678 9012"];
+	await screen.add({ label: "Shop", kind: "login", fields: { site: "https://shop.example", user: "hazel.made.up", password } });
+	await screen.add({ label: "Bank", kind: "card", fields: { holder: "Hazel Madeup", number, until: "08/29", code: "123" } });
+	await screen.add({ label: "Door", kind: "key", fields: { value: pin } });
+	await screen.add({ label: "Router", kind: "key", fields: { value: "admin" } });
+	await screen.add({ name: "garden", label: "Garden", kind: "note", fields: { text: `The gate opens with ${SECRET}, water it twice.` } });
+	const before = await store.log(null);
+	const told = async (text: string, names = false) => (await store.standsIn(text, names)).map(({ from, to, what }) => [text.slice(from, to), what]);
+
+	const what = "the password of “Shop”";
+	const inPage = password.replace("&", "&amp;").replaceAll("\"", "&quot;");
+	for (const form of [password, JSON.stringify(password).slice(1, -1), encodeURIComponent(password), encodeURIComponent(password).replace(/%\w\w/g, (hex) => hex.toLowerCase()), inPage]) {
+		expect(await told(`a ${form} b`)).toEqual([[form, what]]);
+	}
+	for (const form of [number, number.replaceAll(" ", ""), number.replaceAll(" ", "-")]) expect(await told(`Card ${form}.`)).toEqual([[form, "the card number of “Bank”"]]);
+	expect(await told(`9${number.replaceAll(" ", "")}`)).toEqual([]);
+	// A short one says nothing without a word beside it, and one that everybody has says nothing at all.
+	expect(await told(`Port ${pin}, admin, 123`)).toEqual([]);
+	expect(await told(`pin = ${pin}\npassword: admin`)).toEqual([[pin, "the key of “Door”"]]);
+	expect(await told(`water it twice: ${SECRET}`)).toEqual([[SECRET, "the text of “Garden”"]]);
+	// Names only in what is written to somebody.
+	expect(await told("From hazel madeup, HAZEL.made.up")).toEqual([]);
+	expect(await told("From hazel madeup, HAZEL.made.up", true)).toEqual([["hazel madeup", "the holder of “Bank”"], ["HAZEL.made.up", "the user name of “Shop”"]]);
+	expect(await store.log(null)).toEqual(before);
+
+	// What is new counts at once, and one that is damaged doesn't hide the others.
+	await store.set("mcp/one/sign-in", JSON.stringify({ server: "https://mcp.example.com/a", refresh: "r3fr3sh-m4d3-7up-9x" }), "a test");
+	expect((await told("r3fr3sh-m4d3-7up-9x")).length).toBe(1);
+	const db = new DatabaseSync(join(at, "vault.db"));
+	db.exec("UPDATE entries SET sealed = x'00' WHERE name = 'garden'");
+	db.close();
+	await store.set("other", "0th3r-V4lue-88", "a test");
+	expect((await told(`${password} ${SECRET}`)).map(([, what]) => what)).toEqual([what]);
+	const locked = new VaultStore(at, undefined, () => {}, async () => Promise.reject(new Error("The keychain is locked.")));
+	open.push(locked);
+	await expect(locked.standsIn("Nothing.")).rejects.toThrow("locked");
+});

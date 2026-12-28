@@ -3,23 +3,26 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
-	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
-	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
+	type Checkpoints, type CommandRunner, covers, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
+	ModelError, type Models, type NewSession, type NoteItem, type Origin, OWN, type Secrets, type SessionInfo, type Setting,
 	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
+import type { Advisers } from "./adviser";
 import { Bypass } from "./bypass";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
+import { baseOf, makeFolder } from "./folders";
 import { History } from "./history";
 import { Gate } from "./hooks";
-import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
+import { allItems, hasSession, lastBack, lastWords, Log, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
 import { Rules, type Way } from "./rules";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
+import { Rewinder } from "./rewind";
 import { type Kept, Store } from "./store";
 import { BETWEEN, COMMANDS, type Queued, Talk } from "./talk";
-import { type How, type Outcome, Turn } from "./turn";
+import { type How, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
 const FOLLOW = 2_000;
@@ -69,9 +72,11 @@ export class Core {
 	readonly secrets: Secrets;
 	readonly host: Host;
 	readonly history: History;
+	readonly rewinder: Rewinder;
 	readonly rules: Rules;
 	readonly once: boolean;
 	readonly bypass = new Bypass(this);
+	readonly advisers: Advisers;
 	readonly #talks = new Map<string, Talk>();
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
@@ -87,7 +92,9 @@ export class Core {
 		this.store = new Store(parts.data);
 		this.rules = new Rules(this);
 		this.once = parts.once === true;
-		this.sources = [new SessionTools(this), ...parts.sources];
+		const sessions = new SessionTools(this, parts.findPrivate);
+		this.advisers = sessions.advisers;
+		this.sources = [sessions, ...parts.sources];
 		this.settings = [...SETTINGS, ...parts.sources.flatMap((source) => source.settings ?? [])];
 		this.checkpoints = parts.checkpoints;
 		this.commands = parts.commands;
@@ -107,6 +114,7 @@ export class Core {
 			// The file is broken or the disk full, which is told where it matters more.
 		}
 		this.history = new History(this);
+		this.rewinder = new Rewinder(this);
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
@@ -116,6 +124,7 @@ export class Core {
 			source.start?.({ ...this.host, set: (key, value) => (own.has(key) ? this.set(key, value) : this.host.set(key, value)) });
 		}
 		this.bypass.follow();
+		this.rewinder.mend();
 	}
 
 	// ---- Events
@@ -171,6 +180,7 @@ export class Core {
 				if (files[n] !== before[n]) this.#tellChanged(what);
 			});
 			this.bypass.follow();
+			this.rewinder.mend();
 		} catch {
 			// The disk is busy or gone for a moment: the next look finds it.
 		}
@@ -299,7 +309,22 @@ export class Core {
 		if (parent && this.store.has(parent) && this.info(parent).state !== (this.#told.get(parent) ?? "idle")) this.touch(parent);
 	}
 
-	create(given: NewSession, origin: Origin): SessionInfo {
+	/** As `create`; one that nothing gives a folder has one of its own from here on. */
+	async make(given: NewSession, origin: Origin): Promise<SessionInfo> {
+		if (given.folder || given.parent || given.project) return this.create(given, origin);
+		const folder = makeFolder(baseOf(String(this.setting(OWN.folder))), given.first ?? "");
+		try {
+			await this.checkpoints.begin?.(folder).catch((error) => console.error(`A new session's folder has no git: ${reason(error)}`));
+			if (this.closing) throw new Error("Arbor is closing.");
+			return this.create({ ...given, folder }, origin, { own: true });
+		} catch (error) {
+			await this.checkpoints.clear?.(folder).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** `own`: Arbor made its folder, for it alone. */
+	create(given: NewSession, origin: Origin, more: Pick<Kept, "own" | "adviser"> = {}): SessionInfo {
 		const parent = given.parent ? this.info(given.parent) : null;
 		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
 		const project = this.store.projects.get().find(({ id }) => id === projectId);
@@ -315,6 +340,7 @@ export class Core {
 			id: newId(),
 			title: given.title?.trim() ?? "",
 			folder: resolve(folder),
+			...more,
 			project: project?.id ?? null,
 			origin,
 			parent: parent?.id ?? null,
@@ -345,13 +371,11 @@ export class Core {
 
 	// ---- Messages
 
-	/** Whether a session may act on another one's words as on its user's. Its own sub session and the one that started it may, */
+	/** Whether a session may act on another one's words as on its user's: a sub session and the one that started it, and two in Bypass. */
 	#trusts(session: string, from: string): boolean {
 		if (!this.store.has(from) || this.talk(from).foreign) return false;
-		if (this.store.session(from).parent === session) return true;
-		// but none gets done by a session in Bypass what it would have to ask for itself. With both in Bypass there is no such thing.
-		if (this.info(session).asking === "bypass") return this.info(from).asking === "bypass";
-		return this.store.session(session).parent === from;
+		return this.store.session(from).parent === session || this.store.session(session).parent === from
+			|| [session, from].every((id) => this.info(id).asking === "bypass");
 	}
 
 	send(session: string, message: Message, from: Origin, lead = "") {
@@ -364,7 +388,9 @@ export class Core {
 		if (!lead && talk.owes && parent && (from.by === "user" || (from.by === "session" && from.session === parent))) {
 			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
 			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
-		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		}
+		if (this.store.session(session).adviser) lead = ""; // It answers by its answer alone, and hears nothing of the user's sessions.
+		else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
 		if (from.by === "user") {
 			[talk.heard, talk.resting] = [0, false];
 			talk.wrote?.();
@@ -374,6 +400,21 @@ export class Core {
 		talk.queue.push({ id: newId(), message, from, foreign, lead, ...(outside && { outside }) });
 		if (talk.turn || talk.held || !talk.isDue) this.touch(session);
 		else this.begin(talk);
+	}
+
+	/** All that waits goes in at once, also what other sessions sent and the user didn't want for now. */
+	sendNow(id: string) {
+		this.follow();
+		const talk = this.talk(id);
+		if (!talk.turn && this.store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Send it there.");
+		this.collect(talk);
+		if (!talk.queue.length) return;
+		[talk.heard, talk.resting] = [0, false];
+		for (const queued of talk.queue) queued.rests = false;
+		talk.wrote?.();
+		if (talk.turn) talk.turn.sendNow();
+		else this.begin(talk);
+		this.touch(id);
 	}
 
 	/** Goes on with a turn that failed, without a new message. */
@@ -491,7 +532,7 @@ export class Core {
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
 		if (turn.isAside ? turn.afterFailure : typeof turn.outcome === "object") this.store.failed.add(talk.id);
-		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
+		talk.ended = turn.outcome;
 		if (typeof turn.outcome === "object" && !turn.settled) {
 			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
 			if (turn.log) talk.last = Math.max(talk.last, turn.log.next - 1);
@@ -517,15 +558,17 @@ export class Core {
 			}
 		}
 		if (turn.items.some(({ type }) => type === "tool")) this.history.turnEnded(talk.id, new Set([...turn.copies, turn.message]));
-		this.#report(talk, turn.outcome);
+		this.#report(talk);
 		// With a disk that fails, what waits would begin turns without end.
 		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
-	#report(talk: Talk, outcome: Outcome) {
-		const { id, title, parent } = this.store.session(talk.id);
+	#report(talk: Talk) {
+		const outcome = talk.ended;
+		const { id, title, parent, adviser } = this.store.session(talk.id);
 		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
+		if (parent && this.store.has(parent) && this.#isForgotten(parent, id)) return;
 		talk.owes = false;
 		talk.owed = typeof outcome === "object";
 		if (!parent || !this.store.has(parent)) return;
@@ -534,8 +577,23 @@ export class Core {
 			last.length > LONGEST_REPORT ? `${last.slice(0, LONGEST_REPORT)}\n[cut here; read_session gives all of it]` : last;
 		const how = outcome === "done" ? "" : outcome === "stopped" ? "The user stopped it." : `It failed: ${outcome.failed}`;
 		const text = [how, words].filter(Boolean).join("\n\n") || "It ended without a word.";
-		const lead = `Your sub session "${title}" is at its end, and this is its report.`;
+		const lead = adviser ? `This is your adviser's answer (session ${id}). It knows only what you wrote: hold it against what you can see yourself. You can ask on there.`
+			: `Your sub session "${title}" is at its end, and this is its report.`;
 		this.send(parent, { text, files: [] }, { by: "session", session: id }, lead);
+	}
+
+	/** Whether the chat went back to before it started this one: it knows nothing of it, and gets the report only when it goes forth again. */
+	#isForgotten(parent: string, id: string): boolean {
+		const log = this.store.log(parent);
+		return !hasSession(log, id) && (lastBack(log)?.note?.at ?? 0) > this.store.session(id).created;
+	}
+
+	/** This chat went forth again, and may know sessions once more whose reports it hasn't got. */
+	reportTo(parent: string) {
+		for (const { id } of this.store.sessions().filter((one) => one.parent === parent)) {
+			const talk = this.#talks.get(id);
+			if (talk?.owes && !talk.turn && !talk.jobs.size) this.#report(talk);
+		}
 	}
 
 	/** A line for the user. */
@@ -547,18 +605,6 @@ export class Core {
 			log.add({ t: "note", ...note });
 			talk.show({ type: "note", ...note });
 		});
-	}
-
-	/** The last restore of a chat, if nothing came after it, can be undone from now on, or can't any more: its note says so. */
-	canUndo(talk: Talk, last: Entry | null | undefined, undo: boolean) {
-		if (last?.t === "back" && last.note) talk.change({ type: "set", id: last.note.id, fields: { undo } });
-	}
-
-	/** Nothing is undone while the session works, here or in another program. */
-	#withUndo(id: string, items: Item[]): Item[] {
-		const state = this.#state(id, new Set());
-		if (state !== "working" && state !== "waitsForYou") return items;
-		return items.map((item) => (item.type === "note" && item.undo ? { ...item, undo: false } : item));
 	}
 
 	/** Adds to the chat of a session that rests. */
@@ -597,20 +643,19 @@ export class Core {
 		const before = talk.left;
 		this.#look(talk);
 		if (before.length || talk.left.length) this.tell({ type: "session", info: this.info(id) });
-		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
+		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
 	}
 
 	older(id: string, before: number) {
-		const { items, more } = readItems(this.store.log(this.store.session(id).id), before, PAGE);
-		return { items: this.#withUndo(id, items), more };
+		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
 	}
 
 	// ---- What parts may ask
 
 	isAllowed(session: string, key: string): boolean {
 		const talk = this.talk(session);
-		if (key === COMMANDS) return !talk.foreign && talk.yes.has(key); // Whatever stands in the file of lasting answers.
-		if (talk.foreign) return talk.foreignYes.has(key);
+		if (key === COMMANDS) return !talk.isStrict && talk.yes.has(key); // Whatever stands in the file of lasting answers.
+		if (talk.isStrict) return talk.foreignYes.has(key);
 		return talk.yes.has(key) || this.store.isAllowed(key, this.store.session(session).folder);
 	}
 
@@ -635,12 +680,12 @@ export class Core {
 	/** A job that ends sends its message right after, as a rule: then the turn it begins makes the report. */
 	#reportLater(talk: Talk) {
 		setTimeout(() => {
-			if (!talk.turn && talk.owes && this.store.has(talk.id)) this.#report(talk, "done");
+			if (!talk.turn && talk.owes && this.store.has(talk.id)) this.#report(talk);
 		}, 1_000).unref();
 	}
 
 	/**
-	 * A session that no page starts. Whatever is asked for, it may do no more than the one that starts it, and one of a schedule has none
+	 * A session that no page starts. It may do the same as the one that starts it, or less when that is asked for, and one of a schedule has none
 	 * above it. Its first turn needs a model: without one there is no session.
 	 */
 	async start(given: NewSession, message: Message, from: Origin): Promise<SessionInfo> {
@@ -649,9 +694,10 @@ export class Core {
 		if (!model) throw new Error("No model is set up yet. Add a provider in the settings.");
 		this.servers.provider(model.provider); // Fails when it is gone.
 		if (this.closing) throw new Error("Arbor is closing.");
-		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
-		const info = this.create(
-			{ ...given, parent: parent?.id, model, asking: free || parent?.asking === "secure" ? parent?.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+		const most = parent && (from.by !== "elsewhere" || parent.asking === "secure") ? parent.asking : "auto";
+		const asking = parent && given.asking && covers(most, given.asking) ? given.asking : most;
+		const info = await this.make(
+			{ first: message.text, ...given, parent: parent?.id, model, asking, mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);

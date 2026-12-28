@@ -112,6 +112,8 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.
+- Before something becomes public, and before a question goes to an adviser, Arbor looks whether a value of the vault is in it
+  ([tools.md](tools.md#before-something-becomes-public)). That happens inside Arbor alone, and what is told is the entry's label and the place.
 - To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video

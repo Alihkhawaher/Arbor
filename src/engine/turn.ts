@@ -12,6 +12,7 @@ import { chatSize, Compactor, isFull, roomForResults } from "./compact";
 import { cutWord } from "./slide";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
+import { ADVISES, GIVES } from "./adviser";
 import { Hooks } from "./hooks";
 import { type AnswerEntry, type Entry, INTERRUPTED, isUsers, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
@@ -80,13 +81,16 @@ export class Turn {
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
 	#asks = ""; // The provider of the last try.
-	readonly #stopper = new AbortController();
+	/** Of the step that runs now: a stop ends it for good, and what goes in at once ends it for the next one. */
+	#stopper = new AbortController();
 	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
+	#isWanted = false; // What waits is to go in at once.
+	#isLoose = false; // An answer, calls or a hook at the end run, which may be broken off for it.
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
-	/** Notes that came while an answer was written: they stand behind it in the log. */
 	/** The note about a server that doesn't answer yet, and what it said last. */
 	#retry: { id: number; said: string } | null = null;
+	/** Notes that came while an answer was written: they stand behind it in the log. */
 	#notes: { level: NoteItem["level"]; text: string; more: Way & { provider?: string } }[] | null = null;
 
 	/** The chat is to be made shorter at the next step. */
@@ -128,6 +132,22 @@ export class Turn {
 			this.#stopped = new Set(this.talk.queue);
 		}
 		this.#stopper.abort();
+	}
+
+	/** What waits goes in at once. What runs is broken off for it, as by a stop, but the turn goes on. */
+	sendNow() {
+		this.#isWanted = true;
+		if (this.#isLoose) this.#stopper.abort();
+	}
+
+	/** This may be broken off for what is to go in at once. */
+	async #loose<T>(work: () => Promise<T>): Promise<T> {
+		this.#isLoose = true;
+		try {
+			return await work();
+		} finally {
+			this.#isLoose = false;
+		}
 	}
 
 	check() {
@@ -175,7 +195,6 @@ export class Turn {
 		try {
 			this.log = new Log(this.core.store.log(this.talk.id));
 			this.talk.goesOn(this.log);
-			this.core.canUndo(this.talk, this.log.last, false);
 			this.#tellNotes();
 			await this.#work();
 		} catch (error) {
@@ -256,19 +275,20 @@ export class Turn {
 		}
 		let cut = 0;
 		let empty = 0;
-		for (;;) {
+		const step = async (): Promise<boolean> => {
 			this.check();
+			if (this.#isWanted) await this.#take();
 			if (this.compact) {
 				this.compact = false;
 				await this.#compactor.run("asked");
 			} else if (isFull(this, await this.model())) await this.#compactor.run("full");
-			const answer = await this.#answer();
+			const answer = await this.#loose(() => this.#answer());
 			if (answer.end === "refused") {
 				this.calls.close("Nothing was done: the answer was refused before its end.");
 				throw new Error("The model, or its provider's filter, declined to answer.");
 			} else if (answer.calls.length) {
 				[cut, empty] = [0, 0];
-				await this.calls.run(answer);
+				await this.#loose(() => this.calls.run(answer));
 				this.check();
 				if (this.halted) throw new Error(this.halted);
 			} else if (answer.end === "length") {
@@ -278,13 +298,26 @@ export class Turn {
 				if (++empty > 1) throw new Error("The model gave no answer.");
 				this.nudge(SAY_SOMETHING);
 			} else {
-				if (await this.#take()) continue;
-				const why = await this.hooks.end();
+				if (await this.#take()) return true;
+				const why = await this.#loose(() => this.hooks.end());
 				if (why !== null) this.nudge(`[A hook says that the work isn't at its end: ${why}]`);
-				else if (!(await this.#take())) return;
-				continue;
+				else return this.#take();
+				return true;
 			}
 			await this.#take();
+			return true;
+		};
+		for (;;) {
+			try {
+				if (!(await step())) return;
+			} catch (error) {
+				if (!this.#isWanted || !this.signal.aborted || this.#stopped) throw error;
+				[cut, empty] = [0, 0];
+				if (this.#retry) this.#retried(this.#retry.said);
+				this.calls.close(INTERRUPTED);
+				// Taken back meanwhile: the model goes on where it was.
+				if (!(await this.#take())) this.#goOn();
+			}
 		}
 	}
 
@@ -293,6 +326,7 @@ export class Turn {
 		const { chat } = this;
 		const now = { mode: this.info().mode, day: dayOf(Date.now()) };
 		const isBroken = chat.messages().at(-1)?.role === "model";
+		if (this.info().adviser) return isBroken ? this.nudge(BROKE_OFF, now) : undefined;
 		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: this.#cutAtRest() });
 		if (text) this.nudge(text, now);
 	}
@@ -365,6 +399,8 @@ export class Turn {
 	async #take(first = false): Promise<boolean> {
 		const { talk } = this;
 		let got = false;
+		this.#isWanted = false;
+		if (this.signal.aborted && !this.#stopped) this.#stopper = new AbortController();
 		this.core.collect(talk);
 		for (const item of talk.uncopied.splice(0)) await this.#copy(item);
 		if (talk.next) await this.hooks.load();
@@ -399,6 +435,7 @@ export class Turn {
 	/** Keeps the files as they are now, for the way back to this message. */
 	async #copy(item: number) {
 		this.copies.push(item);
+		if (this.info().adviser) return; // It changes none.
 		const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
 			this.check();
 			return `The files as they are now could not be kept: ${reason(error)}`;
@@ -417,7 +454,11 @@ export class Turn {
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
 		talk.foreign ||= foreign && !blocked;
 		talk.outside ||= queued.outside === true && !blocked;
-		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead: [this.#cutAtRest(), lead].filter(Boolean).join(" ") });
+		const { head } = this.chat;
+		const ofAdviser = isUsers(from) && !foreign ? core.advisers.lead(message.text, !head || head.tools.some(({ name }) => name === GIVES)) : "";
+		// An adviser gets the words and the day: no name of a session, no path.
+		const sent = info.adviser ? messageText(message.text, files.map((file) => basename(file)), { day, mode: info.mode, before: { day: "", ...before, mode: info.mode }, from: { by: "user" }, title: "", lead: "" })
+			: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead: [this.#cutAtRest(), lead, ofAdviser].filter(Boolean).join(" ") });
 		const id = this.number();
 		this.add({
 			t: "message",
@@ -487,6 +528,7 @@ export class Turn {
 
 	/** The tools there are now, and what every request begins with, if the chat has nothing yet. */
 	async #prepare() {
+		if (this.info().adviser) return this.chat.head ? undefined : this.newHead();
 		await untilStop(Promise.all(this.core.sources.map((source) => this.#ready(source))), this.signal);
 		const info = this.info();
 		const names = new Set<string>();
@@ -521,6 +563,8 @@ export class Turn {
 
 	async newHead() {
 		const info = this.info();
+		this.talk.advised = false; // What it read of that is in the part that goes.
+		if (info.adviser) return this.chat.add({ t: "head", id: this.chat.next, system: ADVISES, rules: "", tools: [] });
 		const rules = readRules(String(this.core.setting("rules.own")), info.folder);
 		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
 		const more = await untilStop(Promise.all(asked), this.signal);

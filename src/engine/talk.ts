@@ -17,7 +17,7 @@ import {
 	type ToolItem,
 } from "../api";
 import type { LogFile } from "./log";
-import type { Turn } from "./turn";
+import type { Outcome, Turn } from "./turn";
 
 /** A streamed piece waits so long for the next ones, in ms. */
 const GATHER = 30;
@@ -38,6 +38,7 @@ export class Talk {
 	/** The items that aren't in the log yet, or not for good. `rev` counts every change of the chat. */
 	readonly live: Chat;
 	turn: Turn | null = null;
+	ended: Outcome = "done"; // How the last one did.
 	clock = 0; // When the turn began, moved on by all the time in which it waited for the user.
 	readonly queue: Queued[] = [];
 	readonly jobs = new Map<string, { job: Job; stop: () => void; allow?: () => Promise<void> }>();
@@ -47,6 +48,10 @@ export class Talk {
 	readonly foreignYes = new Set<string>();
 	foreign = false;
 	outside = false; // As `ToolContext.outside`.
+	/** Whether what the user allowed doesn't count now. In Bypass nobody asks whose words a turn has. */
+	get isStrict() {
+		return this.foreign && this.asking !== "bypass";
+	}
 	/** The session that started this one waits for its report. */
 	owes = false;
 	/** That one was told only of a failure: if this session goes on after all, it hears how it ended. */
@@ -55,6 +60,8 @@ export class Talk {
 	scale = 1;
 	/** Tools the user was told about: they came after this chat began. */
 	readonly told = new Set<string>();
+	/** The agent has read what may go to an adviser. */
+	advised = false;
 	/** What the user was told about hooks, and the files they said no to. */
 	readonly toldOfHooks = new Set<string>();
 	/** How often in a row a hook had the model go on at its end. A wake doesn't begin that anew, only the user's own message. */

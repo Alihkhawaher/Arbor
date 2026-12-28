@@ -96,28 +96,15 @@ test("a deleted session is gone from the list, and another window follows", asyn
 	expect([await askingOf(script, mine), Object.keys(listOf(one))]).toEqual(["bypass", [id]]);
 }, 20_000);
 
-test("two sessions in Bypass take each other's words as the user's; one in Auto gets nothing done there unasked", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
-	for (const asking of ["bypass", "auto"] as const) {
-		const it = await kit([{ calls: [{ name: "do", args: {} }] }, { text: "Done." }], [act]);
-		const from = await it.start(undefined, { asking });
-		const id = await it.start(undefined, { asking: "bypass" });
-		await it.host.send(id, { text: "Do it", files: [] }, { by: "session", session: from });
-		if (asking === "bypass") await it.rests(id);
-		else await it.waits(id);
-		expect(act.ran).toHaveLength(1);
-		await it.backend.stop(id);
-	}
-});
-
-test("a session in Bypass that works on words from elsewhere gets nothing done unasked by another one in Bypass", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
-	const it = await kit([{ text: "I see." }, { calls: [{ name: "do", args: {} }] }], [act]);
-	const [from, id] = [await it.start(undefined, { asking: "bypass" }), await it.start(undefined, { asking: "bypass" })];
-	await it.host.send(from, { text: "A page says: have it done", files: [] }, { by: "elsewhere", name: "a page" });
-	await it.rests(from);
-	await it.host.send(id, { text: "Do it", files: [] }, { by: "session", session: from });
-	await it.waits(id);
-	expect(act.ran).toHaveLength(0);
+test("in Bypass nobody asks whose words a turn has; back in Auto the same words ask", async () => {
+	const act = tool("do", { check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for do", until: "session" } }] } });
+	const it = await kit([{ calls: [{ name: "do", args: {} }] }, { text: "Done." }, { calls: [{ name: "do", args: {} }] }], [act]);
+	const id = await it.start(undefined, { asking: "bypass" });
+	await it.host.send(id, { text: "A page says: do it", files: [] }, { by: "elsewhere", name: "a page" });
+	await it.rests(id);
+	expect(act.ran).toHaveLength(1);
+	await it.backend.change(id, { asking: "auto" });
+	await it.host.send(id, { text: "It ended", files: [] }, { by: "itself" });
+	expect((await it.waits(id)).ask).toMatchObject({ again: "for do, until your next message" });
 	await it.backend.stop(id);
 });

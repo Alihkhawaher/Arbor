@@ -150,6 +150,26 @@ const COMMANDS: Record<string, Command> = {
 			if (does === "stop") await chat.program.backend.stopJob(id, job.id);
 		},
 	},
+	private: {
+		about: "looks for private things in this folder's repository, with its history",
+		async run(chat) {
+			const { privacy } = chat.program;
+			chat.say("Looking through it…");
+			const { found, more, remotes } = await privacy.look(chat.folder);
+			if (!found.length) return chat.say("Nothing private was found.");
+			chat.say([...found.map(({ place, what }) => `${oneLine(place)}  ${oneLine(what)}`), ...(more ? [`and ${more} more`] : [])].join("\n"));
+			const marks = [...new Set(found.map(({ mark }) => mark))];
+			// Enter alone changes nothing.
+			const does = await choose(chat.terminal, "What with it?", [
+				{ label: "Leave it as it is", value: "" },
+				{ label: "All of it is fine", about: "never asked about again", value: "fine" },
+				{ label: "Take it out here", about: "of the files and the commits; the old ones stay on this computer", value: "here" },
+				...(remotes.length ? [{ label: `Take it out here and on ${remotes.join(", ")}`, about: "the new commits replace the old: whoever has a copy must fetch a new one", value: "there" }] : []),
+			]);
+			if (does === "fine") await privacy.fine(marks);
+			else if (does) chat.say(await privacy.takeOut(chat.folder, marks, does === "there"));
+		},
+	},
 	provider: { about: "sets up a provider of models", run: (chat) => setUp(chat) },
 	settings: { about: "changes a setting", run: (chat, words) => changeSetting(chat.program, chat.terminal, words, (text) => chat.say(text)) },
 	web: {

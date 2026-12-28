@@ -33,6 +33,33 @@ runs in Bypass. When only the shell knows the place, it says so. What a program 
 seen: that nothing is written there doesn't mean that nothing left the computer. A command whose line leaves something running
 (`ssh host cat < a &`) counts as one that still runs, as long as that holds its output open. Which of these ask stands in [asking.md](asking.md).
 
+### Before something becomes public
+
+A push to a repository that is public or that nobody can tell about, a published package, a release, a repository that is made public: before such a
+command runs, Arbor looks through what it takes along, and stops when something private is in it, **in Bypass too**. What was public once can't be
+called back.
+
+- **Which repositories**: GitHub is asked without a sign-in. One that it doesn't show is private, and not looked through; nor is one on this computer.
+- **What is read**: the new lines of the commits that the remote doesn't have yet, their messages, the names of new files, text in other files up to
+  16 MB; what the same line commits first; the files that a package or a release takes along; for a repository that becomes public the whole history.
+  Not read: pictures, films, packed files.
+- **What is private**: the values of your [vault](connect.md#the-vault), however they are written, also in Base64 or put together from pieces; your own words, by the
+  setting "Words that stay private"; and what looks like it: keys, passwords, private keys, mail addresses, telephone numbers, IBANs, cards, identity
+  numbers, folders with a person's name, servers inside a network, a `.env`, a database, a saved chat. Examples that everybody knows are left out.
+  Where the vault can't be opened, the shapes alone count. The comparison is made inside Arbor, and no value is ever shown: only what it is, and where.
+- **The question** lists what was found. "Take it out" writes `REMOVED` in its place, in the files and in the commits, which get new ids; the command
+  isn't run, and the model hears what changed. "All of it is fine" is kept for good, and never asked again. "Don't send it", or any words of
+  yours, stops the command. In `arbor run` nobody can be asked, so nothing is sent.
+- **Taking out** leaves a file that has no business there, as a `.env`, in your folder, and git no longer takes it. The old commits stay in this
+  repository under `refs/arbor/before-taking-out/`, the files as they were in `~/.arbor/privacy/before/`. The signature of a
+  commit or a tag that is written anew is gone. In the middle of a merge or a rebase it refuses. When a whole repository becomes public, the
+  remotes get the new commits in place of the old.
+- **The look by hand**: *Look for private things* in a project's menu, or `/private` in the terminal, goes through all branches, tags and their history, and
+  what isn't committed. There, a value is one row, however often it stands somewhere, and each can be opened, called fine or taken out, here alone or on the remotes, too.
+- **What isn't covered**: a push by VS Code's own button or your own terminal, and what a script sends by itself. The look by hand is for these.
+
+A question to an adviser goes through the same look, with the user names of the vault as well.
+
 ## Files by the user's own hand
 
 The page "Files" shows and changes the files of this computer. That is the user's own hand: no tool of an agent gets there, and it asks nothing.

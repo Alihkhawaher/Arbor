@@ -3,6 +3,7 @@
 import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
+import { Finds } from "../pages/privacy";
 import { ProviderDialog } from "../pages/providers";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
@@ -130,6 +131,7 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 		return (
 			<Ask title="A question for you">
 				<Text text={ask.question} leads={hand.leads} />
+				{ask.found && <Finds found={ask.found} />}
 				{ask.options.length > 0 && <Answers answers={ask.options} onPick={(text) => answer({ type: "question", text })} />}
 			</Ask>
 		);

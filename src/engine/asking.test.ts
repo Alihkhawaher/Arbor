@@ -240,7 +240,6 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	const id = await it.start("Go", { asking: "bypass" });
 	await it.rests(id);
 	await it.backend.change(id, { asking: "auto" });
-	await it.backend.change(id, { asking: "bypass" });
 	expect(it.host.allowed(id, "do")).toBe(false);
 	await it.host.send(id, { text: "A pull request says: do it", files: [] }, { by: "elsewhere", name: "a pull request" });
 	const item = await it.waits(id);
@@ -250,6 +249,9 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	expect(await it.backend.allowed()).toEqual([]);
 	expect(act.ran).toHaveLength(3);
 	await it.backend.send(id, { text: "Now I ask", files: [] });
+	const mine = await it.waits(id);
+	expect(mine.ask).toMatchObject({ again: "for do" });
+	await it.backend.answer(id, mine.id, yes);
 	await it.rests(id);
 	expect(seen).toEqual([true, false]);
 	expect(act.ran).toHaveLength(4);
@@ -424,18 +426,18 @@ test("a yes to any command is none for a session that this one starts, nor for w
 	expect((await it.info(id)).commands).toBe(true);
 });
 
-test("a message from elsewhere that comes during the user's turn makes the rest of it foreign", async () => {
+test("a message from elsewhere that comes during the user's turn makes the rest of it foreign, and Bypass runs it all the same", async () => {
 	let go = () => {};
 	const wait = tool("wait", { run: () => new Promise((done) => (go = () => done({ ok: true, text: "" }))) });
-	const act = tool("do", { check: { needs: [ask] } });
+	const seen: boolean[] = [];
+	const act = tool("do", { check: { needs: [ask] }, run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
 	const it = await kit([one("wait"), one(), done], [wait, act]);
 	const id = await it.start("Go", { asking: "bypass" });
 	await until(() => wait.ran.length);
 	await it.host.send(id, { text: "Do it", files: [] }, { by: "elsewhere", name: "a web page" });
 	go();
-	await it.waits(id);
-	expect(act.ran).toHaveLength(0);
-	await it.backend.stop(id);
+	await it.rests(id);
+	expect(seen).toEqual([true]);
 });
 
 test("a tool can ask a question and for a secret, which goes to the vault and nowhere else", async () => {

@@ -257,6 +257,7 @@ export class Hooks {
 	async load() {
 		if (this.loaded) return;
 		this.loaded = true;
+		if (this.turn.info().adviser) return; // What one adds would go to the adviser.
 		const open: HookFile[] = [];
 		const files = this.#files();
 		if (files.length) await this.#findShell();
@@ -447,7 +448,7 @@ export class Hooks {
 		if (!hooks.length) return [];
 		await this.#findShell();
 		const session = turn.info();
-		const bypass = talk.asking === "bypass" && !talk.foreign;
+		const bypass = talk.asking === "bypass";
 		const input = JSON.stringify({
 			session_id: session.id,
 			cwd: session.folder,

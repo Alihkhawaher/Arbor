@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
-import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played } from "../testing";
+import { FOUND, madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played } from "../testing";
 import { main } from "./main";
 
 const WORK = resolve("/work");
@@ -174,6 +174,26 @@ describe("a session in the terminal", () => {
 		await screen.shows("Good.");
 		expect(answers).toEqual([{ type: "question", text: "green" }, { type: "secret", value: "hunter7" }]);
 		expect(screen.written).not.toContain("hunter7");
+	});
+
+	test("private things stand in their question, and /private looks for them", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, text }) => {
+			answers.push(await ask({ title: "asks", ask: { type: "question", question: "2 private things would become public.", options: ["Take it out", "Don't send it"], found: FOUND } }));
+			await text("Good.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows("src/shop.ts, line 12 (commit a1b2c3d)  the password of “Shop”");
+		await screen.shows("2 Don't send it");
+		await later(720);
+		screen.press("2", "\r");
+		await screen.shows("Good.");
+		expect(answers).toEqual([{ type: "question", text: "Don't send it" }]);
+		screen.press("/private", "\r");
+		await screen.shows("Take it out here and on origin");
+		screen.press("\r");
+		await later(50);
+		expect(program.calls.some(([call]) => call === "privacy.fine" || call === "privacy.takeOut")).toBe(false);
 	});
 
 	test("the vault's question: Enter is no yes, for a card or a sign-in, and what is said is what the vault says", async () => {
