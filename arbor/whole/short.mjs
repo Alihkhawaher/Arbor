@@ -103,13 +103,16 @@ try {
 		await shot("1-chat")
 		return `asked: ${(await say("Now Salam", [{ think: "Salam is better.", calls: [edit("src/greet.js", "Hallo", "Salam")] }], "It says Salam now.")).length}`
 	})
-	await step("Restore both to before its first message, and Undo", async () => {
+	await step("Chat and files back to before its first message, and Undo", async () => {
 		const { page } = user
-		await page.click("button", "This message")
-		await page.click("item", "Restore both")
+		await page.click("button", "Rewind to before this message")
+		await page.click("dialog button", "Chat and files")
 		await until("the way back", () => page.has("button", "Undo"))
 		must(w.read("src/greet.js").includes("Hello"), w.read("src/greet.js"))
 		await page.click("button", "Undo")
+		await wait(1000)
+		// When something would stay as it is, a window says so first.
+		if (await page.has("dialog")) await page.click("dialog button", "Undo")
 		await page.sees("It says Salam now.")
 		must(w.read("src/greet.js").includes("Salam"), w.read("src/greet.js"))
 	})
