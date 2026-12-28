@@ -11,6 +11,7 @@ import { Hidden } from "../secrets";
 import { networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
 import { type Around, Page } from "./page";
+import { madeIn, Sound } from "./sound";
 import { Way } from "./way";
 
 /** Pages of sessions at the same time; the one that was used longest ago is closed for a new one. A page takes some 100 MB. */
@@ -40,6 +41,9 @@ export class Tabs {
 	host: Host | null = null;
 	readonly hidden = new Hidden();
 	private connection: Promise<Connection> | null = null;
+	/** Mutes page by page. Null: this browser doesn't let us, so all of it is silent. */
+	private sound: Sound | null = null;
+	private silent = false;
 	private closing: Promise<void> = Promise.resolve();
 	private opening: Promise<unknown> = Promise.resolve();
 	/** The private ones. */
@@ -62,10 +66,25 @@ export class Tabs {
 	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
 
 	of = (owner: string | null): Page[] => [...this.pages.values()].filter((page) => page.owner === owner);
+
+	private async launch(): Promise<Connection> {
+		this.sound = null;
+		const part = this.silent ? "" : madeIn(join(this.folder, "sound"));
+		const browser = await Connection.start(this.folder, this.more, part);
+		try {
+			if (part) this.sound = await Sound.start(browser, part);
+			return browser;
+		} catch {
+			this.silent = true;
+			await browser.close();
+			return this.launch();
+		}
+	}
+
 	private start(): Promise<Connection> {
 		if (this.connection) return this.connection;
 		// The one before has to be gone, as it has the profile.
-		const made = this.closing.then(() => Connection.start(this.folder, this.more)).then((browser) => {
+		const made = this.closing.then(() => this.launch()).then((browser) => {
 			browser.hear = (session, method, told) => this.hear(browser, session, method, told);
 			browser.ended = () => {
 				if (this.connection === made) this.connection = null;
@@ -112,6 +131,7 @@ export class Tabs {
 				browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true, ...(context && { browserContextId: context }) }).catch((error) => this.expected?.fail(error));
 				const page = await come.finally(() => (this.expected = null));
 				// On a busy computer one in a hundred or so never comes to life: it takes an address and shows nothing, for good.
+				await page.begun;
 				if ((await page.lives()) || tries === 3) return page;
 				page.close();
 			}
@@ -137,6 +157,7 @@ export class Tabs {
 	}
 
 	private attach(browser: Connection, session: string, { targetId, openerId, openerFrameId, browserContextId = "" }: { targetId: string; openerId?: string; openerFrameId?: string; browserContextId?: string }): void {
+		if (targetId === this.sound?.target) return;
 		const incognito = this.contexts.has(browserContextId);
 		const all = [...this.pages.values()].filter(({ context }) => context === browserContextId);
 		const expected = !openerId && this.expected?.context === (incognito ? browserContextId : "") ? this.expected : null;
@@ -147,10 +168,10 @@ export class Tabs {
 			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
 			network: (url, page) => (this.host ? networkOf(url, page, this.host.setting) : undefined),
 			signedIn: (page, site, user, password) => void (page.incognito || this.offer(page, site, user, password).catch(() => {})), // Without the vault nothing is offered.
+			mute: async (page) => (page.incognito ? null : (this.sound?.mute(page.target) ?? null)),
 			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
 		};
-		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : expected ? "" : UNKNOWN);
-		Object.assign(page, { context: browserContextId, incognito });
+		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : expected ? "" : UNKNOWN, { context: browserContextId, incognito });
 		page.deed = opener?.deed ?? "";
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
@@ -274,7 +295,12 @@ export class Tabs {
 			else await page.history(to === "back" ? -1 : 1);
 		},
 		input: async (id, input) => this.page(id).input(input),
-		sound: () => Promise.reject(new Error("This isn't built yet.")),
+		sound: async (id, on) => {
+			const page = this.page(id);
+			if (page.tab === null || !this.sound) throw new Error("This page can't be muted by itself, so it stays silent.");
+			page.heard = await this.sound.turn(page.tab, on);
+			this.changed();
+		},
 		showAds: () => Promise.reject(new Error("This isn't built yet.")),
 		rules: async () => [],
 		addRule: () => Promise.reject(new Error("This isn't built yet.")),

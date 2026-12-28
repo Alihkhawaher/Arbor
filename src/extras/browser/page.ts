@@ -8,6 +8,7 @@ import { WATCHED } from "./ads";
 import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
+import { SILENT } from "./sound";
 
 /** How long a page may take to come, to answer a question, and to grow quiet after something was done. */
 const COMES = 30_000;
@@ -58,6 +59,8 @@ export interface Around {
 	network(url: string, page: string): string | undefined;
 	/** Whether a script of the model's ran in one of the other pages of its session: it may reach into this one. */
 	reached(page: Page): boolean;
+	/** Mutes this page's tab, and gives its number; null: it can't be muted by itself. */
+	mute(page: Page): Promise<number | null>;
 	/** The user has signed in by hand. */
 	signedIn(page: Page, site: string, user: string, password: string): void;
 }
@@ -128,18 +131,30 @@ export class Page {
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
+	/** Its tab, by which it is muted; null: a script in it does that, for good. */
+	tab: number | null = null;
+	heard = false;
+	/** Muted, and on its way. */
+	readonly begun: Promise<void>;
+
 	/** `target` is also the id of its main frame. `maker`: whose page opened it; "" for one that Arbor opened. */
-	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "") {
+	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "", context: Pick<Page, "context" | "incognito"> = { context: "", incognito: false }) {
+		Object.assign(this, context);
 		if (maker) this.ours = "none";
 		this.places.set(target, { url: this.url, parent: "", last: maker });
 		this.begin(main, "", target);
+		this.begun = around.mute(this).then((tab) => {
+			this.tab = tab;
+			if (tab === null) browser.tell(main, "Page.addScriptToEvaluateOnNewDocument", { source: SILENT, runImmediately: true });
+			browser.tell(main, "Runtime.runIfWaitingForDebugger");
+		});
 	}
 
 	get info(): BrowserPage {
 		const hand = this.isTheirs ? "user" : this.works ? "model" : undefined;
 		const { at, entries } = this.past;
 		const { password: _, ...offer } = this.offer ?? {};
-		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }), ...(hand && { hand }) };
+		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }), ...(hand && { hand }), ...(this.tab !== null && { sound: this.heard }) };
 	}
 
 	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
@@ -148,7 +163,7 @@ export class Page {
 		throw new Error(GONE);
 	});
 
-	/** Everything a session needs is sent at once, before the page's first own line runs. */
+	/** Everything a session needs is sent at once, before the page's first own line runs. The page itself begins once it is muted. */
 	private begin(session: string, parent: string, frame: string): void {
 		this.sessions.set(session, { parent, frame });
 		const tell = (method: string, params?: object) => this.browser.tell(session, method, params);
@@ -162,7 +177,9 @@ export class Page {
 		if (session === this.main) {
 			this.measure();
 			tell("Emulation.setFocusEmulationEnabled", { enabled: true });
+			return;
 		}
+		if (this.tab === null) tell("Page.addScriptToEvaluateOnNewDocument", { source: SILENT, runImmediately: true });
 		tell("Runtime.runIfWaitingForDebugger");
 	}
 

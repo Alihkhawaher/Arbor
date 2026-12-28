@@ -31,6 +31,10 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
   The user's own clicks and keys go on as they are.
 - **A page that hangs**, with a script that never ends, gives no answer for five seconds as another address is opened, on Back or as it is
   loaded again. Then Arbor ends it first: the next one comes in the same place, and the sign-ins stay. The model hears of it.
+- **No page is heard** until the user turns its sound on, with a toggle for each page. It holds until the page closes, wherever that goes meanwhile; a window
+  that it opens begins silent. Each tab is muted by the browser itself before the page's first line runs, speech included. For that Arbor
+  gives its browser a tiny extension of its own, a name and an empty page without any right (`src/extras/browser/sound.ts`), written anew at each
+  start. In a private page, and in a browser that doesn't take the extension, nothing can be muted page by page: there all stays silent, and there is no toggle.
 - **Ads are left out** on the sites of others: what a page wants from the large networks for ads and for watching visitors isn't fetched,
   so pages come faster and the model doesn't read the ads. The list, `src/extras/browser/ads.txt`, is short and written by
   hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
