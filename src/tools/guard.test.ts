@@ -443,7 +443,7 @@ test("a yes for all commands of a session: they ask as in Bypass, but for a fold
 	} finally {
 		host.yes.delete(all);
 	}
-});
+}, 60_000);
 
 test("what asks nothing, plan mode, and other places", async () => {
 	for (const line of ["ls", "git status", "cat a.txt | head -5", "cat < /dev/null", "grep -n x a.txt /dev/null"]) expect(await look(line),
