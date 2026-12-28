@@ -1076,6 +1076,20 @@ describe("the page", () => {
 		await browser.until("document.querySelector('dialog input')?.value === 'Smaller pictures for the app'");
 	});
 
+	inPage("without a folder nothing is looked for after @: it would be in the program's own", async () => {
+		await open("done", (program) => {
+			program.list = program.list.map((info) => (info.id === "done" ? { ...info, folder: "" } : info));
+			program.workspace.find = async (...asked) => (program.calls.push(["workspace.find", ...asked]), ["src/due.ts"]);
+		});
+		await type("Look at @");
+		await browser.rest();
+		expect([lastCall(made, "workspace.find"), await run("document.querySelector('.float [role=option]')")]).toEqual([undefined, null]);
+		// The commands are there all the same.
+		await run("document.querySelector('.composer textarea').select()");
+		await browser.type("/re");
+		await browser.until("document.querySelector('.float [role=option]')");
+	});
+
 	inPage("files after @ and skills after /: arrows and Enter are for the list, Esc for the text", async () => {
 		await open("done");
 		await type("Look at @");

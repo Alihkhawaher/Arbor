@@ -279,8 +279,8 @@ export function wantedAt(text: string, caret: number): { sign: "@" | "/"; words:
 /** `runs`: Enter does it at once, as nothing has to follow. */
 interface Suggested { value: string; about: string; runs?: boolean }
 /**
- * Files after "@", commands and skills after "/"; within a sentence only the commands that the agent can give. The keyboard stays in the message; arrows,
- * Enter and Tab are for the list while it is there. `onRun`: the text is a whole command now.
+ * Files after "@", none while there is no folder yet; commands and skills after "/", within a sentence only the commands that the agent can give.
+ * The keyboard stays in the message; arrows, Enter and Tab are for the list while it is there. `onRun`: the text is a whole command now.
  */
 function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | null }, onText: (text: string) => void, onRun: () => void) {
 	const [found, setFound] = useState<{ text: string; from: number; to: number; list: Suggested[] } | null>(null);
@@ -300,7 +300,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		const within = text.slice(0, wanted.from).trim() !== "";
 		const commands = wanted.sign === "@" ? [] : offered(wanted.words, within).map(({ name, words, about }) => ({ value: `/${name}`, about: words ? `${words}: ${about}` : about, runs: !within && (!words || words.startsWith("[")) }));
 		const list: Suggested[] = await (wanted.sign === "@"
-			? arbor.workspace.find(folder, wanted.words, 12).then((paths) => paths.map((path) => ({ value: `@${path}`, about: "" })))
+			? (folder ? arbor.workspace.find(folder, wanted.words, 12) : Promise.resolve([])).then((paths) => paths.map((path) => ({ value: `@${path}`, about: "" })))
 			: within ? Promise.resolve(commands) : arbor.workspace.skills(folder).then((skills) => [
 				...commands,
 				...skills.filter(({ name }) => name.toLowerCase().includes(wanted.words.toLowerCase()) && !commands.some(({ value }) => value === `/${name}`)).slice(0, 12).map(({ name, about }) => ({ value: `/${name}`, about })),
