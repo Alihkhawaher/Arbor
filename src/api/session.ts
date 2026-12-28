@@ -73,7 +73,7 @@ export interface SessionInfo {
 	turn?: number; // How long its last turn took, in ms, without the time in which it waited for the user. Missing: not known.
 	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
-	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
+	queued: { id: string; text: string; by?: Origin["by"] }[]; // Messages that wait for the running turn's next step. `by`: whose, when not the user's.
 	adviser?: true; // A stronger model that was asked for advice: it has no tools, no rules and no folder of the user's, only what was written to it.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
 }
