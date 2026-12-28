@@ -13,6 +13,8 @@ export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
 /** So many requests say how fast a server reads. */
 const SPEEDS = 10;
+/** So many requests of a chat are looked at for that, as the model may have been another one for long. */
+const MOST_LOOKED = 500;
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
 /**
  * `saved` is another one each time, as a new key changes nothing else that is kept here. `keyFor`: the host that its keys were given for,
@@ -235,16 +237,17 @@ export class Store {
 	 * chat, then the last one of each other chat. A long prompt counts for more, as a short one says more about the way there.
 	 */
 	readSpeed({ provider, model }: ModelRef, session?: string): number {
-		const others = this.sessions().flatMap(({ id, usage }) => (usage && id !== session ? [usage] : [])).sort((a, b) => b.at - a.at);
-		const own = session && this.has(session) ? this.stats(session).reverse() : [];
-		let [tokens, seconds, left] = [0, 0, SPEEDS];
-		for (const { model: of, prompt, cached, readSpeed } of [...own, ...others]) {
+		let [tokens, seconds, left, looked] = [0, 0, SPEEDS, 0];
+		const isEnough = ({ model: of, prompt, cached, readSpeed }: Usage) => {
 			const read = prompt - cached;
-			if (of.provider !== provider || of.model !== model || !(readSpeed > 0) || read <= 0) continue;
+			if (of?.provider !== provider || of.model !== model || !(readSpeed > 0) || !(read > 0)) return false;
 			tokens += read;
 			seconds += read / readSpeed;
-			if (!--left) break;
-		}
+			return --left === 0;
+		};
+		// The page asks after each request: a long chat isn't read as a whole for it, nor the others where it says enough.
+		if (session && this.has(session)) readBack(join(this.folder(session), "usage.jsonl"), (one: Usage) => isEnough(one) || ++looked === MOST_LOOKED);
+		if (left) this.sessions().flatMap(({ id, usage }) => (usage && id !== session ? [usage] : [])).sort((a, b) => b.at - a.at).some(isEnough);
 		return seconds ? tokens / seconds : 0;
 	}
 
