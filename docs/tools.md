@@ -55,7 +55,7 @@ called back.
   commit or a tag that is written anew is gone. In the middle of a merge or a rebase it refuses. When a whole repository becomes public, the
   remotes get the new commits in place of the old.
 - **The look by hand**: *Look for private things* in a project's menu, or `/private` in the terminal, goes through all branches, tags and their history, and
-  what isn't committed. There, each thing can be opened, called fine or taken out, here alone or on the remotes, too.
+  what isn't committed. There, a value is one row, however often it stands somewhere, and each can be opened, called fine or taken out, here alone or on the remotes, too.
 - **What isn't covered**: a push by VS Code's own button or your own terminal, and what a script sends by itself. The look by hand is for these.
 
 A question to an adviser goes through the same look, with the user names of the vault as well.

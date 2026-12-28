@@ -3360,18 +3360,24 @@ describe("the page", () => {
 
 	inPage("private things: each is fine by itself, and all are taken out only after a question that names the remote", async () => {
 		await openAt({ page: "privacy", folder: "/made-up" });
-		await browser.until("document.querySelectorAll('.sheet .row').length === 2");
+		await browser.until("document.querySelectorAll('.private').length === 2");
+		expect(await run("[...document.querySelectorAll('.private > :first-child')].map((each) => [...each.children].map((one) => one.textContent).join(' | '))")).toEqual([
+			"the password of “Shop” | src/shop.ts, line 12 (commit a1b2c3d) | src/shop.ts, line 12 (commit b2c3d4e) | src/shop.ts, line 12 (commit c3d4e5f) | and in 2 more places",
+			"a mail address | the message of commit a1b2c3d",
+		]);
 		expect(lastCall(made, "privacy.look")).toEqual(["/made-up"]);
-		await browser.click(".sheet .row > button");
+		await press("Open");
 		expect(lastCall(made, "shell.openFile")).toEqual(["/made-up/src/shop.ts", 12]);
 		await press("This is fine");
-		await browser.until("document.querySelectorAll('.sheet .row').length === 1");
+		await browser.until("document.querySelectorAll('.private').length === 1");
 		expect(lastCall(made, "privacy.fine")).toEqual([["a1"]]);
 		await press("Take all of it out…");
 		await browser.until("document.querySelector('dialog')");
 		await press("Here and on origin", "document.querySelector('dialog')");
 		await browser.rest();
 		expect(lastCall(made, "privacy.takeOut")).toEqual(["/made-up", ["a1", "b2"], true]);
+		await openAt({ page: "privacy", folder: "/none" }, (program) => (program.privacy = { ...program.privacy, look: async () => { throw new Error("git isn't installed"); } }));
+		await browser.until("document.querySelector('.sheet [role=alert]')?.textContent.includes(\"git isn't installed\")");
 	});
 
 	inPage("the history: a line opens to before and after, is brought back, is found by words and two filters, and leads to its session", async () => {

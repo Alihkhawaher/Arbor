@@ -31,6 +31,7 @@ export interface MadeUpProgram extends Omit<Program, "shell"> {
 
 export const FOUND: Private[] = [
 	{ mark: "a1", what: "the password of “Shop”", place: "src/shop.ts, line 12 (commit a1b2c3d)", path: "/made-up/src/shop.ts", line: 12 },
+	...["b2c3d4e", "c3d4e5f", "d4e5f6a", "e5f6a7b"].map((commit) => ({ mark: "a1", what: "the password of “Shop”", place: `src/shop.ts, line 12 (commit ${commit})`, path: "/made-up/src/shop.ts", line: 12 })),
 	{ mark: "b2", what: "a mail address", place: "the message of commit a1b2c3d", path: null, line: 0 },
 ];
 const MADE_UP_USAGE: Usage = {
