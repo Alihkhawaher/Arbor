@@ -16,6 +16,8 @@ It guards against mistakes of a model. It is no wall against a program that mean
 new session is in Auto. Bypass and Secure stay when Arbor is started again. A sub session begins as its parent is; Bypass that it has only from
 there, or from a schedule, ends with Arbor.
 
+**A switch counts at once:** what waits for a yes is judged again, and in Bypass goes on, unless it asks there, too.
+
 **Kept Bypass is sealed** by the vault, for one session each: a copy of it is worth nothing for another session, and once you went back to Auto or
 Secure, or deleted the session, nobody can bring it back by an older copy of the file. If the vault can't be opened or the seal is
 broken, the session is in Auto, without a word. `arbor -p` neither keeps nor ends it. After a start it takes a moment until the vault is open; what
@@ -242,7 +244,7 @@ the system's folders and the session's own folder are never deleted.
   of a variable that wasn't given in the same line, a `TEMP` that a function of a module moves, or a line that puts
   that name together outside of the ways above (`Set-Item "en$('v'):TE$x"`), `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
   (`awk '{print > "a"}'`), and code for a language from a pipe (`... | python`).
-- A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
+- A hook ([hooks.md](hooks.md)) can only make Arbor stricter. In Bypass it runs without a yes, and none is kept from there. Else the user's yes is to `hooks.json` and
   the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at
   calls is never off without a word: when it can't do its work, or it or the shell was changed since the yes, each call that it is for
   asks. When another one is broken, the chat says so, and the work goes on.

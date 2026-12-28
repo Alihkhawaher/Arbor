@@ -65,8 +65,8 @@ export class Core {
 	readonly settings: Setting[];
 	readonly checkpoints: Checkpoints;
 	readonly commands: CommandRunner | undefined;
-	/** Questions about hooks that wait: a yes to one may answer others. */
-	readonly askingHooks = new Set<AbortController>();
+	/** Questions about hooks that wait, with their sessions: a yes to one may answer others, and Bypass those of its session. */
+	readonly askingHooks = new Map<AbortController, string>();
 	readonly gate = new Gate();
 	readonly models: Models;
 	readonly secrets: Secrets;
@@ -797,6 +797,7 @@ export class Core {
 	}
 
 	switched(id: string) {
+		if (this.info(id).asking === "bypass") for (const [look, session] of this.askingHooks) if (session === id) look.abort();
 		for (const source of this.sources) this.#safely(() => source.switched?.(this.info(id)));
 	}
 

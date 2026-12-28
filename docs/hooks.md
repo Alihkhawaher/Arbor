@@ -61,8 +61,11 @@ script's path so that it is found from there.
 
 ## Your yes
 
-Nothing in such a file runs before you said yes to it. Arbor shows every command in full, with the project's files that it names, and
-asks: *Run them* or *Not now*. It does so for your own file too, and in Bypass as well.
+In Auto and Secure nothing in such a file runs before you said yes to it. Arbor shows every command in full, with the project's files that it
+names, and asks: *Run them* or *Not now*. It does so for your own file too.
+
+**In Bypass hooks run without that question**, a project's as well as your own, also after a change. No yes is kept from there: a session in Auto asks
+as if they had never run. A *Not now* that you gave in this session still counts. When you choose Bypass while the question stands, it goes away and they run.
 
 Your yes is to `hooks.json` and to these files **as they are now**. When one of them changes or is gone, `no-force.mjs` for example, Arbor
 asks again before the hook runs, also in the middle of a turn. When it is back as it was, your yes still counts. Arbor can't see further
