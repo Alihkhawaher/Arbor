@@ -2,9 +2,10 @@
 
 import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { Clock, RotateCcw, Terminal } from "../../view/icons";
-import { titlesOf, useOffered } from "../models";
+import { titlesOf, useModelOptions, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
 import { Button, IconButton, Link } from "../parts/button";
+import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
@@ -16,8 +17,8 @@ import { Change, Code, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
-import type { Asks } from "./rewind";
 import { partsOf } from "./pieces";
+import type { Asks } from "./rewind";
 import { leaves, plain, type Shows } from "./shows";
 
 /** What a row may do. The same object as long as the leads are the same. */
@@ -26,8 +27,10 @@ export interface Hand {
 	leads: Leads;
 	/** What stands in the chat, and what of it is open but for what was folded by hand. */
 	shows: Shows;
-	/** Asks how to go back to before a message, or to undo that. Missing: nothing goes back here. While it works it says so. */
+	/** Asks how to go back to before a message, or to undo that. Missing: nothing goes back here. While the session works it says so. */
 	back?: (asks: Asks) => void;
+	/** Whether it rests now, not when the row was drawn: only then it can go back. */
+	rests: () => boolean;
 	/** Shows where a piece that this message quotes stands in the chat. */
 	lead: (item: MessageItem, quote: string) => void;
 	/** A reply to a file in the chat. Missing: nothing can be said here. */
@@ -96,7 +99,7 @@ function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const { back } = hand;
 	const rewind = () => back?.({ item });
 	const { entries, buttons } = useCopying(item.text, own, own && back && <IconButton icon={<RotateCcw size={14} />} label="Rewind to before this message" onPress={rewind} />);
-	const menu = (): MenuItems => (own && back ? ["-", { label: "Rewind to before this message", icon: <RotateCcw size={16} />, onPick: rewind }, { label: "Change and send again", onPick: () => back({ item, edit: true }) }] : []);
+	const menu = (): MenuItems => (own && back ? ["-", { label: "Rewind to before this message", icon: <RotateCcw size={16} />, disabled: !hand.rests(), onPick: rewind }, { label: "Change and send again", disabled: !hand.rests(), onPick: () => back({ item, edit: true }) }] : []);
 	return (
 		<Mine items={() => [...entries(), ...menu()]}>
 			{own ? <Typed item={item} hand={hand} /> : item.from.by === "itself" || item.from.by === "elsewhere" ? <Woken item={item} leads={hand.leads} /> : (
@@ -128,6 +131,18 @@ const COMMANDS = "any-command";
 
 /** "for `npm test` in this project": the names in it are code. */
 export const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
+
+/** One of the user's models is the answer. */
+function ModelAnswer({ onPick }: { onPick: (name: string) => void }) {
+	const [value, setValue] = useState("");
+	const { options, groups } = useModelOptions(value);
+	return (
+		<div className="buttons">
+			<Choice label="Model" none="Choose a model" options={options} groups={groups} value={value || undefined} onChange={setValue} />
+			<Button kind="go" disabled={!value} onPress={() => onPick(value)}>Take this one</Button>
+		</div>
+	);
+}
 
 const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this command?", edit: "Change this?", session: "Start this session?" };
 
@@ -161,7 +176,7 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 		return (
 			<Ask title="A question for you">
 				<Text text={ask.question} leads={hand.leads} />
-				{ask.options.length > 0 && <Answers answers={ask.options} onPick={(text) => answer({ type: "question", text })} />}
+				{ask.models ? <ModelAnswer onPick={(text) => answer({ type: "question", text })} /> : ask.options.length > 0 && <Answers answers={ask.options} onPick={(text) => answer({ type: "question", text })} />}
 			</Ask>
 		);
 	}

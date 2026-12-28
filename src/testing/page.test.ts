@@ -1038,6 +1038,22 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/due.log");
 	});
 
+	inPage("a question for one of the user's models shows their list, and the answer is its whole name", async () => {
+		await open("winter", (program) => (program.chats.winter = numbered([
+			tool("question", "Ask which model gives advice", { state: "waits", ask: { type: "question", question: "Which model shall give advice?", options: ["workshop/birch-coder-30b"], models: true } }),
+		])));
+		await browser.until("document.querySelector('.ask .choice')");
+		expect(await run("[document.querySelectorAll('.ask .answers').length, document.querySelector('.ask .button.go').disabled]")).toEqual([0, true]);
+		await browser.click(".ask .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await run("[...document.querySelectorAll('.float [role=option]')].find((each) => !each.textContent.includes(' more')).click()");
+		await browser.rest();
+		await run("document.querySelector('.ask .button.go').click()");
+		await browser.rest();
+		const [, , given] = lastCall(made, "backend.answer") as [string, number, { type: string; text: string }];
+		expect([given.type, /^\w+\/\S+$/.test(given.text)]).toEqual(["question", true]);
+	});
+
 	inPage("a refused change says how much it was, and that it was refused", async () => {
 		await open("done", (program) => (program.chats.done = numbered([tool("edit", "Edit src/due.ts", { state: "refused", detail: EDIT, detailKind: "diff" })])));
 		expect(await run("document.querySelector('.step-line .end').textContent")).toBe("+2 −1 Refused");
@@ -1492,7 +1508,7 @@ describe("the page", () => {
 		await run(`${more}.focus()`);
 		await browser.key("Enter");
 		await browser.until("document.querySelector('[role=menu]')");
-		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(4);
+		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(2);
 	});
 
 	inPage("a turn that failed can be tried again from its failure, once at a press, for as long as nothing else has begun", async () => {

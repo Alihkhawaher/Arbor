@@ -388,7 +388,7 @@ button.step-line:hover > .verb { color: var(--text); }
 /* As high as the gap to the next row, so that nothing moves or is covered; under the last words of a turn it has a place of its own and stays. */
 .copying { position: absolute; inset-inline-end: 0; bottom: -8px; z-index: 1; display: flex; border-radius: 6px; background: var(--ground); font: 13px/18px var(--read); opacity: 0; }
 .copying > .icon-button { height: 18px; }
-.copying > .icon-button + .icon-button { width: 18px; }
+.copying > .icon-button:nth-child(2) { width: 18px; }
 :is(.mine, .said):hover > .copying, .copying:focus-within, .copying:has([aria-expanded="true"]) { opacity: 1; }
 .said.ends > .copying { position: static; margin: 4px 0 -4px -6px; opacity: 1; }
 .said.ends > .copying > .icon-button { height: 24px; }

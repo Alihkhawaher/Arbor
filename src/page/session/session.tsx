@@ -65,8 +65,9 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	const list = useRef<LongListHold | null>(null);
 	/** What the user is asked before anything goes back; "list": to before which message. */
 	const [rewinds, setRewinds] = useState<Asks | "list" | null>(null);
+	const rests = () => ["idle", "failed"].includes(latest.current?.state ?? "");
 	const back = (asks: Asks | "list") => {
-		if (["idle", "failed"].includes(latest.current?.state ?? "")) return setRewinds(asks);
+		if (rests()) return setRewinds(asks);
 		notice.set({ text: "It works now. Stop it first, then it can go back.", bad: false });
 	};
 	const [values = known] = useAsked(() => arbor.backend.settings().then(({ values }) => values, (error): Record<string, SettingValue> => (say(error), {})), [], "settings");
@@ -88,7 +89,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 			const row = list.current?.row(key);
 			if (row) point(row, quote);
 		};
-		const hand: Hand = { followed, leads, shows, back: latest.current?.recorded ? undefined : back, lead: (item, quote) => void lead(item, quote), reply: latest.current?.recorded ? undefined : reply };
+		const hand: Hand = { followed, leads, shows, rests, back: latest.current?.recorded ? undefined : back, lead: (item, quote) => void lead(item, quote), reply: latest.current?.recorded ? undefined : reply };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, shows]);
 

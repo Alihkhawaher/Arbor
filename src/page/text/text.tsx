@@ -207,9 +207,9 @@ export function useCopying(text: string, own = false, more?: Child): { entries: 
 		entries,
 		buttons: (
 			<div className="copying">
-				{more}
 				<IconButton icon={done ? <Check size={14} /> : <Copy size={14} />} label={done ? "Copied" : WAYS[0][1]} onPress={() => copy("formatted")} />
 				<MenuButton icon={<ChevronDown size={12} />} label="Other ways to copy" items={entries} />
+				{more}
 			</div>
 		),
 	};
