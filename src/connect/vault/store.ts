@@ -11,6 +11,7 @@ import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUs
 import { asksIn, CARD_ASKS, type Entry, fieldsAfter, isHidden, isSafe, KEY_ASKS, KINDS, labelOf, mayAsk, nameFor, openOf, ownerOf, siteOf } from "./entries";
 import { hider, toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
+import { standsWith } from "./stands";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
 export interface OldVault { file: string; key(): Promise<string | undefined> }
@@ -24,6 +25,7 @@ const NOT_ANYBODYS = /^(provider|mcp|arbor)\/|\/sign-in$/;
 const FILLED = ["user", "password"]; // What the browser fills in of a sign-in,
 const CARD = ["number", "holder", "until", "code"]; // and of a card.
 const LOG_LINES = 20_000;
+const SOUGHT = 10_000;
 const PAGE = 200;
 const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
 const CHECK = "arbor-vault";
@@ -232,7 +234,28 @@ export class VaultStore implements Secrets {
 		});
 	}
 
-	standsIn: Secrets["standsIn"] = async () => []; // `claude/privacy-filter` builds it.
+	/** What to look for, for a few seconds: a history is looked through piece by piece. */
+	private sought: { at: number; find: Promise<ReturnType<typeof standsWith>> } | null = null;
+	standsIn: Secrets["standsIn"] = async (text, names = false) => {
+		if (!this.sought || Date.now() - this.sought.at > SOUGHT) {
+			const find = this.ready().then(({ db, key }) => standsWith([
+				...(db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[]).map((row) => () => (
+					{ kind: "key" as const, label: String(row.label || labelOf(String(row.name))), fields: { value: this.keyIn(key, String(row.name), row).value } })),
+				...db.prepare("SELECT name FROM entries").all().map(({ name }) => () => this.entry(db, key, String(name))!),
+			].flatMap((read) => {
+				try {
+					return [read()];
+				} catch {
+					return []; // It is damaged: its page says so.
+				}
+			})));
+			const sought = (this.sought = { at: Date.now(), find });
+			const forget = () => void (this.sought === sought && (this.sought = null));
+			find.catch(forget);
+			setTimeout(forget, SOUGHT).unref();
+		}
+		return (await this.sought.find)(text, names);
+	};
 
 	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry: { label, kind, fields } }) => (
 		{ name, label, kind, fields: (kind === "card" ? CARD : FILLED).filter((field) => fields[field]) }
@@ -453,6 +476,7 @@ export class VaultStore implements Secrets {
 	}
 
 	private write(db: DatabaseSync, name: string, did: string, who: string, session: string | null, to = ""): void {
+		if (/^(?:added|changed|removed)$/.test(did)) this.sought = null;
 		const now = Date.now();
 		if (did === "read" || did === "missing") {
 			const same = db.prepare("SELECT 1 FROM log WHERE name = ? AND did = ? AND who = ? AND session IS ? AND place = ? AND at > ? LIMIT 1");

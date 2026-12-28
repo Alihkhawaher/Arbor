@@ -21,6 +21,7 @@ export interface Look extends Pick<Check, "inPlan" | "changes" | "to"> {
 	needs: Need[];
 	copy: string[]; // The files and folders that it may take away or write over: a checkpoint of them has to be made before it runs.
 	undo: string[]; // How to get back what git forgets the name of, for the model.
+	steps?: { all: Step[]; sure: boolean }; // Its commands, for the privacy filter. Missing: it only does what is known to send nothing.
 	keeps?: string; // The folder of the shared skills, when it may change them: all in it has to be copied before, and looked at after.
 }
 
@@ -102,7 +103,7 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
 	needs.push(...atOnce(() => steps.flatMap((step) => reads(step, where))));
 	const copy = keeps ? losses.copy.filter((path) => isFar(path) || !isSkill(where, path)) : losses.copy;
-	return { needs: once(needs), inPlan, copy, undo: losses.undo, keeps, ...(to.length ? { to } : {}) };
+	return { needs: once(needs), inPlan, copy, undo: losses.undo, keeps, steps: { all: started, sure }, ...(to.length ? { to } : {}) };
 }
 
 /** What the copy of the skills holds needs no checkpoint. */
