@@ -198,7 +198,8 @@ function useDone(): [boolean, () => void] {
 }
 
 /** What copies a whole message: its button with the menu beside it, and the entries for the right mouse button. */
-export function useCopying(text: string, own = false): { entries: () => MenuItems; buttons: Child } {
+/** `more`: a button beside it. */
+export function useCopying(text: string, own = false, more?: Child): { entries: () => MenuItems; buttons: Child } {
 	const [done, setDone] = useDone();
 	const copy = (way: Way) => void run(copyAs(way, text, own).then(setDone));
 	const entries = () => WAYS.map(([way, label]) => ({ label, onPick: () => copy(way) }));
@@ -206,6 +207,7 @@ export function useCopying(text: string, own = false): { entries: () => MenuItem
 		entries,
 		buttons: (
 			<div className="copying">
+				{more}
 				<IconButton icon={done ? <Check size={14} /> : <Copy size={14} />} label={done ? "Copied" : WAYS[0][1]} onPress={() => copy("formatted")} />
 				<MenuButton icon={<ChevronDown size={12} />} label="Other ways to copy" items={entries} />
 			</div>

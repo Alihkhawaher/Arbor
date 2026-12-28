@@ -334,7 +334,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			return MODELS[provider] ?? [];
 		},
 		stats: async () => Array.from({ length: 24 }, (_, index) => used({ at: NOW - (24 - index) * MINUTE, prompt: 4000 + index * 2600, cached: index === 9 ? 0 : 3800 + index * 2500, writeSpeed: 34 - index / 8, time: 4000 + index * 900 })),
-		sendNow: async () => {}, rewind: async () => ({ back: [], stays: [], beyond: [], why: "" }),
+		sendNow: async () => {}, rewind: async () => ({ back: [{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true }], stays: [], beyond: [], why: "" }),
 		context: async (id) => ({ window: 200_000, compactAt: Math.min(190_000, Math.max(44_000, info(id).limit ?? 180_000)), least: 44_000, stays: Math.min(45_000, info(id).stays ?? 30_000), mostStays: 45_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
 		totals: async () => Array.from({ length: 20 }, (_, index): Total => ({
 			day: new Date(NOW - Math.floor(index / 2) * 24 * 60 * MINUTE).toISOString().slice(0, 10), model: index % 2 ? { provider: "harbour", model: "lighthouse-large" } : SMALL,

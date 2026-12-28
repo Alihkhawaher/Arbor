@@ -15,7 +15,7 @@ import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
-import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
+import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place, type Rewind } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
 
@@ -35,6 +35,12 @@ describe("the page", () => {
 		await browser.rest();
 	};
 	const run = <T,>(code: string) => browser.run<T>(code);
+	/** Presses one of the buttons under what going back would do, once it is known. */
+	const goBack = async (words: string) => {
+		const button = `[...document.querySelectorAll('dialog:has(.rewind) .foot .button:not([disabled])')].find((each) => each.querySelector('.cut').textContent === ${JSON.stringify(words)})`;
+		await browser.until(button);
+		await run(`${button}.click()`);
+	};
 	/** The name of what has the keyboard. */
 	const focused = () => run<string>("(document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent).trim().slice(0, 60)");
 
@@ -866,6 +872,7 @@ describe("the page", () => {
 		await run("[...document.querySelectorAll('.mine')].at(-1).querySelector('[aria-label=\"This message\"]').click()");
 		await browser.until("document.querySelector('[role=menu]')");
 		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
+		await goBack("Chat and files");
 		await browser.rest();
 		expect(await drafted()).toEqual(quotes.map((quote) => [quote, "So?"]));
 	});
@@ -1246,8 +1253,9 @@ describe("the page", () => {
 		await browser.click(".mine", "right");
 		await browser.until("document.querySelector('[role=menu]')");
 		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
+		await goBack("Chat and files");
 		await browser.rest();
-		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: true, chat: true }]);
+		expect(lastCall(made, "backend.restore")?.slice(0, 3)).toEqual(["done", 1, { files: true, chat: true }]);
 		expect(await run("document.querySelector('.composer textarea').value")).toMatch(/^Packets borrowed on 31 January/);
 		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelector('.notice')]")).toEqual([1, null]);
 		await loadAgain();
@@ -1258,17 +1266,58 @@ describe("the page", () => {
 		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelectorAll('.long-row .button').length]")).toEqual([1, 0]);
 	});
 
-	inPage("after a restore of the files alone the end of the chat is shown, where its Undo is", async () => {
-		await open("done", (program) => {
-			program.backend.restore = async (id) => (program.change(id, { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The files are as they were.", undo: true } }), []);
+	inPage("Rewind says first what goes back, what stays and why, and what no copy takes back; the user chooses each time, and nothing has changed before", async () => {
+		const found: Rewind = {
+			back: [
+				{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true },
+				{ kind: "file", name: "notes.md", path: "notes.md", state: "gone", added: 0, removed: 9, kept: true },
+			],
+			stays: [{ path: "src/loan.ts", why: "changed" }, { path: "shelf.psd", why: "noCopy" }], beyond: ["Pushed to code.example/seeds"], why: "",
+		};
+		const start = (look: Rewind) => open("done", (program) => {
+			program.backend.rewind = async (...asked) => (program.calls.push(["backend.rewind", ...asked]), look);
+			program.backend.restore = async (...how) => (program.calls.push(["backend.restore", ...how]), program.change("done", { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The chat is as it was.", undo: true } }), []);
+			program.backend.undoRestore = async (...how) => (program.calls.push(["backend.undoRestore", ...how]), []);
 		});
+		const sheet = () => run<string>("document.querySelector('.rewind').innerText");
+		const buttons = () => run("[...document.querySelectorAll('.dialog .foot .button > .cut')].map((each) => each.textContent)");
+		await start(found);
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.until("document.querySelector('.mine')");
+		await run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+		await browser.until("document.querySelector('.rewind [role=list]')");
+		for (const words of ["Packets borrowed", "2 files can go back", "src/due.ts", "goes away", "2 files will stay as now", "something else changed it", "there is no copy of it", "Pushed to code.example/seeds"]) expect(await sheet()).toContain(words);
+		expect([await buttons(), lastCall(made, "backend.restore")]).toEqual([["Cancel", "Only the chat", "Chat and files"], undefined]);
+		await goBack("Only the chat");
 		await browser.rest();
-		await browser.click(".mine", "right");
-		await browser.until("document.querySelector('[role=menu]')");
-		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Restore the files').click()");
-		await browser.rest();
+		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: false, chat: true }, found]);
+		// At the end of the chat, where its Undo is. That one names what stays, too, and then waits for a yes.
 		expect(await run("(() => { const button = [...document.querySelectorAll('.long-row .button')].at(-1)?.getBoundingClientRect(); return Boolean(button) && button.top > 0 && button.bottom < document.querySelector('.composer').getBoundingClientRect().top; })()")).toBe(true);
+		await press("Undo", "document.querySelector('.long-list')");
+		await browser.until("document.querySelector('.rewind [role=list]')");
+		expect([lastCall(made, "backend.rewind"), lastCall(made, "backend.undoRestore"), await buttons()]).toEqual([["done", null], undefined, ["Cancel", "Undo"]]);
+		await goBack("Undo");
+		await browser.rest();
+		expect(lastCall(made, "backend.undoRestore")).toEqual(["done"]);
+
+		// No file can go back: why, and only the chat is left to choose.
+		await start({ back: [], stays: [], beyond: [], why: "Git isn't there, so there are no copies." });
+		await type("/rewind ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list .line-row')");
+		await run("document.querySelector('.rewind-list .line-row').click()");
+		await browser.until("document.querySelector('.rewind')?.innerText.includes('Git isn')");
+		expect(await buttons()).toEqual(["Cancel", "Only the chat"]);
+		await browser.key("Escape");
+		await browser.rest();
+		expect(lastCall(made, "backend.restore")).toBeUndefined();
+
+		// While it works it doesn't go back.
+		made.update("done", { state: "working" });
+		await browser.rest();
+		await run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+		await browser.until("document.body.textContent.includes('Stop it first')");
+		expect(await run("document.querySelector('.rewind')")).toBeNull();
 	});
 
 	/** A clipboard of the page's own: a test never touches the user's. */
@@ -3858,8 +3907,9 @@ describe("the page", () => {
 		const restore = async (what: string) => {
 			await run("[...document.querySelectorAll('.mine [aria-label=\"This message\"]')].at(-1).click()");
 			await browser.until("document.querySelector('[role=menu]')");
-			await run(`[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === '${what}').click()`);
-			await browser.until(undo);
+			await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent.startsWith('Rewind')).click()");
+			await goBack(what);
+			await browser.until(`!document.querySelector('.rewind') && ${undo}`);
 		};
 		try {
 			await turn("Write one");
@@ -3872,22 +3922,22 @@ describe("the page", () => {
 			// What the session changed is asked for anew each time, though it hasn't worked since.
 			const changed = (lines: string) => browser.until(`document.querySelector('.beside').textContent.trim() === '1 changed file+${lines}'`);
 			await changed("2");
-			await restore("Restore both");
+			await restore("Chat and files");
 			expect(file()).toBe("one");
 			await changed("1");
 			expect(await run(`[${chat}.includes('The second.'), ${chat}.includes('as they were before the message')]`)).toEqual([false, true]);
 			await run("window.before = true; location.reload()").catch(() => {});
 			await browser.until(`!window.before && ${undo}`);
 			await run(`${undo}.click()`);
-			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:') && !${undo}`);
+			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:')`);
 			await changed("2");
 			expect(file()).toBe("two\nmore");
 
-			// The chat goes on: from then on it can't be taken back.
-			await restore("Restore the files");
-			expect(file()).toBe("one");
+			// Only the chat: the file stays as it is, and the chat goes on from there.
+			await restore("Only the chat");
+			expect([file(), await run(`${chat}.includes('The second.')`)]).toEqual(["two\nmore", false]);
 			await turn("Go on");
-			await browser.until(`${chat}.includes('The third.') && !${undo}`);
+			await browser.until(`${chat}.includes('The third.')`);
 		} finally {
 			await web.close().catch(() => {});
 			await browser.open("about:blank", "true");

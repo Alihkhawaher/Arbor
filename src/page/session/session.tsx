@@ -19,9 +19,10 @@ import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
-import { type Hand, messageMenu, Row } from "./items";
+import { type Hand, Row } from "./items";
 import { useFileMenu } from "./named";
 import { Marking, type Piece, point, unwritten } from "./pieces";
+import { type Asks, RewindList, RewindSheet } from "./rewind";
 import { partsOf, SHOWS, type Shows, ShowsMenu, showsContext } from "./shows";
 
 /** `item`: what is shown first, in place of the end. */
@@ -62,6 +63,12 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	};
 	const named = useFileMenu(files, info?.recorded ? undefined : reply);
 	const list = useRef<LongListHold | null>(null);
+	/** What the user is asked before anything goes back; "list": to before which message. */
+	const [rewinds, setRewinds] = useState<Asks | "list" | null>(null);
+	const back = (asks: Asks | "list") => {
+		if (["idle", "failed"].includes(latest.current?.state ?? "")) return setRewinds(asks);
+		notice.set({ text: "It works now. Stop it first, then it can go back.", bad: false });
+	};
 	const [values = known] = useAsked(() => arbor.backend.settings().then(({ values }) => values, (error): Record<string, SettingValue> => (say(error), {})), [], "settings");
 	known = values;
 	const thinks = values?.[THINKS] === true;
@@ -72,16 +79,6 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	const end = followed.chat?.items.at(-1);
 	const news = end && `${end.id} ${end.type === "tool" ? end.output.length : end.type === "compacted" ? 0 : end.text.length}`;
 	const draw = useMemo(() => {
-		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
-			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
-			if (edit) putBack(item.text, item.files);
-			// There stands what came of it, with its Undo.
-			list.current?.toEnd();
-		};
-		const menu = (item: MessageItem) => {
-			const { state, recorded } = latest.current ?? {};
-			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
-		};
 		const lead = async (item: MessageItem, quote: string) => {
 			const key = await followed.holder(quote, item.id);
 			if (!key) return notice.set({ text: key === false ? "This piece wasn't found yet. Press it again to look further up." : "This piece isn't in the chat any more.", bad: false });
@@ -91,7 +88,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 			const row = list.current?.row(key);
 			if (row) point(row, quote);
 		};
-		const hand: Hand = { followed, leads, shows, menu, lead: (item, quote) => void lead(item, quote), reply: latest.current?.recorded ? undefined : reply };
+		const hand: Hand = { followed, leads, shows, back: latest.current?.recorded ? undefined : back, lead: (item, quote) => void lead(item, quote), reply: latest.current?.recorded ? undefined : reply };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, shows]);
 
@@ -155,6 +152,17 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	return (
 		<div className="screen narrow-aware" onContextMenuCapture={named.open}>
 			{named.menu}
+			{rewinds === "list" && <RewindList followed={followed} onClose={() => setRewinds(null)} onPick={(item) => setRewinds({ item })} />}
+			{rewinds && rewinds !== "list" && (
+				<RewindSheet
+					session={id} asks={rewinds} onClose={() => setRewinds(null)}
+					onDone={() => {
+						if (rewinds.edit && rewinds.item) putBack(rewinds.item.text, rewinds.item.files);
+						// There stands what came of it, with its Undo.
+						list.current?.toEnd();
+					}}
+				/>
+			)}
 			<Head info={info} />
 			<LongList
 				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
@@ -176,7 +184,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 								if (went) list.current?.toEnd();
 								return went;
 							}} onWrites={onWrites}
-							onSession={(does) => does === "compact" && void run(arbor.backend.compact(id))}
+							onSession={(does) => (does === "rewind" ? back("list") : void run(arbor.backend.compact(id)))}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} always={context} />}
 						/>

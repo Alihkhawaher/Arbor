@@ -4,7 +4,7 @@ import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageI
 import { Clock, RotateCcw, Terminal } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
-import { Button, Link } from "../parts/button";
+import { Button, IconButton, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
@@ -16,6 +16,7 @@ import { Change, Code, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
+import type { Asks } from "./rewind";
 import { partsOf } from "./pieces";
 import { leaves, plain, type Shows } from "./shows";
 
@@ -25,8 +26,8 @@ export interface Hand {
 	leads: Leads;
 	/** What stands in the chat, and what of it is open but for what was folded by hand. */
 	shows: Shows;
-	/** The menu of a message of the user's. */
-	menu: (item: MessageItem) => MenuItems;
+	/** Asks how to go back to before a message, or to undo that. Missing: nothing goes back here. While it works it says so. */
+	back?: (asks: Asks) => void;
 	/** Shows where a piece that this message quotes stands in the chat. */
 	lead: (item: MessageItem, quote: string) => void;
 	/** A reply to a file in the chat. Missing: nothing can be said here. */
@@ -92,9 +93,12 @@ function Woken({ item, leads }: { item: MessageItem; leads: Leads }): Child {
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
-	const { entries, buttons } = useCopying(item.text, own);
+	const { back } = hand;
+	const rewind = () => back?.({ item });
+	const { entries, buttons } = useCopying(item.text, own, own && back && <IconButton icon={<RotateCcw size={14} />} label="Rewind to before this message" onPress={rewind} />);
+	const menu = (): MenuItems => (own && back ? ["-", { label: "Rewind to before this message", icon: <RotateCcw size={16} />, onPick: rewind }, { label: "Change and send again", onPick: () => back({ item, edit: true }) }] : []);
 	return (
-		<Mine items={() => [...entries(), ...(own ? hand.menu(item) : [])]}>
+		<Mine items={() => [...entries(), ...menu()]}>
 			{own ? <Typed item={item} hand={hand} /> : item.from.by === "itself" || item.from.by === "elsewhere" ? <Woken item={item} leads={hand.leads} /> : (
 				<><div className="from">{from(item.from)}</div><Text text={item.text} leads={hand.leads} /></>
 			)}
@@ -391,25 +395,10 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 						{(item.session || item.change) && <> <Link onPress={() => go(item.session ? { page: "chat", session: item.session, item: item.item } : { page: "history", session: followed.session })}>Show</Link></>}
 					</div>
 					{row.fails && <Again session={followed.session} note={item} />}
-					{item.undo && <Button icon={<RotateCcw size={16} />} onPress={() => void run(arbor.backend.undoRestore(followed.session))}>Undo</Button>}
+					{item.undo && hand.back && <Button icon={<RotateCcw size={16} />} onPress={() => hand.back?.({ item: null })}>Undo</Button>}
 				</Step>
 			);
 		case "tool":
 			return <Tool item={item} row={row} hand={hand} />;
 	}
 });
-
-/** The menu of a message of the user's. `back`: whether the session can be taken back now, which is only while it rests. */
-export function messageMenu(back: false | ((what: { files: boolean; chat: boolean }, edit?: boolean) => void)): MenuItems {
-	const go = (what: { files: boolean; chat: boolean }, edit = false) => () => back && back(what, edit);
-	const icon = <RotateCcw size={16} />;
-	return [
-		"-",
-		{ label: "Change and send again", disabled: !back, onPick: go({ files: true, chat: true }, true) },
-		"-",
-		{ label: "Restore the files", icon, disabled: !back, onPick: go({ files: true, chat: false }) },
-		{ label: "Restore the session", icon, disabled: !back, onPick: go({ files: false, chat: true }) },
-		{ label: "Restore both", icon, disabled: !back, onPick: go({ files: true, chat: true }) },
-	];
-}
-

@@ -148,13 +148,17 @@ stay there until the user empties it. Copies of files from before its messages a
 
 ## Going back
 
-Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. Of the files only what this session did goes back.
+Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). *Rewind* stands at each message of the user's, under it and in
+its menu; `/rewind` lists all of them. It goes back to before that message, while the session rests.
 
-Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
-restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
-possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it. A failed
-turn that went with the restore is back as well, and can be tried again.
+First a window says what that means, and nothing has changed by then: which files go back, and which of them go away or come again; which
+stay as they are, each with its reason (something else changed it, it is unclear who did, there is no copy of it); and what no copy takes back, such as a
+push or a session that was started. When files can go back, the user chooses each time: *Chat and files*, or *Only the chat*. Should more files have to
+stay by the time of the yes, nothing goes back, and the window shows it anew. *Change and send again* is the same, and puts the message into the box.
+
+Each way back leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. Its
+*Undo* takes it back. Where files would stay as they are then, it names them first and waits for a yes. Undone, the note stays and says so. The model never reads it. A failed
+turn that went with it is back as well, and can be tried again.
 
 The chat's file keeps everything; going back is a line in it, too.
 

@@ -266,6 +266,9 @@ svg { flex: none; display: block; }
 .slashes caption { padding: 10px 0 4px; font: 600 13px/18px var(--head); text-align: start; }
 .slashes td { padding: 3px 0; vertical-align: top; }
 .slashes td:first-child { padding-inline-end: 16px; }
+.rewind { display: grid; gap: 12px; min-height: 0; max-height: 60vh; overflow-y: auto; }
+.rewind > blockquote { padding-inline-start: 12px; border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; color: var(--quiet); }
+.rewind-list { max-height: 60vh; overflow-y: auto; }
 .sight { display: grid; place-items: center; flex: 1; min-height: 0; container-type: size; }
 .sight > div { position: relative; }
 .sight img { display: block; width: 100%; border-radius: 8px; user-select: none; }
