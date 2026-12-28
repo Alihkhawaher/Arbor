@@ -526,7 +526,9 @@ describe("the page", () => {
 		await type("Then the notes");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("Goes in at the next stepThen the notesEditRemove");
+		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("Goes in at the next stepThen the notesSend nowEditRemove");
+		await press("Send now", "document.querySelector('.queued')");
+		expect(lastCall(made, "backend.sendNow")).toEqual(["done"]);
 		await press("Edit", "document.querySelector('.queued')");
 		await browser.rest();
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Then the notes");
@@ -789,6 +791,44 @@ describe("the page", () => {
 		await browser.rest();
 		await wait(150);
 		expect(await run("document.querySelector('.marking')")).toBeNull();
+	});
+
+	inPage("a reply to a picture and to a sound: small over the box, the file goes along, and it leads back to its row", async () => {
+		await open("spring", (program) => (program.chats.spring = numbered([
+			tool("media", "Made a picture", { files: ["/made-up/assets/shelf.png"] }), tool("media", "Made a sound", { files: ["/made-up/assets/knock.wav"] }), ...longChat(30),
+		])));
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.until("document.querySelector('.medium .sound')");
+		await run("document.querySelector('[aria-label=\"Reply to shelf.png\"]').click()");
+		await browser.until("document.querySelector('.piece .file-chip.seen img')");
+		await browser.type("Darker.");
+		await run("document.querySelector('[aria-label=\"Reply to knock.wav\"]').click()");
+		await browser.until("document.querySelectorAll('.piece').length === 2");
+		await browser.type("Shorter.");
+		await browser.click(".send");
+		await browser.rest();
+		const text = "> /made-up/assets/shelf.png\n\nDarker.\n\n> /made-up/assets/knock.wav\n\nShorter.";
+		const files = ["/made-up/assets/shelf.png", "/made-up/assets/knock.wav"];
+		expect(lastCall(made, "backend.send")).toEqual(["spring", { text, files }]);
+		made.change("spring", { type: "add", item: { type: "message", id: 900, at: Date.now(), from: { by: "user" }, files, text } });
+		await browser.until("document.querySelector('.quoted')");
+		expect(await run("[...document.querySelectorAll('.quoted')].map((each) => each.textContent)")).toEqual(["shelf.png", "knock.wav"]);
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("document.querySelector('.medium .picture')");
+	});
+
+	inPage("what the agent shows stands large under its caption; the picture of a page opens the page", async () => {
+		await open("done", (program) => (program.chats.done = numbered([
+			tool("media", "Show the opening hours", { files: ["/made-up/shown/page.png"], show: { caption: "The opening hours", url: "https://seeds.example.org/hours" } }),
+			tool("media", "Show the shelf", { files: ["/made-up/assets/shelf.png"], show: { caption: "The shelf in May" } }),
+		])));
+		await browser.until("document.querySelectorAll('.media.large img').length === 2");
+		expect(await run("[...document.querySelectorAll('.media > p')].map((each) => each.textContent)")).toEqual(["The opening hours", "The shelf in May"]);
+		await run("document.querySelectorAll('.media .picture')[1].click()");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
+		await run("document.querySelector('.media .picture').click()");
+		await browser.until("!document.querySelector('.composer')");
+		expect(lastCall(made, "browser.open")).toEqual(["https://seeds.example.org/hours"]);
 	});
 
 	inPage("replies to code, a table and Arabic keep their lines; a message with them is changed in its pieces", async () => {
@@ -1085,10 +1125,10 @@ describe("the page", () => {
 		// All taken back, it is the first one again.
 		await browser.click(".composer .file-chip.seen button");
 		await browser.until("document.querySelectorAll('.sight path').length === 2");
-		await press("Take back", ".dialog");
-		await press("Take back", ".dialog");
+		await press("Take back", "document.querySelector('.dialog')");
+		await press("Take back", "document.querySelector('.dialog')");
 		expect(await lines()).toBe(0);
-		await press("Done", ".dialog");
+		await press("Done", "document.querySelector('.dialog')");
 		await browser.until("document.querySelector('.composer .file-chip').dataset.file === '/made-up/assets/shelf.png'");
 		expect(kept()).toHaveLength(1);
 	});

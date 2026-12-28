@@ -8,7 +8,8 @@ import { held } from "../parts/keys";
 import { Menu } from "../parts/menu";
 import { type Child, type Happening, useEffect, useRef, useState } from "../view";
 
-export interface Piece { quote: string; says: string }
+/** `file`: a picture, a video or a sound is meant, which goes with the message; `quote` is its path or its address then. */
+export interface Piece { quote: string; says: string; file?: string }
 
 /** What was marked: its lines stay as they are, empty ones around it go. */
 export const trimmed = (marked: string): string => marked.replace(/\r\n?/g, "\n").replace(/[^\S\n]+$/gm, "").replace(/^\n+|\n+$/g, "");
@@ -52,7 +53,7 @@ const letters = (text: string): string => [...text].filter((sign) => LETTER.test
 /** Markdown without what the page doesn't show of it: addresses of links, fences, numbers of a list. */
 const shown = (text: string): string => letters(text.replace(/\]\([^)\s]*\)/g, "]").replace(/^\s*(```|~~~).*$/gm, "").replace(/^\s*\d+[.)]\s/gm, ""));
 const wordsOf = (item: Item): string =>
-	item.type === "tool" ? `${item.title}\n${item.detail}\n${item.output}` : item.type === "compacted" ? item.summary : item.text;
+	item.type === "tool" ? [item.title, item.detail, item.output, item.show?.url, ...item.files].join("\n") : item.type === "message" ? [item.text, ...item.files].join("\n") : item.type === "compacted" ? item.summary : item.text;
 /** Enough of a piece to know it by, when it goes on in the next row. */
 const START = 60;
 

@@ -1,11 +1,13 @@
 /** Pictures, sound and video of the disk, in a row and beside a message. */
 
 import { nameOf } from "../say";
+import type { Show } from "../../api";
 import { IconButton } from "../parts/button";
 import { Path } from "../parts/turn";
-import { File as FileIcon, Pause, Play, X } from "../../view/icons";
+import { File as FileIcon, Pause, Play, Reply, X } from "../../view/icons";
 import { type Child, names, useEffect, useRef, useState } from "../view";
 import { kindOf, openFile, urlOf } from "../files";
+import { arbor, go, run } from "../program";
 
 /** The address of a file; undefined until it is known, null when it can't be shown. */
 export function useUrl(path: string): string | null | undefined {
@@ -46,18 +48,32 @@ function Sound({ from, name }: { from: string; name: string }) {
 	);
 }
 
-/** One file of a row: what can be seen or heard is, any other is its name, which opens. */
-export function Media({ path }: { path: string }): Child {
+/** One file of a row, to answer to: `quote` says which. `show`: the agent showed it. */
+export function Media({ path, show, onReply }: { path: string; show?: Show; onReply?: (quote: string, file: string) => void }): Child {
+	return (
+		<div className="medium">
+			<Seen path={path} show={show} />
+			{onReply && <IconButton icon={<Reply size={16} />} label={`Reply to ${show?.caption || nameOf(path)}`} onPress={() => onReply(show?.url ?? path, path)} />}
+		</div>
+	);
+}
+
+const openPage = (url: string) => void run(arbor.browser.open(url).then(({ id }) => go({ page: "browser", id })));
+
+/** What can be seen or heard is, any other is its name, which opens. The picture of a page opens the page itself. */
+function Seen({ path, show }: { path: string; show?: Show }): Child {
 	const url = useUrl(path);
 	const kind = kindOf(path);
-	const name = nameOf(path);
+	const name = show?.caption || nameOf(path);
+	const page = show?.url;
 	if (url && kind === "picture") {
 		return (
-			<button type="button" className="picture" data-tip={`Open ${name}`} onClick={() => openFile(path)}>
+			<button type="button" className="picture" data-tip={page ? `Open the page: ${page}` : `Open ${name}`} onClick={() => (page ? openPage(page) : openFile(path))}>
 				<img src={url} alt={name} />
 			</button>
 		);
 	}
+	if (page) return <button type="button" className="link" onClick={() => openPage(page)}><bdi>{page}</bdi></button>;
 	if (url && kind === "video") return <video src={url} controls preload="metadata" aria-label={name} />;
 	if (url && kind === "sound") return <Sound from={url} name={name} />;
 	return (

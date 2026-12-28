@@ -33,7 +33,6 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	// What was named before it was there may have been made since.
 	useEffect(() => files.again(), [files, info?.state]);
 	const leads = files.leads.use();
-	const named = useFileMenu(files);
 	const working = info?.state === "working";
 	const latest = useRef(info);
 	latest.current = info;
@@ -50,14 +49,18 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	const putBack = (text: string, own: string[]) => {
 		const { text: typed, files: with_, pieces = [], ...draft } = draftOf(id);
 		const back = unwritten(text);
-		keepDraft(id, { ...draft, text: [back.text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])], pieces: [...back.pieces, ...pieces] });
+		// A file that a piece is about stands with it, and nowhere else.
+		const about = back.pieces.map((piece) => (own.includes(piece.quote) ? { ...piece, file: piece.quote } : piece));
+		const rest = own.filter((path) => !about.some(({ file }) => file === path));
+		keepDraft(id, { ...draft, text: [back.text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...rest, ...with_])], pieces: [...about, ...pieces] });
 		setAgain((count) => count + 1);
 	};
-	const reply = (quote: string) => {
+	const reply = (quote: string, file?: string) => {
 		const draft = draftOf(id);
-		keepDraft(id, { ...draft, pieces: [...(draft.pieces ?? []), { quote, says: "" } satisfies Piece] });
+		keepDraft(id, { ...draft, pieces: [...(draft.pieces ?? []), { quote, says: "", ...(file && { file }) } satisfies Piece] });
 		setAgain((count) => count + 1);
 	};
+	const named = useFileMenu(files, info?.recorded ? undefined : reply);
 	const list = useRef<LongListHold | null>(null);
 	const [values = known] = useAsked(() => arbor.backend.settings().then(({ values }) => values, (error): Record<string, SettingValue> => (say(error), {})), [], "settings");
 	known = values;
@@ -88,7 +91,7 @@ export function SessionScreen({ id, item }: { id: string; item?: number }) {
 			const row = list.current?.row(key);
 			if (row) point(row, quote);
 		};
-		const hand: Hand = { followed, leads, shows, menu, lead: (item, quote) => void lead(item, quote) };
+		const hand: Hand = { followed, leads, shows, menu, lead: (item, quote) => void lead(item, quote), reply: latest.current?.recorded ? undefined : reply };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, shows]);
 

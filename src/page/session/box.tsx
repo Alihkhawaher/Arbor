@@ -21,7 +21,7 @@ import { Written } from "./spelling";
 interface Begun extends Message { pieces: Piece[] }
 const NOTHING: Begun = { text: "", files: [], pieces: [] };
 const messageOf = (key: string): Begun => (({ text, files, pieces = [] }) => ({ text, files, pieces }))(draftOf(key));
-const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files });
+const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files: [...new Set([...files, ...pieces.flatMap(({ file }) => file ?? [])])] });
 
 export const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking; web?: boolean; browser?: boolean }
@@ -201,12 +201,12 @@ export function MessageBox(p: BoxProps) {
 		<div className={names("composer", p.chosen.asking === "bypass" && "free")} ref={box}>
 			{pieces.length > 0 && (
 				<div className="pieces" role="group" aria-label="Replies to pieces of the chat">
-					{pieces.map(({ quote, says }, index) => (
+					{pieces.map(({ quote, says, file }, index) => (
 						<div className="piece" key={index}>
-							<blockquote dir="auto">{quote}</blockquote>
+							{file ? <Attached files={[file]} /> : <blockquote dir="auto">{quote}</blockquote>}
 							<IconButton icon={<X size={14} />} label="Take this piece out" onPress={() => (change({ pieces: pieces.filter((_, at) => at !== index) }), field.current?.focus())} />
 							<Written
-								value={says} lines={1} label={`Reply to: ${quote.slice(0, 80)}`} placeholder="Your reply to this" onEnter={() => field.current?.focus()}
+								value={says} lines={1} label={`Reply to: ${(file ? nameOf(file) : quote).slice(0, 80)}`} placeholder="Your reply to this" onEnter={() => field.current?.focus()}
 								onChange={(next) => change({ pieces: latest.current.pieces.map((piece, at) => (at === index ? { ...piece, says: next } : piece)) })}
 							/>
 						</div>

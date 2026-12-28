@@ -49,7 +49,7 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 				<div className="line-row queued" key={id}>
 					<span className="quiet">Goes in at the next step</span>
 					<bdi className="cut">{text}</bdi>
-					<span className="end"><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
+					<span className="end"><Link tip="All that wait go in at once. What it is doing now is broken off, what it wrote stays" onPress={() => void run(arbor.backend.sendNow(info.id))}>Send now</Link><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
 				</div>
 			))}
 			{page && (

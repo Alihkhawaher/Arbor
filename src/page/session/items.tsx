@@ -10,7 +10,7 @@ import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, notice, run, useClock, useSession } from "../program";
-import { lasted, short } from "../say";
+import { lasted, short, nameOf } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, Code, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
@@ -29,6 +29,8 @@ export interface Hand {
 	menu: (item: MessageItem) => MenuItems;
 	/** Shows where a piece that this message quotes stands in the chat. */
 	lead: (item: MessageItem, quote: string) => void;
+	/** A reply to a file in the chat. Missing: nothing can be said here. */
+	reply?: (quote: string, file: string) => void;
 }
 
 export const stateOf = (state: string): MarkState | undefined =>
@@ -59,7 +61,7 @@ const from = (origin: Origin): Child =>
 /** The user's own words; what they quote leads to its place. */
 const Typed = ({ item, hand }: { item: MessageItem; hand: Hand }): Child =>
 	partsOf(item.text).map(({ quote, text }, index) => (quote ? (
-		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{text}</button>
+		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{item.files.includes(text) ? nameOf(text) : text}</button>
 	) : <Text key={index} text={text} leads={hand.leads} typed />));
 
 /** What woke the session: Arbor's own words about it, taken apart. Null: it says something else. */
@@ -284,7 +286,12 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	].filter(Boolean);
 	const open = hand.followed.opened.get(row.key) ??
 		(runs || item.state === "failed" || (item.state === "done" && ((item.kind === "edit" && parts.has("changes")) || (item.kind === "command" && parts.has("commands")))));
-	const media = item.files.length > 0 && <div className="media">{item.files.map((path) => <Media key={path} path={path} />)}</div>;
+	const media = item.files.length > 0 && (
+		<div className={names("media", item.show && item.files.length === 1 && "large")}>
+			{item.files.map((path) => <Media key={path} path={path} show={item.show} onReply={hand.reply} />)}
+			{item.show?.caption && <p className="quiet" dir="auto">{item.show.caption}</p>}
+		</div>
+	);
 	return (
 		<Step
 			{...ends}

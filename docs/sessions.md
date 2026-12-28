@@ -28,7 +28,8 @@ A session without a project works in the folder that is open in VS Code, or wher
 ## Messages
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
-  box: *Edit* takes it back into the box, *Remove* takes it away.
+  box: *Edit* takes it back into the box, *Remove* takes it away. *Send now* sends all that wait at once: what it is doing is broken off as by a
+  stop, what it wrote stays, and the same turn goes on with your messages.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Pictures** that you paste, drop or pick stand in the message box as pictures. A press on one shows it over the whole window, to draw on
@@ -52,6 +53,10 @@ A session without a project works in the folder that is open in VS Code, or wher
   with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat; of
   a long one a few parts are looked through at each press. A piece counts as your own words, also one of a web page or of a command's
   output: read it before you send it.
+- **Reply to a picture, a video or a sound:** the button on it, while the mouse is over it, or *Reply* in the menu of a file's name. It becomes a piece
+  like any other, shown small. The message then quotes the file's path, or the page's address, and the file goes with it, so that a model that sees pictures sees this one.
+- **What the agent shows you** stands large in its row, under its caption: a photo, a video, a sound, or the picture of a web page or an HTML file. A press
+  on the picture of a page opens the page itself in a tab of Arbor's browser. The model gets none of it, only that it was shown.
 - **While a command or a step waits for your yes**, what you send rejects it and goes along as the reason. As soon as you type or have
   marked a piece, the message box says so.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next

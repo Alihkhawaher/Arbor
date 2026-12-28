@@ -520,6 +520,15 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .media img, .media video { display: block; max-width: min(320px, 100cqi - 60px); max-height: 320px; border-radius: 8px; }
 /* One that names no size of its own, as many drawings, would have none. */
 .media img { min-width: 120px; object-fit: scale-down; }
+.medium { position: relative; max-width: 100%; }
+.medium:has(> .sound) { flex: 0 1 460px; }
+.medium:has(> :is(.sound, .link)) { display: flex; align-items: center; gap: 4px; }
+.medium > .icon-button { opacity: 0; }
+.medium:hover > .icon-button, .medium > .icon-button:focus-visible { opacity: 1; }
+.medium > :is(.picture, video) + .icon-button { position: absolute; top: 6px; inset-inline-end: 6px; border-radius: 6px; background: var(--field); }
+@media (hover: none) { .medium > .icon-button { opacity: 1; } }
+.media.large :is(img, video) { max-width: min(720px, 100cqi - 60px); max-height: 480px; }
+.media > p { flex: 0 0 100%; }
 .sound {
 	display: flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; padding: 6px 12px 6px 6px;
 	border-radius: 8px; background: var(--raised);
