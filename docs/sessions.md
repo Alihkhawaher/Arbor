@@ -204,6 +204,14 @@ sessions.
 
 ## Tasks that come along
 
+- **Start here: learn Arbor**, the first one: a lesson in six steps. Its agent reads Arbor's guide, says one step at a time (models, projects, sessions,
+  sub sessions, agents that work together, the way back), and looks by its tools whether it worked. The user does each step.
+- **Turn a website into a connector**: the agent finds the request behind a page and builds a connector from it, first on a practice shop, then
+  on a site of the user's, only reading at first. The shop is made up and runs on this computer (`src/connect/practice.ts`). The tool
+  `practice_shop` opens it, which only this task's sessions have, and puts its sign-in into the vault; password and key are other ones each time.
+  It closes with Arbor. In Secure there is none of it, as that has neither vault nor connectors.
+- **Ask a stronger model**: with a made-up letter the agent shows what it leaves out of a question to an adviser, and then does it for one
+  of the user's.
 - **Arbor's example**: a made-up hat shop with two bugs. A recording of a finished run can be read before there is any model. The
   live run uses the browser, mends the shop and has a second session look at the change.
 - **Check my PC** (Windows) and **Check my Linux** (a server over ssh, or WSL), both in the project *Health Check*. Each has a
@@ -211,3 +219,7 @@ sessions.
   shows a table, asks which to fix, fixes one at a time and looks again. They always start in Auto.
 
 A task's files are copied fresh for each run. What the run before left is kept aside, once.
+
+**The guide and the news** (`src/engine/texts/`) come with the program and need no model: how to set Arbor up, with *The first time* for
+somebody who has no model yet, and what is new in each version. What changes on the screen changes there, too, and a test refuses a version
+without news.
