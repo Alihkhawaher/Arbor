@@ -16,6 +16,17 @@ export interface Setting {
 	kind: SettingKind; default: SettingValue;
 }
 
+/** Off: no search. Basic: searches the web. Full: reads pages, too, with every tool of the servers that Arbor brings. None of it asks. */
+export type SearchLevel = "off" | "basic" | "full";
+/** Settings that a page or another part knows by name. Each is in the table of the part that is named here. */
+export const OWN = {
+	search: "search.level", // `src/connect`: a `SearchLevel`, full at first.
+	folder: "sessions.folder", // `src/engine`: where new sessions without a project get a folder each. Empty: "Arbor" in the user's own folder.
+	adviser: "models.adviser", // `src/engine`: "provider/model" for `/advisor` in all sessions. Empty: the user is asked once.
+	stays: "chat.stays", // `src/engine`: `SessionInfo.stays` for those without one of their own. 0: by how fast the server reads.
+	ads: "browser.adsShown", // `src/extras`: the sites whose ads are let in.
+} as const;
+
 /** Whether a value is one this setting can have. The engine takes no other, from a page or from the file. */
 export function fits({ kind }: Setting, value: unknown): value is SettingValue {
 	if (kind.type === "switch") return typeof value === "boolean";

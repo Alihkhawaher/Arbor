@@ -1,6 +1,6 @@
 /** The loop, compaction, prompt and rules, sessions on the disk, projects, settings, stats. */
 
-import type { Checkpoints, CommandRunner, Engine, Models, Secrets, ToolSource } from "../api";
+import type { Checkpoints, CommandRunner, Engine, FindPrivate, Models, Secrets, ToolSource } from "../api";
 import { adopt, makeBackend } from "./backend";
 import { Core } from "./engine";
 
@@ -14,6 +14,8 @@ export interface EngineParts {
 	checkpoints: Checkpoints;
 	/** For hooks. Without it none runs. */
 	commands?: CommandRunner;
+	/** What is private in a text that goes to an adviser. */
+	findPrivate?: FindPrivate;
 	/** The program ends after one turn, as a script's does: a message is no sign that the user is there. */
 	once?: boolean;
 }

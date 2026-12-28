@@ -86,7 +86,8 @@ export function contextUse(core: Core, talk: Talk, log: Log, window: number): Co
 		else parts.answers += entrySize(entry);
 	}
 	for (const key of Object.keys(parts) as (keyof typeof parts)[]) parts[key] = Math.round(parts[key] * scale);
-	return { window, compactAt: Number.isFinite(limit) ? Math.round(limit) : 0, least, parts };
+	const most = Number.isFinite(limit) ? Math.round(Math.max(0, limit - headSize(log) * scale) / 4) : 0;
+	return { window, compactAt: Number.isFinite(limit) ? Math.round(limit) : 0, least, stays: Math.min(MOST_KEPT, most), mostStays: most, parts };
 }
 
 // ---- Making it shorter
