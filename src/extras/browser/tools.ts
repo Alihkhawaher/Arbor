@@ -12,6 +12,7 @@ import { address, type Tabs } from "./index";
 import { type About, type Element, LEFT_OUT, type Page, type Paying, type Request } from "./page";
 import { onlyReads } from "./reads";
 import { buys } from "./scripts";
+import { showTool } from "./shown";
 
 const ACTIONS = ["fill", "click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
 /** These only look around; but a reload can send a form again. Going back and forward shows what the browser has kept of its answer. */
@@ -443,7 +444,21 @@ export class BrowserTools {
 				});
 			},
 		},
+		showTool({
+			tabs: () => this.tabs,
+			closed: (context, url) => this.closed(context, [url], true), asking: (key, asks) => this.asking(key, "", asks, "Opens"), give: (key, context) => this.give(key, context),
+			work: (context, page, work) => this.work(context, page, work), keep: (session, jpeg) => this.store(session, jpeg),
+		}),
 	];
+
+	/** Until its session goes. */
+	private store(session: string, jpeg: Buffer): string {
+		const folder = join(this.pictures, session);
+		mkdirSync(folder, { recursive: true });
+		const path = join(folder, `${Date.now()}.jpg`);
+		writeFileSync(path, jpeg);
+		return path;
+	}
 
 	/** A script of the model's and a password of the vault are never on the same page: it could read that there and say it in any other form. */
 	private apart({ session }: ToolContext, from: "script" | "vault"): void {
@@ -640,10 +655,7 @@ export class BrowserTools {
 		if (page.isMarked("card")) throw new Error("A card of the vault stands on this page, so there is no picture of it. browser_read gives its text; after the next page or a reload there are pictures again.");
 		const full = what === "full_screenshot";
 		const { jpeg, from, to, height } = await page.screenshot(full ? (number(args, "from") ?? 0) : null);
-		const folder = join(this.pictures, context.session.id);
-		mkdirSync(folder, { recursive: true });
-		const path = join(folder, `${Date.now()}.jpg`);
-		writeFileSync(path, jpeg);
+		const path = this.store(context.session.id, jpeg);
 		const part = !full ? "" : from === 0 && to >= height ? ", the whole page" : `, cut: px ${from} to ${to} of ${height}`;
 		const next = full && to < height ? `\nThe next part: browser_read with "what": "full_screenshot", "from": ${to}.` : "";
 		return { ok: true, text: `A picture of ${page.url}${part}: ${path}${next}`, files: [path] };

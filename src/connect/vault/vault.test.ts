@@ -7,8 +7,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Told } from "../../api";
 import { openConnect } from "../index";
+import { SERVICES } from "../mcp/search";
 import { type Run, vaultKey } from "./key";
 import { type OldVault, VaultStore } from "./store";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 const SECRET = "made-up-secret-1234567890";
 const open: VaultStore[] = [];

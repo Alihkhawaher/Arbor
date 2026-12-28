@@ -10,6 +10,11 @@ the user is at it, the model waits.
   console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Beside a chat** the user opens a page for its session: the model hears of it once, and goes on with that page as with one it opened itself.
+- **`show_visual` shows a page to the user**, a web page or an HTML file, as a picture in the chat with a caption. It is drawn in a window of
+  1280 × 800 that no list shows and that closes at once, with the sign-ins of the browser's other tabs; a file has what lies beside it. A press
+  opens the page itself in a tab. The model gets its title and its address, and on a page of this computer what went wrong. A page asks
+  nothing, a file outside of the project asks as reading it does. In Secure it is a page of the internet, without sign-ins. The model's own open
+  page stays as it is. In the terminal the caption and the address stand in the row.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
   one in the user's name asks once for each place, and so does sending something; buying asks each time. In Bypass only buying asks. What a button
   does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it

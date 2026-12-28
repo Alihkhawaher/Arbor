@@ -50,8 +50,8 @@ runs a command asks. What leads out is **refused**, with the reason for the mode
 
 **Two switches** stand beside it. Both are on at first, are kept with the session, and only the user changes them.
 
-- ***Web search***: the search of the Exa server that Arbor comes with, known by its address and the tool's name. The words it searches for leave this PC.
-  No other tool of that server and no other server is let through.
+- ***Web search***: the search of Exa and of Firecrawl, which Arbor comes with, known by their address and the tool's name. The words it searches for leave
+  this PC. No other tool of theirs and no other server is let through, and none when *Web search* is off in the settings.
 - ***Browser***: pages of the internet, with `web_fetch` and in the browser, there in a private context, marked "Incognito": `beside.md`.
 
 With both off nothing goes to the web. In the terminal: `/secure`, `/secure search off`, `/secure browser off`, `/auto`; `arbor --secure` begins one.

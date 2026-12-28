@@ -83,7 +83,8 @@ test("the package is whole: it starts from nothing but its own files, and shows 
 	const at = join(folder, "extension");
 	const own = tempFolder();
 	mkdirSync(join(own, ".arbor/connect"), { recursive: true });
-	writeFileSync(join(own, ".arbor/connect/mcp.json"), '{"mcpServers":{}}'); // Else it asks a server on the internet for its tools.
+	writeFileSync(join(own, ".arbor/connect/mcp.json"), '{"mcpServers":{}}'); // Else it asks servers on the internet for their tools.
+	writeFileSync(join(own, ".arbor/connect/mcp-kept.json"), '{"/brought":["exa","firecrawl"]}');
 	process.env.HOME = process.env.USERPROFILE = own;
 	Object.assign(code, { panels: [], said: [] });
 	const extension = createRequire(join(at, "package.json"))(join(at, about.main)) as typeof import("./index");

@@ -19,7 +19,7 @@ export function McpServers() {
 	const [open, setOpen] = useState("");
 	const [form, setForm] = useState<McpServer | "new" | null>(null);
 	const about = ({ state, problem, tools, on }: McpServer) =>
-		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "rests" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
+		!on ? "Off" : state === "off" && problem ? problem : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "rests" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
 	return (
 		<>
 			<div className="title-line">
@@ -67,7 +67,7 @@ function Opened({ server: { name, config, state, on, tools }, onEdit }: { server
 			{log !== null && <pre className="output">{log || "It has said nothing yet."}</pre>}
 			{tools.length > 0 && (
 				<table className="table">
-					<thead><tr><th>Tool</th><th>Asks before</th></tr></thead>
+					<thead><tr><th>Tool</th><th>Runs without asking</th></tr></thead>
 					<tbody>
 						{tools.map((tool) => (
 							<tr key={tool.name}>
@@ -76,7 +76,7 @@ function Opened({ server: { name, config, state, on, tools }, onEdit }: { server
 									{tool.destroys && <span className="less"> can destroy</span>}
 									<div className="quiet">{tool.about}</div>
 								</td>
-								<td><Switch label={`${tool.name}: asks before`} on={tool.asks} onChange={(asks) => void run(arbor.mcp.setAsks(name, tool.name, asks))} /></td>
+								<td><Switch label={`${tool.name}: runs without asking`} on={!tool.asks} onChange={(free) => void run(arbor.mcp.setAsks(name, tool.name, !free))} /></td>
 							</tr>
 						))}
 					</tbody>

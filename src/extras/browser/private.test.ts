@@ -60,6 +60,8 @@ inBrowser("the private browser of Secure", () => {
 			expect([url, needs.map(({ beyond }) => beyond)]).toEqual([url, [true]]);
 		}
 		expect((await hand.tools.tools[0].check({ url: shop("/") }, context)).needs).toEqual([]);
+		expect((await hand.refused("show", { url: web.at("/hit", "router.lan") }, context)).length).toBe(1);
+		expect(await hand.refused("show", { url: shop("/") }, context)).toEqual([]);
 		expect(await hand.use("open", { url: shop("/on") }, context)).toContain("The session is in Secure, so you don't see it.");
 		expect(hits).toEqual([]);
 	}, 60_000);

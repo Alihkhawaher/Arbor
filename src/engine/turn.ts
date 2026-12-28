@@ -339,7 +339,7 @@ export class Turn {
 	}
 
 	/** A word of the engine's own to the model. The page doesn't show it. */
-	nudge(text: string, { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) }) {
+	nudge(text: string, { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) }, news?: string) {
 		this.chat.add({
 			t: "message",
 			id: this.number(),
@@ -352,6 +352,7 @@ export class Turn {
 			mode,
 			day,
 			own: true,
+			...(news !== undefined && { news }),
 			...(this.talk.foreign && { foreign: true }),
 			...(this.talk.outside && { outside: true }),
 		});
@@ -540,6 +541,9 @@ export class Turn {
 			if (!info.parent) this.#tellOldNames(info.folder);
 			return;
 		}
+		const told = this.chat.news;
+		const news = told === undefined || this.how === "compact" ? null : this.#news(told);
+		if (news) this.nudge(`[${news.says}]`, undefined, news.now);
 		const known = new Set(this.chat.head.tools.map(({ name }) => name));
 		const late = this.tools.filter(({ name }) => !known.has(name) && !this.talk.told.has(name)).map(({ name }) => name);
 		if (!late.length) return;
@@ -547,6 +551,10 @@ export class Turn {
 		this.note(
 			`New since this chat began: ${late.join(", ")}. This chat can use them after it is made shorter; a new one has them.`,
 		);
+	}
+
+	#news(told: string | null) {
+		return this.core.sources.find((source) => source.news)?.news?.(this.info(), told) ?? null;
 	}
 
 	#tellOldNames(folder: string) {
@@ -568,8 +576,9 @@ export class Turn {
 		const rules = readRules(String(this.core.setting("rules.own")), info.folder);
 		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
 		const more = await untilStop(Promise.all(asked), this.signal);
+		const news = this.#news(null)?.now;
 		const tools: ToolSpec[] = this.tools.map(({ name, about, schema }) => ({ name, about, schema }));
-		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, String(this.core.setting("rules.prompt")), rules, more), rules, tools });
+		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, String(this.core.setting("rules.prompt")), rules, more), rules, tools, ...(news && { news }) });
 	}
 
 	// ---- A request

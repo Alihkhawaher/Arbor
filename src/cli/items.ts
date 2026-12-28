@@ -57,7 +57,9 @@ export function linesOf(item: Item, width: number, sessions: ReadonlyMap<string,
 		case "tool": {
 			const lines = line(toolSpans(item));
 			if (item.state === "failed") lines.push(...block(clean(item.output).trim(), width, "quiet").slice(0, 4));
-			for (const file of item.kind === "media" ? item.files : []) lines.push(paint("quiet", `  ${oneLine(file)}`));
+			// A page that was shown is its address here, which most terminals open.
+			const shown = item.show?.url ? [item.show.url] : item.kind === "media" || item.show ? item.files : [];
+			for (const line of [item.show?.caption, ...shown]) if (line) lines.push(paint("quiet", `  ${oneLine(line)}`));
 			return lines;
 		}
 		case "text":

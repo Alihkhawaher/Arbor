@@ -39,7 +39,8 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
   worth minutes, so a chat's beginning stays the same byte for byte.
 - **Nothing hidden.** Every step stands in the chat, with what it did, how long it took and what it cost.
 - **Private.** Nothing is counted, nothing about the user is sent. A model provider gets the chat, a server that the user added gets what
-  is sent to it. Exa's search server, which comes along, is asked for its tools at the start and gets the program's name and version.
+  is sent to it. The two search servers that come along, Exa's and Firecrawl's, are asked for their tools at the start and get the
+  program's name and version.
 
 ## The rules of the code
 

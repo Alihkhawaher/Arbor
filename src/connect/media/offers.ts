@@ -19,6 +19,7 @@ const LONG_REST = 60 * 60_000; // and one that has no such list, or not for this
 const LONGEST_LIST = 45_000;
 const LIST_WAITS = 8000; // For one server, when there are others.
 const PATIENCE = 2000; // So long a turn waits for a server's first list, once.
+const MOST_NAMES = 20; // For one kind of work, in a tool's own words.
 
 export type Job = "picture" | "change" | "speech" | "transcript" | "video";
 type Known = { at: number; models: Record<string, Fields | null> };
@@ -80,6 +81,7 @@ export class Offers {
 	private readonly asking = new Map<string, Promise<void>>();
 	private readonly waited = new Set<string>(); // A turn has waited for these.
 	private readonly refused = new Set<string>(); // They answered, but not with a list.
+	private readonly off = new Map<string, Map<string, string>>(); // By address: the models whose kind of work is turned off there, and its words.
 	private setting = "";
 	private readonly leaving = new AbortController();
 	private host: Host | null = null;
@@ -188,6 +190,32 @@ export class Offers {
 		return (Object.keys(KINDS) as Job[]).filter((job) => models.some(([id, media]) => does(job, id, media)));
 	}
 
+	/** The models that do it, named as in the list, for a tool's own words: no more than their names, and always in the same order. */
+	names(session: SessionInfo, job: Job): string {
+		const offers = this.offers(session);
+		const all = offers.flatMap(({ name, models }) => Object.entries(models).filter(([id, media]) => does(job, id, media) && /^[\w.:/@+-]{1,100}$/.test(id))
+			.map(([id]) => (offers.length > 1 ? `${name}/${id}` : id)).sort());
+		return all.slice(0, MOST_NAMES).join(", ") + (all.length > MOST_NAMES ? ` and ${all.length - MOST_NAMES} more` : "");
+	}
+
+	/** The server said that it doesn't do this kind of work now: its owner can turn it off and on while it runs. */
+	turnedOff({ url, provider, model }: Found, words: string): void {
+		this.off.set(url, (this.off.get(url) ?? new Map()).set(model, words));
+		this.look(url, provider, true);
+	}
+
+	/** Before a request to a server where something is turned off: its list anew, and no request for what still is. */
+	private async isBack({ url, model }: Found, server: MediaServer): Promise<void> {
+		const off = this.off.get(url);
+		if (!off) return;
+		const now = await within(this.read(server, url), LIST_WAITS, "it doesn't answer").catch(() => null);
+		if (!now) return; // The request itself says what is wrong.
+		for (const one of off.keys()) if (one in now) off.delete(one);
+		if (!off.size) this.off.delete(url);
+		const words = off.get(model);
+		if (words) throw new Refused(words, 501);
+	}
+
 	/**
 	 * Where a model is that was named as the list has it: with several servers the name before the slash says which, and an id
 	 * alone, which may have a slash too, means the first that has it. One that nobody has goes to the server that was named with
@@ -275,7 +303,10 @@ export class Offers {
 			const found = this.find(session, named);
 			const place = await this.place(found.url, found.provider);
 			const { url, provider } = this.find(session, named);
-			if (url === found.url && provider === found.provider) return { ...found, server: new MediaServer(place, signal, show) };
+			if (url !== found.url || provider !== found.provider) continue;
+			const server = new MediaServer(place, signal, show);
+			await this.isBack(found, server);
+			return { ...found, server };
 		}
 	}
 
