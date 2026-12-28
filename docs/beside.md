@@ -149,7 +149,8 @@ As the words are the user's own, what they allowed for good counts in it.
   If Arbor ends just between the two, this time is left out: better none than two. The page says so.
 - **Passed over** is a time at which the session of the last time still works or waits for the user, or a sub session of it does. A command or
   a timer that it left running doesn't count.
-- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page, and it stays on for its next time. One for a single time is off after that time, whatever came of it.
+- **It fails** without a model or a folder, or when its time can't be noted on the disk; then it is tried again every half a minute. The reason stands on the page and behind the bell. It stays on for its next time, however often it fails: nothing but the user, or the
+  model with their yes, switches it off. One for a single time is off after that time, whatever came of it.
 - **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
 - **By hand** it begins at once, also when it is off, and its times stay as they are.
 - **Only what the user saved begins,** by a seal as with the timers, over all but the time from which on it counts. One that another program

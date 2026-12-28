@@ -20,6 +20,7 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 	const timers = new Timers(join(folder, "timers"), once, chat);
 	const timetable = new Timetable(join(folder, "schedules"), once || chat);
 	const bell = new Bell(join(folder, "notices.jsonl"));
+	timetable.bell = bell;
 	const tabs = new Tabs(join(folder, "browser"));
 	const browser = new BrowserTools(tabs, join(folder, "browser", "pictures"), (session, lines) => memory.add(session, lines));
 	return {
