@@ -80,7 +80,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 				const never = why === null || isPassing(path, context) ? null : notCopied(path, context);
 				if (never !== null) told.add(`${context.session.id} ${path}`);
 				return { title: `Delete ${name}`, inPlan: NOT_IN_PLAN, changes: [path], needs: never === null ? needs
-					: [...needs, { why: `Deletes ${name} for good: ${why}, and ${never}`, always: true }] };
+					: [...needs, { why: `Deletes ${name} for good: ${why}, and ${never}`, final: true }] };
 			}
 			if (loose) needs.push({ why: `Deletes skills of which no copy can be kept: ${loose}`, always: true });
 			if (refusal) {

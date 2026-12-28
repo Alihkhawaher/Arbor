@@ -72,7 +72,7 @@ export async function goneOf(line: string, steps: Step[], sure: boolean, where: 
 		gone.own = [];
 	}
 	const isPlain = why.every(({ plain }) => plain);
-	gone.needs = why.map(({ text }) => ({ why: text, always: true, ...(isPlain
+	gone.needs = why.map(({ text }) => ({ why: text, final: true, ...(isPlain
 		? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) }));
 	return gone;
 }

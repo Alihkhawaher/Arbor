@@ -309,12 +309,12 @@ test("a command that deletes deep in a folder that git ignores", async () => {
 	Object.assign(p.host.settings, { "commands.shell": "bash", "commands.timeout": 60 });
 	const commands = new Commands(p.points, p.changes);
 	const tool = commands.tool(shellFor("bash"), 60);
-	/** What is asked in Bypass, and in Auto when `rm` is allowed in this project. */
+	/** What warns, and what is asked when `rm` is allowed in this project. */
 	const asks = async (command: string) => {
 		const { needs = [] } = await tool.check({ command }, context);
-		const [bypass, auto] = [needs.filter(({ always }) => always), needs.filter(({ again }) => again?.keys.join() !== "command:rm")];
-		expect(auto).toEqual(bypass);
-		return auto.map(({ why }) => why);
+		const [warns, asked] = [needs.filter(({ always }) => always), needs.filter(({ again }) => again?.keys.join() !== "command:rm")];
+		expect(asked).toEqual(warns);
+		return asked.map(({ why }) => why);
 	};
 	for (const names of ["a/1.js", "a/b/1.js", "a/b/c/1.js", "a/*.js", "a/b/*.js", "a/b/c/*"]) {
 		// What a build makes again: nothing is asked, and it runs.

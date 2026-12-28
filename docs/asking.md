@@ -83,7 +83,7 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | A timer's command, which runs again and again while nobody looks | asks each time | runs |
 | Using a page of others in the user's name, and sending something there: a click, a script, a sign-in to another place | asks once in a session for each place | runs |
 | **Buying in the browser**, and a card in a form that sends to another place | asks each time; the card once in a session | the same; of the card the vault itself asks instead, while its switch is on |
-| Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
+| Changing the user's own rules | asks each time | runs, and the user is told |
 | An entry of the vault with the switch "Ask me each time" | asks each time, by the vault itself | the same |
 | Web pages | runs; one in the user's own network asks | runs |
 | Loading a page again that a form led to | asks as the form did | asks where the form bought something |
@@ -116,8 +116,8 @@ stands under the message box, and a press on it ends it; in the terminal the lin
 `/auto` takes it back. Another window doesn't have it.
 
 **After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session read
-something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
-message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
+something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Auto whatever was allowed before, until the
+user writes the next message to begin a turn. In Bypass it doesn't ask. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
 the memory gives counts as well, as it keeps pages word for word. Nothing else asks more by it. **What it doesn't see:** a page that a command
 fetched (`curl`, `gh issue view`), and what an earlier chat left in a file.
 
@@ -223,11 +223,11 @@ on another drive.
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
 
-What this chapter says of questions is about Auto. In Bypass one thing asks:
+What this chapter says of questions is about Auto. In Bypass one thing of them asks:
 
 ## Bypass asks before something is gone for good
 
-Nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
+Of files and commands nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
 program or a command that can't be read. `src/tools/gone.ts` alone says what is gone for good.
 
 **A copy comes first.** What a command deletes is in a checkpoint, or it is copied into the session's own store before the command runs: also what git
