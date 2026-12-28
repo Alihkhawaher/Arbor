@@ -269,6 +269,11 @@ export class Tabs {
 			else await page.history(to === "back" ? -1 : 1);
 		},
 		input: async (id, input) => this.page(id).input(input),
+		sound: () => Promise.reject(new Error("This isn't built yet.")),
+		showAds: () => Promise.reject(new Error("This isn't built yet.")),
+		rules: async () => [],
+		addRule: () => Promise.reject(new Error("This isn't built yet.")),
+		removeRule: () => Promise.reject(new Error("This isn't built yet.")),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
 		offered: async (id, keep) => {

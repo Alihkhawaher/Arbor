@@ -500,15 +500,14 @@ test("the lesson has the guide beside it, and every heading and task that a text
 	expect(GUIDE).toContain("\n## The first time\n");
 });
 
-test("the news begin with the version that is built, each with its date and nothing but New, Better and Fixed", () => {
+test("the news begin with the version that is built, and no line of them gets lost", () => {
 	const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
 	expect(NEWS[0].version).toBe(version);
 	expect(NEWS.length).toBeGreaterThan(3);
-	for (const { version, date, text } of NEWS) {
-		expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-		expect(date).toMatch(/^\d{1,2} [A-Z][a-z]+ 20\d\d$/);
-		for (const line of text.split("\n").filter(Boolean)) expect(line).toMatch(/^(\*\*(New|Better|Fixed)\*\*$|- \*\*.+\*\* .+\.$)/);
-	}
+	const lines = NEWS.flatMap(({ fresh, better, fixed }) => [...fresh, ...better, ...fixed]);
+	expect(lines).toEqual(readFileSync(join(import.meta.dirname, "texts/news.md"), "utf8").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2)));
+	for (const line of lines) expect(line).toMatch(/^\*\*.+\*\*.+\.$/);
+	for (const { version, day, fresh, better, fixed } of NEWS) expect([/^\d+\.\d+\.\d+$/.test(version), /^20\d\d-\d\d-\d\d$/.test(day), fresh.length + better.length + fixed.length > 0]).toEqual([true, true, true]);
 });
 
 test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {

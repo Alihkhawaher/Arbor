@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, groupsOf, type History, honest, inOrder, isOutside, type Item, ModelError, OUTPUT_KEPT, type Port,
+	applyChange, type Asking, type Backend, type Change, type Chat, commandIn, connect, covers, offered, type Event, findItem, fits, groupsOf, type History, honest, inOrder, isOutside, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, type Schedules, serve, type SessionInfo, type Setting, type ToPage, type ToProgram,
 } from "./index";
 import { madeUpSession } from "../testing/host";
@@ -48,6 +48,20 @@ test("a running tool's output keeps its end only", () => {
 	expect(item.output.length).toBeLessThan(2 * OUTPUT_KEPT + 1);
 	expect(item.output.length).toBeGreaterThan(OUTPUT_KEPT - 1);
 	expect(item.output.endsWith(" 100")).toBe(true);
+});
+
+test("a session may start and write to those that do as much or less", () => {
+	const all: Asking[] = ["secure", "auto", "bypass"];
+	expect(all.map((own) => all.filter((other) => covers(own, other)))).toEqual([["secure"], ["secure", "auto"], all]);
+});
+
+test("a command is found by its name or another spelling of it, and while it is typed; within a sentence only what the agent can give", () => {
+	const named = (text: string) => { const found = commandIn(text); return found && [found.command.name, found.words]; };
+	expect(["/help", " /Advisor how\nso? ", "/adviser x", "/models", "/release now", "see /help", "/", "/etc/hosts"].map(named)).toEqual(
+		[["help", ""], ["advisor", "how\nso?"], ["advisor", "x"], ["models", ""], null, null, null, null],
+	);
+	const names = (begun: string, within: boolean) => offered(begun, within).map(({ name }) => name);
+	expect([names("mo", false), names("mo", true), names("", true), names("Re", false), names("x", false)]).toEqual([["models", "model"], ["models"], ["help", "models", "advisor"], ["rewind"], []]);
 });
 
 test("items are found by their numbers, with gaps between them", () => {

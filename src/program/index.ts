@@ -3,13 +3,14 @@
  * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
  */
 
-import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
+import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { openTools } from "../tools";
 
+export { GUIDE, NEWS } from "../engine";
 export { oldFolder } from "./old";
 
 export interface Given extends Omit<ConnectGiven, "files"> {
@@ -68,6 +69,8 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 		engine = await need("The engine", () => parts.openEngine({
 			data, once, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
 			commands: typeof tools === "string" ? gap<CommandRunner>(tools) : tools.commands,
+			// Nothing goes to an adviser that couldn't be looked through.
+			findPrivate: typeof tools === "string" ? () => Promise.reject(new Error(tools)) : tools.findPrivate,
 		}));
 	} catch (error) {
 		await Promise.allSettled(sources.map((source) => source.stop?.()));
@@ -75,15 +78,18 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 		throw error;
 	}
 
+	if (typeof extras !== "string") engine.listen(extras.heard);
 	let closed: Promise<void> | null = null;
 	return {
 		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
 		vault: connect.vault, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,
+		privacy: typeof tools === "string" ? gap<Privacy>(tools) : tools.privacy,
 		memory: typeof extras === "string" ? gap<Memory>(extras) : extras.memory,
 		browser: typeof extras === "string" ? gap<Browser>(extras) : extras.browser,
 		schedules: typeof extras === "string" ? gap<Schedules>(extras) : extras.schedules,
+		notices: typeof extras === "string" ? gap<Notices>(extras) : extras.notices,
 		close: () => (closed ??= engine.close().finally(endConnect)),
 	};
 }
@@ -103,6 +109,7 @@ const noCheckpoints = (problem: string): Checkpoints => ({
 	make: async () => `No checkpoint was made. ${problem}`,
 	restore: () => Promise.reject(new Error(problem)),
 	undo: () => Promise.reject(new Error(problem)),
+	look: () => Promise.reject(new Error(problem)),
 	forget: async () => {},
 	changedIn: async () => null,
 	bringBack: async () => ({ can: false, says: problem, change: "" }),
