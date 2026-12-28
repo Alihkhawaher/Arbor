@@ -9,7 +9,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 
 | | |
 |---|---|
-| **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. |
+| **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. Code within a line has its own ink on a ground of it (`--inline`), so that it is seen at first glance. |
 | **Contrast** | All text has at least 4.5 : 1, in every theme: `look.ts` moves a colour that has less. A new text colour, or a new ground under text, goes into its table. |
 | **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline. |
 | **Keyboard** | What has it has a frame, and nothing in it covers the frame. In VS Code it has VS Code's own colour for it. |

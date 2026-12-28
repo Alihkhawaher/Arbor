@@ -1,4 +1,4 @@
-import { type Child, type Happening, names, useId, useLayoutEffect, useMemo, useRef, useState } from "../view";
+import { type Child, type Happening, names, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "../view";
 import { Check, Search } from "../../view/icons";
 import { Finder } from "../../view/search";
 import { Down } from "./button";
@@ -40,6 +40,8 @@ interface ChoiceProps<T> {
 	id?: string;
 	/** Beside the choice's own keys, those that open it from elsewhere. */
 	tip?: string;
+	/** Opened from elsewhere, anew with each new object. `typed`: what stands in its search then. */
+	opens?: { typed: string } | null;
 	/** In this order, also those with no option. */
 	groups?: Group[];
 }
@@ -61,6 +63,12 @@ export function Choice<T>(p: ChoiceProps<T>) {
 		setOpen(false);
 		button.current?.focus();
 	};
+	const typed = useRef("");
+	useEffect(() => {
+		if (!p.opens) return;
+		typed.current = p.opens.typed;
+		setOpen(true);
+	}, [p.opens]);
 	return (
 		<>
 			<button
@@ -75,10 +83,11 @@ export function Choice<T>(p: ChoiceProps<T>) {
 				aria-controls={open ? id : undefined}
 				aria-label={`${p.label}: ${chosen?.label ?? p.none ?? "none"}${chosen?.wrong ? `. ${chosen.wrong}` : ""}`}
 				data-tip={chosen?.wrong ?? p.tip}
-				onClick={() => setOpen(!open)}
+				onClick={() => ((typed.current = ""), setOpen(!open))}
 				onKeyDown={(event) => {
 					if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 						event.preventDefault();
+						typed.current = "";
 						setOpen(true);
 					}
 				}}
@@ -90,6 +99,7 @@ export function Choice<T>(p: ChoiceProps<T>) {
 			{open && button.current && (
 				<Options
 					{...p}
+					typed={typed.current}
 					id={id}
 					at={button.current}
 					onChange={(value) => {
@@ -104,10 +114,11 @@ export function Choice<T>(p: ChoiceProps<T>) {
 	);
 }
 
-type OptionsProps<T> = ChoiceProps<T> & { id: string; at: Element; onClose: () => void; onLeave: () => void };
+type OptionsProps<T> = ChoiceProps<T> & { typed: string; id: string; at: Element; onClose: () => void; onLeave: () => void };
 
-function Options<T>({ options, groups, value, label, id, at, onChange, onClose, onLeave }: OptionsProps<T>) {
-	const [typed, setTyped] = useState("");
+function Options<T>({ options, groups, value, label, id, at, onChange, onClose, onLeave, typed: first }: OptionsProps<T>) {
+	// A short list has no search to see it in, or to take it out of.
+	const [typed, setTyped] = useState(options.length >= LONG ? first : "");
 	const [opened, setOpened] = useState<readonly string[]>([]);
 	/** The marked row, by its key: it stays marked when others come before it. `at`: where it was, for when it goes. */
 	const mark = useRef({ key: keyOf(value), at: 0 });

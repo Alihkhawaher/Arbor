@@ -52,6 +52,6 @@ export const SETTINGS: Setting[] = [
 	},
 	{
 		key: "look.thinking", page: "Look", label: "Show what the model thinks", kind: { type: "switch" }, default: false,
-		help: "In every chat it is open while it is written, and stays open. The switch \"Thinking\" under a chat is the same one.",
+		help: "In every chat it is open while it is written, and stays open. The switch \"Thoughts\" under a chat is the same one.",
 	},
 ];

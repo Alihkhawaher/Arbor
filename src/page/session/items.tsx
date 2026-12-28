@@ -1,23 +1,25 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
 import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
-import { RotateCcw } from "../../view/icons";
-import { titlesOf, useOffered } from "../models";
+import { Clock, RotateCcw, Terminal } from "../../view/icons";
+import { titlesOf, useModelOptions, useOffered } from "../models";
 import { Finds } from "../pages/privacy";
 import { ProviderDialog } from "../pages/providers";
-import { Button, Link } from "../parts/button";
+import { Button, IconButton, Link } from "../parts/button";
+import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, notice, run, useClock, useSession } from "../program";
-import { lasted, short } from "../say";
+import { lasted, short, nameOf } from "../say";
 import { count, isWhole, unified } from "../text/compare";
-import { Change, type Leads, Text, useCopying } from "../text/text";
+import { Change, Code, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 import { partsOf } from "./pieces";
+import type { Asks } from "./rewind";
 import { leaves, plain, type Shows } from "./shows";
 
 /** What a row may do. The same object as long as the leads are the same. */
@@ -26,10 +28,14 @@ export interface Hand {
 	leads: Leads;
 	/** What stands in the chat, and what of it is open but for what was folded by hand. */
 	shows: Shows;
-	/** The menu of a message of the user's. */
-	menu: (item: MessageItem) => MenuItems;
+	/** Asks how to go back to before a message, or to undo that. Missing: nothing goes back here. While the session works it says so. */
+	back?: (asks: Asks) => void;
+	/** Whether it rests now, not when the row was drawn: only then it can go back. */
+	rests: () => boolean;
 	/** Shows where a piece that this message quotes stands in the chat. */
 	lead: (item: MessageItem, quote: string) => void;
+	/** A reply to a file in the chat. Missing: nothing can be said here. */
+	reply?: (quote: string, file: string) => void;
 }
 
 export const stateOf = (state: string): MarkState | undefined =>
@@ -57,21 +63,49 @@ const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
 	: origin.by === "schedule" ? <>From the schedule <Link onPress={() => go({ page: "schedules" })}><bdi>{origin.name}</bdi></Link></> : origin.by === "elsewhere" ? `From ${origin.name}` : null;
 
-/** The user's own words as they were typed; what they quote leads to its place. */
-function Typed({ item, hand }: { item: MessageItem; hand: Hand }): Child {
-	const parts = partsOf(item.text);
-	return parts.some(({ quote }) => quote) ? parts.map(({ quote, text }, index) => (quote ? (
-		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{text}</button>
-	) : <div key={index} className="words">{text}</div>)) : item.text;
+/** The user's own words; what they quote leads to its place. */
+const Typed = ({ item, hand }: { item: MessageItem; hand: Hand }): Child =>
+	partsOf(item.text).map(({ quote, text }, index) => (quote ? (
+		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{item.files.includes(text) ? nameOf(text) : text}</button>
+	) : <Text key={index} text={text} leads={hand.leads} typed />));
+
+/** What woke the session: Arbor's own words about it, taken apart. Null: it says something else. */
+export function wokenBy(text: string): { what: "timer" | "command"; when: string; note: string; says: string; log: string; output: string; bad: boolean } | null {
+	const [, set, note, more = ""] = /^The timer you set at (\S+ \S+) went off: (.*)(?:\n([^]*))?$/.exec(text) ?? [];
+	if (set) return { what: "timer", when: `set ${set}`, note, says: more, log: "", output: "", bad: false };
+	const [, line, how, rest] = /^The command `(.+?)` (that was left running .+?, after [\d,]+ \w+|has ended, but .+?|was stopped by the user|that went on .+?)\. ([^]*)$/.exec(text) ?? [];
+	if (!line) return null;
+	const [, says, log, output] = /^([^]*?)All its output is in (.+?); it ends so:\n([^]*)$/.exec(rest) ?? ["", rest, "", ""];
+	return { what: "command", when: how.replace(/^that was left running |^that /, ""), note: line, says: says.trim(), log, output, bad: /^that was left running failed/.test(how) };
+}
+
+/** A timer that went off, or a command that ended: what it is, when, and its note or its line. */
+function Woken({ item, leads }: { item: MessageItem; leads: Leads }): Child {
+	const woken = useMemo(() => wokenBy(item.text), [item.text]);
+	if (!woken) return <><div className="from">{from(item.from)}</div><Text text={item.text} leads={leads} /></>;
+	const { what, when, note, says, log, output, bad } = woken;
+	return (
+		<div className="woken">
+			<div className="from">{what === "timer" ? <Clock size={14} /> : <Terminal size={14} />}<b>{what === "timer" ? "Timer" : "Command"}</b><span className={bad ? "less" : undefined}>{when}</span></div>
+			{what === "timer" ? <Text text={note} leads={leads} typed /> : <Code text={honest(note)} language="sh" whole />}
+			{says && <Text text={says} leads={leads} typed />}
+			{output && <pre className="output">{output}</pre>}
+			{log && <Link onPress={() => void run(arbor.shell.openFile(log, null))}>Open its output</Link>}
+		</div>
+	);
 }
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
-	const { entries, buttons } = useCopying(item.text, own);
+	const { back } = hand;
+	const rewind = () => back?.({ item });
+	const { entries, buttons } = useCopying(item.text, own, own && back && <IconButton icon={<RotateCcw size={14} />} label="Rewind to before this message" onPress={rewind} />);
+	const menu = (): MenuItems => (own && back ? ["-", { label: "Rewind to before this message", icon: <RotateCcw size={16} />, disabled: !hand.rests(), onPick: rewind }, { label: "Change and send again", disabled: !hand.rests(), onPick: () => back({ item, edit: true }) }] : []);
 	return (
-		<Mine items={() => [...entries(), ...(own ? hand.menu(item) : [])]}>
-			{!own && <div className="from">{from(item.from)}</div>}
-			{own ? <Typed item={item} hand={hand} /> : <Text text={item.text} leads={hand.leads} />}
+		<Mine items={() => [...entries(), ...menu()]}>
+			{own ? <Typed item={item} hand={hand} /> : item.from.by === "itself" || item.from.by === "elsewhere" ? <Woken item={item} leads={hand.leads} /> : (
+				<><div className="from">{from(item.from)}</div><Text text={item.text} leads={hand.leads} /></>
+			)}
 			<Attached files={item.files} />
 			{buttons}
 		</Mine>
@@ -98,6 +132,18 @@ const COMMANDS = "any-command";
 
 /** "for `npm test` in this project": the names in it are code. */
 export const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
+
+/** One of the user's models is the answer. */
+function ModelAnswer({ onPick }: { onPick: (name: string) => void }) {
+	const [value, setValue] = useState("");
+	const { options, groups } = useModelOptions(value);
+	return (
+		<div className="buttons">
+			<Choice label="Model" none="Choose a model" options={options} groups={groups} value={value || undefined} onChange={setValue} />
+			<Button kind="go" disabled={!value} onPress={() => onPick(value)}>Take this one</Button>
+		</div>
+	);
+}
 
 const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this command?", edit: "Change this?", session: "Start this session?" };
 
@@ -132,7 +178,7 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			<Ask title="A question for you">
 				<Text text={ask.question} leads={hand.leads} />
 				{ask.found && <Finds found={ask.found} />}
-				{ask.options.length > 0 && <Answers answers={ask.options} onPick={(text) => answer({ type: "question", text })} />}
+				{ask.models ? <ModelAnswer onPick={(text) => answer({ type: "question", text })} /> : ask.options.length > 0 && <Answers answers={ask.options} onPick={(text) => answer({ type: "question", text })} />}
 			</Ask>
 		);
 	}
@@ -253,16 +299,20 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	const [verb, what] = titleOf(item);
 	const words = { ...(parts.has("numbers") && { writing: `${short(item.written)} letters` }), refused: "Refused", stopped: "Stopped" } as Record<string, string>;
 	const end = words[item.state] ?? (parts.has("numbers") && (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took)));
-	const long = item.kind === "command" && item.title.trim() !== item.detail.trim();
 	const inside = [
-		(long || item.kind !== "command") && item.detail && <Detail key="detail" item={item} />,
+		item.detail && (item.detailKind === "command" ? <Code key="detail" text={honest(item.detail)} language="sh" whole /> : <Detail key="detail" item={item} />),
 		leaves(item) && <div key="to" className="quiet"><bdi>{honest(leaves(item))}</bdi></div>,
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,
 	].filter(Boolean);
 	const open = hand.followed.opened.get(row.key) ??
 		(runs || item.state === "failed" || (item.state === "done" && ((item.kind === "edit" && parts.has("changes")) || (item.kind === "command" && parts.has("commands")))));
-	const media = item.files.length > 0 && <div className="media">{item.files.map((path) => <Media key={path} path={path} />)}</div>;
+	const media = item.files.length > 0 && (
+		<div className={names("media", item.show && item.files.length === 1 && "large")}>
+			{item.files.map((path) => <Media key={path} path={path} show={item.show} onReply={hand.reply} />)}
+			{item.show?.caption && <p className="quiet" dir="auto">{item.show.caption}</p>}
+		</div>
+	);
 	return (
 		<Step
 			{...ends}
@@ -318,6 +368,12 @@ function Again({ session, note }: { session: string; note: NoteItem }) {
 	);
 }
 
+/** Takes the last way back, back. While the session works it is there, but can't be pressed. */
+function Undo({ session, onPress }: { session: string; onPress: () => void }) {
+	const state = useSession(session)?.state;
+	return <Button icon={<RotateCcw size={16} />} disabled={state !== "idle" && state !== "failed"} onPress={onPress}>Undo</Button>;
+}
+
 export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }): Child {
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
@@ -362,25 +418,10 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 						{(item.session || item.change) && <> <Link onPress={() => go(item.session ? { page: "chat", session: item.session, item: item.item } : { page: "history", session: followed.session })}>Show</Link></>}
 					</div>
 					{row.fails && <Again session={followed.session} note={item} />}
-					{item.undo && <Button icon={<RotateCcw size={16} />} onPress={() => void run(arbor.backend.undoRestore(followed.session))}>Undo</Button>}
+					{item.undo && hand.back && <Undo session={followed.session} onPress={() => hand.back?.({ item: null })} />}
 				</Step>
 			);
 		case "tool":
 			return <Tool item={item} row={row} hand={hand} />;
 	}
 });
-
-/** The menu of a message of the user's. `back`: whether the session can be taken back now, which is only while it rests. */
-export function messageMenu(back: false | ((what: { files: boolean; chat: boolean }, edit?: boolean) => void)): MenuItems {
-	const go = (what: { files: boolean; chat: boolean }, edit = false) => () => back && back(what, edit);
-	const icon = <RotateCcw size={16} />;
-	return [
-		"-",
-		{ label: "Change and send again", disabled: !back, onPick: go({ files: true, chat: true }, true) },
-		"-",
-		{ label: "Restore the files", icon, disabled: !back, onPick: go({ files: true, chat: false }) },
-		{ label: "Restore the session", icon, disabled: !back, onPick: go({ files: false, chat: true }) },
-		{ label: "Restore both", icon, disabled: !back, onPick: go({ files: true, chat: true }) },
-	];
-}
-

@@ -133,7 +133,7 @@ project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among tho
 the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.
 
 In Bypass a session may change those in `~/.arbor/skills` without a question ([asking.md](asking.md)). Before a command that names them, all of
-that folder is copied; afterwards only what changed is written down, and the command's result names it. So *Restore* at the message puts it back,
+that folder is copied; afterwards only what changed is written down, and the command's result names it. So *Rewind* at the message puts it back,
 with all else that the session did since then, and *Undo* brings it again.
 
 - **The user is told** of each call that changed one, in Bypass too: the tools say which files of which skill, how many lines, and whether there is

@@ -14,6 +14,7 @@ import { ago, lasted, many, money, seen, short, since, speed, tokensOf } from ".
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
+import { Grips } from "./grips";
 import { Counts, pageOf, stateOf } from "./items";
 
 type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
@@ -49,7 +50,7 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 				<div className="line-row queued" key={id}>
 					<span className="quiet">Goes in at the next step</span>
 					<bdi className="cut">{text}</bdi>
-					<span className="end"><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
+					<span className="end"><Link tip="All that wait go in at once. What it is doing now is broken off, what it wrote stays" onPress={() => void run(arbor.backend.sendNow(info.id))}>Send now</Link><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
 				</div>
 			))}
 			{page && (
@@ -177,7 +178,7 @@ const Way = ({ info: { id, whenFull } }: { info: SessionInfo }) => (
 
 /** How full the context is; a press says of what, and makes it shorter. Not `always`: only a bar, and only when it is nearly full. */
 export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
-	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state, info.limit]);
+	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state, info.limit, info.stays]);
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement | null>(null);
 	if (!use) return null;
@@ -199,6 +200,7 @@ export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 				<Float at={button.current} end onClose={() => setOpen(false)}>
 					<div className="uses">
 						<b>{short(all)}{use.window > 0 && ` of ${short(use.window)}`} tokens</b>
+						<Grips info={info} use={use} all={all} />
 						<table>
 							<tbody>
 								{parts.map(([name, tokens]) => (

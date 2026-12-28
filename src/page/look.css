@@ -41,6 +41,8 @@ body {
 	--code-number: light-dark(#9a5300, #edb25a);
 	--code-name: light-dark(#1f5f8b, #8fc1e8);
 	--code-remark: var(--faint);
+	--inline: light-dark(#94305f, #f2a5c6);
+	--inline-ground: color-mix(in srgb, var(--inline) 13%, var(--ground));
 
 	/* Files and folders, by their kinds: the only colours that have no other meaning. What is drawn on one has 3 : 1 on it. */
 	--file-on: #fff; --file-dark: #453800; --file-ink: light-dark(#4d5a61, #6f7f88);
@@ -257,6 +259,20 @@ svg { flex: none; display: block; }
 	box-shadow: var(--shadow);
 }
 .dialog.wide { width: min(720px, calc(100vw - 24px)); }
+.dialog.whole { width: calc(100vw - 24px); max-width: none; height: calc(100vh - 24px); max-height: none; padding: 14px 16px; }
+.dialog.whole[open] { display: flex; flex-direction: column; }
+.dialog.whole > .foot { align-items: center; margin-top: 12px; }
+.slashes { max-height: 60vh; overflow-y: auto; }
+.slashes caption { padding: 10px 0 4px; font: 600 13px/18px var(--head); text-align: start; }
+.slashes td { padding: 3px 0; vertical-align: top; }
+.slashes td:first-child { padding-inline-end: 16px; }
+.rewind { display: grid; gap: 12px; min-height: 0; max-height: 60vh; overflow-y: auto; }
+.rewind > blockquote { padding-inline-start: 12px; border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; color: var(--quiet); }
+.rewind-list { max-height: 60vh; overflow-y: auto; }
+.sight { display: grid; place-items: center; flex: 1; min-height: 0; container-type: size; }
+.sight > div { position: relative; }
+.sight img { display: block; width: 100%; border-radius: 8px; user-select: none; }
+.sight svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .dialog::backdrop { background: var(--shade); }
 .dialog > h2 { margin-bottom: 10px; }
 .dialog > .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
@@ -372,7 +388,7 @@ button.step-line:hover > .verb { color: var(--text); }
 /* As high as the gap to the next row, so that nothing moves or is covered; under the last words of a turn it has a place of its own and stays. */
 .copying { position: absolute; inset-inline-end: 0; bottom: -8px; z-index: 1; display: flex; border-radius: 6px; background: var(--ground); font: 13px/18px var(--read); opacity: 0; }
 .copying > .icon-button { height: 18px; }
-.copying > .icon-button + .icon-button { width: 18px; }
+.copying > .icon-button:nth-child(2) { width: 18px; }
 :is(.mine, .said):hover > .copying, .copying:focus-within, .copying:has([aria-expanded="true"]) { opacity: 1; }
 .said.ends > .copying { position: static; margin: 4px 0 -4px -6px; opacity: 1; }
 .said.ends > .copying > .icon-button { height: 24px; }
@@ -428,14 +444,16 @@ button.step-line:hover > .verb { color: var(--text); }
 .text hr { height: 1px; border: 0; margin: 16px 0; background: var(--line); }
 .text a { color: var(--accent); text-decoration: none; }
 .text a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.text code {
-	padding: 1px 5px; border-radius: 4px; background: var(--raised); color: inherit; font: 12.5px/18px var(--mono);
-	unicode-bidi: isolate;
+.text code, .note code, .why code {
+	padding: 1px 5px; border-radius: 4px; background: var(--inline-ground); color: var(--inline); font: 12.5px/18px var(--mono);
+	unicode-bidi: isolate; box-decoration-break: clone;
 }
 .text .file {
 	color: var(--accent); cursor: pointer; border-radius: 4px; font: inherit; text-align: inherit;
 	unicode-bidi: isolate;
 }
+.text .file code { color: inherit; }
+.vscode-high-contrast :is(.text, .note, .why) code { outline: 1px solid var(--line); }
 .text .file:hover { text-decoration: underline; text-underline-offset: 2px; }
 .text img { max-width: 100%; max-height: 420px; border-radius: 8px; vertical-align: middle; }
 .text .table { overflow-x: auto; }
@@ -500,11 +518,24 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 
 .composer > p { padding: 4px 6px 0; }
 .mine > .from { margin-bottom: 4px; font: 12px/18px var(--read); color: var(--quiet); }
+.woken > .from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 6px; font: 12px/18px var(--read); color: var(--quiet); }
+.woken > .from > b { font: 600 13px/18px var(--head); color: var(--text); }
+.woken > * + :is(.text, .output, .link) { margin-top: 6px; }
+.mine .code > pre, .mine .output { background: var(--ground); }
 .mine > .attached { margin-top: 8px; }
 .media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding-bottom: 8px; }
 .media img, .media video { display: block; max-width: min(320px, 100cqi - 60px); max-height: 320px; border-radius: 8px; }
 /* One that names no size of its own, as many drawings, would have none. */
 .media img { min-width: 120px; object-fit: scale-down; }
+.medium { position: relative; max-width: 100%; }
+.medium:has(> .sound) { flex: 0 1 460px; }
+.medium:has(> :is(.sound, .link)) { display: flex; align-items: center; gap: 4px; }
+.medium > .icon-button { opacity: 0; }
+.medium:hover > .icon-button, .medium > .icon-button:focus-visible { opacity: 1; }
+.medium > :is(.picture, video) + .icon-button { position: absolute; top: 6px; inset-inline-end: 6px; border-radius: 6px; background: var(--field); }
+@media (hover: none) { .medium > .icon-button { opacity: 1; } }
+.media.large :is(img, video) { max-width: min(720px, 100cqi - 60px); max-height: 480px; }
+.media > p { flex: 0 0 100%; }
 .sound {
 	display: flex; align-items: center; gap: 10px; width: 100%; max-width: 420px; padding: 6px 12px 6px 6px;
 	border-radius: 8px; background: var(--raised);
@@ -527,7 +558,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The menu's button floats beside it. */
 .mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
-.mine > .words { unicode-bidi: plaintext; }
+.mine .text :is(p, li) { unicode-bidi: plaintext; }
+.mine > .text + .quoted, .mine > .quoted + .text { margin-top: 8px; }
 .quoted:hover { border-color: var(--accent); color: var(--text); }
 .float.marking { min-width: 0; padding: 2px; }
 ::highlight(piece) { background: color-mix(in srgb, var(--accent) 35%, transparent); }
@@ -536,8 +568,12 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 	background: var(--field); font-size: 13px; line-height: 18px; white-space: nowrap;
 }
 .file-chip > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 8px 4px 5px; }
-.file-chip img { width: 32px; height: 24px; margin: -2px 0; border-radius: 3px; object-fit: cover; }
 .file-chip > .icon-button { width: 24px; height: 24px; margin-inline: -6px 2px; }
+.file-chip.seen { position: relative; max-width: 100%; overflow: hidden; }
+.file-chip.seen > button:first-child { padding: 0; }
+.file-chip.seen img { display: block; min-width: 40px; max-width: min(180px, 100%); height: 72px; object-fit: contain; }
+.file-chip.seen > .icon-button { position: absolute; top: 3px; inset-inline-end: 3px; margin: 0; border-radius: 6px; background: var(--field); }
+.mine .file-chip.seen img { max-width: min(320px, 100%); height: auto; max-height: 240px; }
 .note { padding: 5px 0; overflow-wrap: anywhere; }
 .ask .what { margin-bottom: 6px; overflow-wrap: anywhere; }
 .ask .why { margin: 8px 0 0; color: var(--quiet); white-space: pre-line; overflow-wrap: anywhere; }
@@ -595,6 +631,8 @@ button.line-row:hover { background: var(--hover); }
 .composer .tools > :first-child { display: flex; min-width: 0; gap: 2px; }
 .composer .tools .choice { min-width: 0; max-width: 200px; }
 .composer .how { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.composer .level { display: contents; }
+.level.on-off, .composer .level.on-off { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline: 4px; color: var(--quiet); }
 .composer .how .web { display: flex; align-items: center; gap: 6px; padding-inline: 4px; }
 .composer .tools > :first-child + .how { margin-left: auto; }
 .composer .folder { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 160px; padding: 0 8px; color: var(--quiet); }
@@ -913,6 +951,15 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .stage:has(:focus-visible) { box-shadow: 0 -2px var(--accent); }
 .float:has(> .uses) { max-height: min(600px, calc(100vh - 16px)); }
 .uses { padding: 8px 10px; }
+.grips { position: relative; height: 20px; margin-top: 8px; }
+.grips > .bar { position: absolute; inset: 7px 0 auto; height: 6px; }
+.grips > input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; pointer-events: none; }
+.grips > input::-webkit-slider-thumb {
+	appearance: none; width: 8px; height: 20px; border: 2px solid var(--field); border-radius: 4px; background: var(--text); cursor: ew-resize; pointer-events: auto;
+}
+.grips > .stays::-webkit-slider-thumb { height: 14px; background: var(--accent); }
+.grips > input::-moz-range-thumb { box-sizing: border-box; width: 8px; height: 20px; border: 2px solid var(--field); border-radius: 4px; background: var(--text); cursor: ew-resize; pointer-events: auto; }
+.grips > .stays::-moz-range-thumb { height: 14px; background: var(--accent); }
 .uses table { width: 100%; margin: 8px 0; border-collapse: collapse; }
 .uses td { padding: 2px 0; color: var(--quiet); }
 .uses td + td { text-align: end; }
@@ -970,7 +1017,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.settings > .scrolls { padding: 6px 10px 24px; }
 	.settings h1 { display: none; }
 	.composer .tools .choice { padding: 4px 5px; gap: 5px; }
-	.composer .tools .choice[role="combobox"] > svg:not(:last-child) { display: none; }
+	.composer .tools > div > .choice[role="combobox"] > svg:not(:last-child) { display: none; }
+	/* No room for the words of its level: the tip and a screen reader have them. */
+	.composer .level :is(.cut, .choice > svg:last-child) { display: none; }
 	.speeds { padding: 6px 8px 8px; gap: 0 12px; }
 	.speeds > .status { flex-basis: 100%; }
 	.change .line > :first-child { width: 44px; padding-right: 8px; }

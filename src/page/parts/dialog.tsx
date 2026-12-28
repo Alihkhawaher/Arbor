@@ -9,6 +9,8 @@ export function Dialog(p: {
 	/** Its buttons, the way out first: it has the keyboard, unless there is a field before it. */
 	foot?: Child;
 	wide?: boolean;
+	/** As large as the window. */
+	whole?: boolean;
 	onClose: () => void;
 	children?: Child;
 }) {
@@ -37,7 +39,7 @@ export function Dialog(p: {
 	return (
 		<dialog
 			ref={box}
-			className={names("dialog", p.wide && "wide")}
+			className={names("dialog", p.wide && "wide", p.whole && "whole")}
 			aria-labelledby={title}
 			onCancel={(event) => {
 				if (event.target === box.current) {

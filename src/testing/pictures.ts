@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
+import { ask, command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -87,6 +87,43 @@ const SCREENS: Record<string, Screen> = {
 	},
 	asks: { at: chat("long"), set: (made) => void ((made.chats.long = numbered([...Array.from({ length: 12 }, () => made.chats.done.slice(1, 5)).flat(), made.chats.late.at(-1)!])), (made.list = [...made.list, { ...made.list.find(({ id }) => id === "late")!, id: "long" }])), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.until("document.querySelector('.to-end span')")) },
 	any: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("for f in src/*.ts; do grep -n due $f; done", { state: "waits", ask: { type: "approval", why: ["Runs a command"], again: "in this session", commands: true } })])) },
+	own: {
+		at: chat("done"), set: (made) => void (made.chats.done = numbered([
+			ask("Two things:\n1. **First** run `npm test`\n2. then look at the picture", ["/made-up/assets/shelf.png", "/made-up/notes.txt"]),
+			{ type: "message", from: { by: "itself" }, files: [], text: "The timer you set at 2026-03-02 08:05 went off: Look whether `due.ts` is right" },
+			{ type: "message", from: { by: "itself" }, files: [], text: "The command `npm run due` that was left running failed with exit code 1, after 12 seconds. All its output is in /made-up/due.log; it ends so:\nno such day" },
+			tool("media", "Show the opening hours", { files: ["/made-up/shown/page.png"], show: { caption: "The opening hours", url: "https://seeds.example.org/hours" } }),
+		])),
+	},
+	draw: {
+		at: chat("done"), then: async (browser) => {
+			await browser.click("[aria-label='Add files or pictures']");
+			await browser.until("document.querySelector('.composer .file-chip.seen img')");
+			await browser.click(".composer .file-chip.seen button");
+			await browser.until("document.querySelector('.sight svg')");
+		},
+	},
+	rewind: {
+		at: chat("done"),
+		set: (made) => void (made.backend.rewind = async () => ({
+			back: [{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true }, { kind: "file", name: "notes.md", path: "notes.md", state: "gone", added: 0, removed: 9, kept: true }],
+			stays: [{ path: "src/loan.ts", why: "changed" }], beyond: ["Pushed to code.example/seeds"], why: "",
+		})),
+		then: async (browser) => {
+			await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+			await browser.until("document.querySelector('.mine [aria-label^=Rewind]')");
+			await browser.run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+			await browser.until("document.querySelector('.rewind [role=list]')");
+		},
+	},
+	grips: { at: chat("done"), then: async (browser) => (await browser.click(".fill"), await browser.until("document.querySelector('.grips')")) },
+	slash: {
+		at: chat("done"), then: async (browser) => {
+			await browser.run("document.querySelector('.composer textarea').focus()");
+			await browser.type("/");
+			await browser.until("document.querySelector('.float [role=option]')");
+		},
+	},
 	near: { at: chat("late"), set: (made) => { made.values = { ...made.values, "look.shows": [], "look.context": false }; made.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 145_000, media: 480, summary: 0 } }); } },
 	simple: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.shows": [] }) },
 	unfolded: { at: chat("late"), set: (made) => SCREENS.simple.set?.(made), then: async (browser) => (await browser.click(".step-line"), await browser.rest()) },

@@ -40,8 +40,20 @@ The page of a new session says which folder it is, and *A new folder for it* cho
   box: *Edit* takes it back into the box, *Remove* takes it away.
 - **Send now** doesn't wait for the step: the answer, the calls that run and a question that waits are broken off as by *Stop*, what was written until
   then stays, and all that waits goes in, in its order. The same turn goes on with it. While the chat is just being made shorter, it goes in right after that.
+- **Commands** come up as soon as you type `/`. Arrows choose, Tab or a click fills one in, Enter runs it. `/help` says all of them, `/models birch` opens the
+  list of models with those that have *birch* in their name, `/model birch` takes that model when it is the only one, `/plan`, `/act` and `/permission bypass`
+  switch the session, `/compact` makes the chat shorter, `/rewind` goes back, and `/advisor` asks a stronger model one question. Within a sentence only those
+  come up that the agent can run itself. Any other word after the slash goes to the agent as it is: so a skill is called.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
+- **Pictures** that you paste, drop or pick stand in the message box as pictures. A press on one shows it over the whole window, to draw on
+  with a red, yellow or blue pen; *Take back* or Ctrl+Z takes the last line away. However you close it, the drawing stays: the message then has a
+  new picture, and yours is never written to. Until Arbor's page is closed the lines can still be taken back. In the chat a picture that was sent
+  is shown too, and a press opens it.
+- **Your own messages** are drawn formatted as the answers are, but the end of each line stays where you typed it. What you send is what you typed.
+- **A command** is there whole in its opened step, wrapped, to mark and to copy, also one that you rejected.
+- **What woke the session** has a head of its own: *Timer* with when it was set and its note, *Command* with how it ended, after how long, its line, the
+  end of its output, and a link to all of it.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
   their names. Over a link stands the browser's own menu, over what is marked *Reply* and *Copy*.
@@ -55,6 +67,10 @@ The page of a new session says which folder it is, and *A new folder for it* cho
   with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat; of
   a long one a few parts are looked through at each press. A piece counts as your own words, also one of a web page or of a command's
   output: read it before you send it.
+- **Reply to a picture, a video or a sound:** the button on it, while the mouse is over it, or *Reply* in the menu of a file's name. It becomes a piece
+  like any other, shown small. The message then quotes the file's path, or the page's address, and the file goes with it, so that a model that sees pictures sees this one.
+- **What the agent shows you** stands large in its row, under its caption: a photo, a video, a sound, or the picture of a web page or an HTML file. A press
+  on the picture of a page opens the page itself in a tab of Arbor's browser. The model gets none of it, only that it was shown.
 - **While a command or a step waits for your yes**, what you send rejects it and goes along as the reason. As soon as you type or have
   marked a piece, the message box says so.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
@@ -81,13 +97,15 @@ The page of a new session says which folder it is, and *A new folder for it* cho
   - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
     own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
     change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
-    or too high to count as it stands. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
-    *Slide*, where it is taken out at once and the model can look it up. And there stands how much of the newest part stays word for word then, for this
-    session. More in [turn.md](turn.md).
+    or too high to count as it stands. The line in the card has two grips for the same: the dark one is where the older part leaves, the coloured one how
+    much of the chat's end stays word for word then, with the time that the server takes to read it anew. *Default* gives that back to the settings. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
+    *Slide*, where it is taken out at once and the model can look it up. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
-- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
+- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thoughts* under the chat opens it in every chat, while it is written and
   after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
+- **How much the model thinks** is chosen beside its name, among the levels that this model has. One that can only think or not has a switch there, one that
+  leaves no choice has nothing. In a narrow window the level is a sign alone, and its tip says it.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.
 - **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an
@@ -164,12 +182,17 @@ stay there until the user empties it. Copies of files from before its messages a
 
 ## Going back
 
-Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. Of the files only what this session did goes back.
+Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). *Rewind* stands at each message of the user's, under it and in
+its menu; `/rewind` lists all of them. It goes back to before that message, while the session rests.
 
-Arbor looks first and changes nothing: which files go back and what that does to each, which stay as they are and why, and what no copy takes
-back, as data that was sent, a push, something installed, a database, a session that was started. When more files would stay by the time of the
-yes, nothing is done, and it says so.
+First a window says what that means, and nothing has changed by then: which files go back, and which of them go away or come again; which
+stay as they are, each with its reason (something else changed it, it is unclear who did, there is no copy of it); and what no copy takes back, such as a
+push or a session that was started. When files can go back, the user chooses each time: *Chat and files*, or *Only the chat*. Should more files have to
+stay by the time of the yes, nothing goes back, and the window shows it anew. *Change and send again* is the same, and puts the message into the box.
+
+Each way back leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. Its
+*Undo* takes it back. Where files would stay as they are then, it names them first and waits for a yes. Undone, the note stays and says so. The model never reads it. A failed
+turn that went with it is back as well, and can be tried again.
 
 **Files and chat go back together or not at all.** When a file can't be written, what had gone back until then is put forth again. The same happens
 when Arbor or the computer ends in the middle of it: the next start puts it right, and the chat says so.

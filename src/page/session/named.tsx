@@ -13,7 +13,7 @@ export const showIn = (path: string): string =>
 	/^([a-z]:|[\\/]{2})/i.test(path) ? "Show in Windows Explorer" : /^\/(Users|Volumes|Applications)\//.test(path) ? "Show in Finder" : "Show in its folder";
 
 /** `open` goes to onContextMenuCapture, before the menus of messages; `menu` anywhere beside it. */
-export function useFileMenu(files: Files): { open: (event: Happening<MouseEvent>) => void; menu: Child } {
+export function useFileMenu(files: Files, onReply?: (quote: string, file: string) => void): { open: (event: Happening<MouseEvent>) => void; menu: Child } {
 	const [on, setOn] = useState<{ at: Place; name: string; path: string | null } | null>(null);
 	const open = (event: Happening<MouseEvent>) => {
 		const target = event.target as Element;
@@ -35,6 +35,7 @@ export function useFileMenu(files: Files): { open: (event: Happening<MouseEvent>
 				at={at} label={`The file ${nameOf(bare)}`} onClose={() => setOn(null)}
 				items={[
 					{ label: "Open", detail: path === null ? "It isn't there now" : undefined, disabled: path === null, onPick: () => openFile(`${path}${line}`) },
+					path !== null && onReply && { label: "Reply", onPick: () => onReply(path, path) },
 					path !== null && { label: showIn(path), onPick: () => void run(arbor.shell.showFile(path)) },
 					"-",
 					{ label: "Copy the path", onPick: () => void run(copyPlain(path ?? bare)) },
