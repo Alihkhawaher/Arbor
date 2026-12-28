@@ -14,7 +14,8 @@ A restore, its undo and the list of changed files go by one rule (`history.ts`):
 - A file goes back when each change since then follows on the one before and the last one is what stands there now. Else somebody else
   changed it: it stays, and the chat names it. So does a file when it is unclear who changed it.
 - What the user changes by hand during a turn with commands can't be told from what the commands do.
-- A restore is written down as a turn of its own before it begins, with copies of all it replaces: an undo is a restore to before it.
+- A restore is written down as a turn of its own before it begins, with copies of all it replaces: an undo is a restore to before it, and a turn as
+  well. `State.undo` is the place of the last one. When one fails, or its program ended, `mend` goes to before it, and to the `undo` of then.
 - `bringBack` is a restore of one file, and a turn of its own as well. Its mark is that turn's place in the list, or `bin` for what came out
   of the recycle bin. It never moves the place that *Undo* goes back to.
 - The tools that write and delete tell each change themselves (`did`); `changedIn` gives the rest of the turn.

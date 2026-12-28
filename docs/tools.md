@@ -70,9 +70,13 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 - A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
   gone. The files at the end of each turn are written down for this too. What it replaces has a copy first, for *Undo*, which goes by
   the same rule.
-- A restore that didn't get through names the files that aren't back yet: another program has them open, or they can't be written. The others are.
-  Done again, it goes on with those, also after Arbor ended in the middle of it, and one *Undo* takes all of it back. The same holds for *Undo*
-  itself.
+- **You see it before:** which files go back, by name, and which stay and why: something else changed them, it is unclear who did, or there is no copy,
+  as of one that is too large. A file that you saved by hand while a command ran is among those that go back.
+- **All of them go back, or none.** When another program has one open, nothing begins, and it is named. When one can't be written in the middle of it, all
+  are put back as they were, also after Arbor ended just then. The same holds for *Undo*.
+- *Undo* works after new messages, too: what they did to the files goes with them, by the same rule, and is named before. It can be taken back in turn.
+- **The folder that Arbor makes for a new session** gets a git repository of its own, so that a restore can bring back what commands changed there. It goes with
+  the session when nothing else is in the folder and you did nothing with that repository. Without git, or with the checkpoints switched off, there is none.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
 - **Without git, in Bypass,** what a command would write over or delete in the project is copied into the session's own store first, and what became of
@@ -82,7 +86,7 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 
 One file alone can be brought back, too, as it was before a message or before a restore. Arbor first says what that means, and how the file
 was changed. It goes by the same rule: when something else changed the file since, or there can't be a copy of how it is now, it stays, and
-Arbor says why. That can be taken back again, and *Undo* of the last restore still works. A folder that was deleted, or a file too large for
+Arbor says why. That can be taken back again, and *Undo* of the last whole restore still works. A folder that was deleted, or a file too large for
 a copy, comes back out of the recycle bin, unless something else is in its place; not on macOS, whose bin doesn't say where a thing was.
 Nothing is brought back while the session works.
 
