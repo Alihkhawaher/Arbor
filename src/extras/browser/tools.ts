@@ -2,6 +2,7 @@
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Args, Check, Item, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
 import type { Line } from "../memory/store";
@@ -91,6 +92,16 @@ export class BrowserTools {
 		if (!page) throw new Error("No page is open. Open one with browser_open.");
 		page.used = Date.now();
 		return page;
+	}
+
+	/** While the user is at work on the page the call waits, and goes on once they are done or have sent the session a message. Their stop ends it. */
+	private async free(page: Page | undefined, { session: { id }, host, signal, output }: ToolContext): Promise<void> {
+		if (!page?.isTheirs) return;
+		output("You are at work on the page. This goes on when you are done there.\n");
+		const sent = (await host.items(id)).findLast((item) => item.type === "message" && item.from.by === "user")?.at ?? 0;
+		const writes = () => host.sessions().find((one) => one.id === id)?.queued.some(({ by }) => !by);
+		while (page.isTheirs && !page.gone && page.touched > sent && !writes()) await sleep(200, undefined, { signal });
+		page.release();
 	}
 
 	private note = (name: string, args: Args, context: ToolContext) => `${context.session.id} ${name} ${JSON.stringify(args)}`;
@@ -209,6 +220,7 @@ export class BrowserTools {
 	private async work(context: ToolContext, page: Page, work: () => Promise<ToolResult>): Promise<ToolResult> {
 		const { signal } = context;
 		signal.throwIfAborted();
+		page.work(true);
 		let stop = () => {};
 		const stopped = new Promise<never>((_, fail) => signal.addEventListener("abort", (stop = () => fail(new Error("Stopped."))), { once: true }));
 		try {
@@ -217,6 +229,7 @@ export class BrowserTools {
 		} finally {
 			signal.removeEventListener("abort", stop);
 			page.done();
+			page.work(false);
 			this.remember(context.session, page);
 		}
 	}
@@ -273,9 +286,8 @@ export class BrowserTools {
 			run: async (args, context) => {
 				const url = address(text(args, "url"), context.session.folder);
 				this.give(this.note("open", args, context), context);
-				let page = this.mine(context);
-				await page?.free(context.signal);
-				page ??= await this.tabs.create(context.session.id, context.session.asking === "secure");
+				await this.free(this.mine(context), context);
+				const page = this.mine(context) ?? await this.tabs.create(context.session.id, context.session.asking === "secure");
 				page.used = Date.now();
 				return this.work(context, page, async () => {
 					page.requests = [];
@@ -321,7 +333,7 @@ export class BrowserTools {
 				const action = this.action(args);
 				const page = this.page(context);
 				return this.work(context, page, async () => {
-					await page.free(context.signal);
+					await this.free(page, context);
 					if (action === "fill") return this.fill(page, args, context);
 					let element: Element | null = null;
 					const again = this.resent(context, action);
@@ -403,7 +415,7 @@ export class BrowserTools {
 				const script = this.script(args);
 				const page = this.page(context);
 				return this.work(context, page, async () => {
-					await page.free(context.signal);
+					await this.free(page, context);
 					await this.usable(context);
 					await this.same(this.note("run", args, context), page, this.scripted(script, page));
 					this.apart(context, "vault");
@@ -441,6 +453,7 @@ export class BrowserTools {
 			run: async (args, context) => {
 				const page = this.page(context);
 				return this.work(context, page, async () => {
+					if (args.action !== "get") await this.free(page, context);
 					await this.usable(context);
 					await this.same(this.note("storage", args, context), page, "");
 					return { ok: true, text: await storage(page, text(args, "action"), text(args, "kind"), text(args, "name"), typeof args.value === "string" ? args.value : "") };

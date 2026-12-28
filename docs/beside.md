@@ -3,13 +3,16 @@
 ## The browser
 
 The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, with a profile of its own, so the user's own sign-ins
-are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well. While
-the user is at it, the model waits.
+are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well.
 
 - **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
   console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Beside a chat** the user opens a page for its session: the model hears of it once, and goes on with that page as with one it opened itself.
+- **The user's hand comes first:** their first click, key or address on a page takes it, and counts at once. The model's next deed there waits, as
+  long as it takes, and goes on by itself four seconds after the last click or key, twenty when the user is in a field that has text in it, and at
+  once when they send the session a message. It is told that something was changed there. To move the mouse or to scroll is only looking,
+  and what the model only reads doesn't wait. The user's stop ends the wait.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
   one in the user's name asks once for each place, sending something asks in Bypass too, and buying asks each time. What a button
   does is judged by what it is and what stands on it. Loading a page again that came by a form would send the form once more, so it

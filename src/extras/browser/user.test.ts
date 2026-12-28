@@ -2,8 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Item } from "../../api";
 import { madeUpSession, tempFolder } from "../../testing";
 import { until } from "../testing.test";
+import { HAND } from "./page";
 import { BrowserTools } from "./tools";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
@@ -306,7 +308,7 @@ inBrowser("the user and the browser", () => {
 		expect(wide.text).toContain("the whole page");
 	}, 40_000);
 
-	test("the user watches and takes over; the model waits meanwhile", async () => {
+	test("the user watches, clicks and writes", async () => {
 		const { browser } = hand.tabs;
 		const { id, session } = await browser.open(web.at("/draw"));
 		expect(session).toBe(null);
@@ -329,10 +331,6 @@ inBrowser("the user and the browser", () => {
 		await browser.input(id, { type: "text", text: " there" });
 		await until(async () => (await browser.pages()).some((page) => page.title === "hي there"));
 
-		if (page) page.owner = "two";
-		const start = Date.now();
-		expect(await hand.use("act", { action: "click", target: "body" }, hand.context("two"))).toContain("The user has used the page");
-		expect(Date.now() - start).toBeGreaterThan(3_000);
 		await browser.go(id, { url: web.at("/more") });
 		await until(async () => (await browser.pages()).some((page) => page.id === id && page.url.endsWith("/more") && page.back));
 		await browser.go(id, "back");
@@ -341,6 +339,73 @@ inBrowser("the user and the browser", () => {
 		await until(() => !hand.tabs.pages.has(id));
 		expect(await fault(browser.frame(id, 0))).toContain("no longer open");
 	}, 40_000);
+
+	test("the user's first click takes a page: the model's next act waits without an end, hears of it, and goes on by itself", async () => {
+		const usual = { ...HAND };
+		const { browser } = hand.tabs;
+		const click = { type: "mouse", x: 300, y: 300, button: 0, clicks: 1, keys: 0 } as const;
+		const told = "The user has changed something on this page since you last looked";
+		const on = async () => (await browser.pages()).find((page) => page.session === "one")?.hand;
+		const act = async (context = hand.context()) => {
+			const start = Date.now();
+			const said = await hand.use("act", { action: "scroll", text: "down" }, context);
+			return { said, took: Date.now() - start, shown: context.shown };
+		};
+		try {
+			Object.assign(HAND, { rests: 800, writes: 2_500 });
+			await hand.use("open", { url: web.at("/draw") });
+			const page = hand.tabs.current("one");
+			const id = page?.id ?? "";
+			// To move the mouse or to scroll is only looking.
+			await browser.input(id, { ...click, what: "move" });
+			await browser.input(id, { type: "wheel", x: 9, y: 9, dx: 0, dy: 50 });
+			expect(await on()).toBeUndefined();
+
+			for (const what of ["down", "up"] as const) await browser.input(id, { ...click, what });
+			expect(await on()).toBe("user");
+			// A look doesn't wait.
+			expect(await hand.use("read")).toContain(told);
+			expect(await on()).toBe("user");
+			const waited = await act();
+			expect(waited.took).toBeGreaterThan(500);
+			expect(waited.shown).toContain("This goes on when you are done there");
+			expect(await on()).toBeUndefined();
+			expect((await act()).said).not.toContain(told);
+
+			// In a field with text in it they may be thinking.
+			await page?.run("document.querySelector('input').focus(); 1");
+			await browser.input(id, { type: "text", text: "tea" });
+			const thought = await act();
+			expect(thought.said).toContain(told);
+			expect(thought.took).toBeGreaterThan(2_000);
+
+			// A message of theirs gives the page back at once, one that is in the chat and one that waits; what a sub session reports doesn't.
+			Object.assign(HAND, { rests: 30_000, writes: 60_000 });
+			await browser.input(id, { type: "text", text: "x" });
+			const message = (at: number): Item => ({ id: 1, at, type: "message", from: { by: "user" }, text: "Go on", files: [] });
+			hand.host.chats.one = [message(Date.now() + 1_000)];
+			expect((await act()).took).toBeLessThan(10_000);
+			hand.host.chats.one = [message(1)];
+			await browser.input(id, { type: "text", text: "y" });
+			const session = hand.host.list.find((one) => one.id === "one");
+			if (session) session.queued = [{ id: "q", text: "A report", by: "session" }];
+			const going = act();
+			expect(await Promise.race([going, new Promise((done) => setTimeout(done, 1_000, "waits"))])).toBe("waits");
+			session?.queued.push({ id: "r", text: "Go on" });
+			expect((await going).said).toContain(told);
+			if (session) session.queued = [];
+
+			// The user's stop ends the wait.
+			await browser.input(id, { type: "text", text: "z" });
+			const context = hand.context();
+			const stopped = fault(act(context));
+			setTimeout(() => context.stop(), 300);
+			expect(await stopped).toMatch(/stop|abort/i);
+		} finally {
+			Object.assign(HAND, usual);
+			hand.host.chats = {};
+		}
+	}, 60_000);
 
 	test("a session's pages go with it", async () => {
 		await hand.use("open", { url: web.at("/") }, hand.context("two"));

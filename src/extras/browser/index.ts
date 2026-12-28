@@ -256,7 +256,9 @@ export class Tabs {
 		open: async (url, session) => {
 			const to = address(url);
 			const secure = this.host?.sessions().find(({ id }) => id === session)?.asking === "secure";
-			const page = (session && this.current(session)) || (await this.create(session ?? null, secure));
+			const own = session && this.current(session);
+			const page = own || (await this.create(session ?? null, secure));
+			if (own) page.touch();
 			if (session) page.news.push(`The user opened ${to} here, beside the chat.`);
 			page.used = Date.now();
 			page.url = to;
@@ -266,7 +268,7 @@ export class Tabs {
 		close: async (id) => this.pages.get(id)?.close(),
 		go: async (id, to) => {
 			const page = this.page(id);
-			page.used = Date.now();
+			page.touch();
 			if (typeof to === "object") void page.go(address(to.url)).catch(() => {});
 			else if (to === "reload" || to === "stop") await page[to]();
 			else await page.history(to === "back" ? -1 : 1);

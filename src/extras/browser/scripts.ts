@@ -209,6 +209,8 @@ export const SCRIPT = String.raw`(() => {
 		if (at >= 0) return !way.slice(0, at).some((one) => isOther(one, el));
 		return around(el).includes(pressed) && (way.includes(el.closest(USABLE)) || getComputedStyle(el).pointerEvents === "none");
 	}
+	/** Someone is in a field that has text in it. */
+	const writes = () => ((el) => !!el && isField(el) && squeeze(el.isContentEditable ? el.innerText : el.value) !== "")(focus());
 	/** A field that is written into. */
 	const isField = (el) => el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|file|submit|button|reset|image)$/.test(el.type));
 
@@ -403,7 +405,7 @@ export const SCRIPT = String.raw`(() => {
 	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
 	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
 
-	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put, signs, pays, pay, pressed: () => signing.button, sign, unsign };
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put, writes, signs, pays, pay, pressed: () => signing.button, sign, unsign };
 	addEventListener("input", (event) => {
 		const el = event.composedPath()[0];
 		if (el?.type === "password" && el.value && !cardField(el)) globalThis.${BINDING}?.("secret " + el.value);

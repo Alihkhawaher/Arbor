@@ -16,8 +16,8 @@ const QUIET = 4_000;
 const KEPT = 1_000;
 /** The longest side of a picture, in its pixels: services refuse larger ones when there are many in a request. */
 const SIDE = 3_000;
-/** So long after its last touch the user counts as using the page: the model waits. */
-const USING = 5_000;
+/** So long after their last click or key the page is still the user's; longer in a field with text in it, as they may be thinking about the rest. Tests make it short. */
+export const HAND = { rests: 4_000, writes: 20_000 };
 /** Where an element is pressed, across and down: its middle, or beside that when something lies over it, as a tip does. */
 const POINTS = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
 /** Nobody fetches the pictures any more: no new ones are made. */
@@ -136,9 +136,10 @@ export class Page {
 	}
 
 	get info(): BrowserPage {
+		const hand = this.isTheirs ? "user" : this.works ? "model" : undefined;
 		const { at, entries } = this.past;
 		const { password: _, ...offer } = this.offer ?? {};
-		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }) };
+		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1, ...(this.incognito && { incognito: true }), ...(hand && { hand }) };
 	}
 
 	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
@@ -434,6 +435,8 @@ export class Page {
 	/** What went wrong since the model last looked, and what else it should know. */
 	problems(): string[] {
 		const found = this.news.splice(0);
+		if (this.met) found.unshift("The user has changed something on this page since you last looked, so it may not be as you know it.");
+		this.met = false;
 		const names = [...(this.spared.get(siteOf(this.url)) ?? [])];
 		if (names.length) {
 			this.spared.set(siteOf(this.url), null);
@@ -897,24 +900,51 @@ export class Page {
 
 	// What the user sees and does.
 
-	private touched = 0;
+	/** When the user last did something here; whether the page is theirs by that, so that the model waits; and whether it has yet to hear of it. */
+	touched = 0;
+	isTheirs = false;
+	private met = false;
+	private over: NodeJS.Timeout | undefined;
+	private works = false;
 	private hand: BrowserInput[] = [];
 	private handing = false;
 	private held = 0;
 
-	/** The user's hand is on the page now: the model waits, a minute at most. */
-	async free(signal: AbortSignal): Promise<void> {
-		for (const end = Date.now() + 60_000; Date.now() - this.touched < USING; await sleep(200, undefined, { signal })) {
-			if (Date.now() > end) throw new Error("The user is using this page now, so nothing was done. Look at it again later with browser_read.");
-		}
-		if (this.touched) this.news.push("The user has used the page since you last did.");
-		this.touched = 0;
+	/** The user's first click or key takes the page, and each one keeps it for a while. */
+	touch(): void {
+		this.touched = this.used = Date.now();
+		this.met = true;
+		clearTimeout(this.over);
+		this.over = setTimeout(() => void this.rests(this.touched), HAND.rests).unref();
+		if (!this.isTheirs) this.around.changed();
+		this.isTheirs = true;
 	}
 
-	/** In order and one at a time; of the ways of a mouse that weren't sent yet, only the last. */
+	private async rests(touched: number): Promise<void> {
+		const ask = (frame: Frame) => this.call("Runtime.callFunctionOn", { functionDeclaration: "() => arbor.writes()", uniqueContextId: frame.world, returnByValue: true }, 2_000, frame.session);
+		const writes = (await Promise.all([...this.frames.values()].map((frame) => ask(frame).then(({ result }) => result.value === true, () => false)))).some(Boolean);
+		if (this.touched !== touched) return;
+		if (writes) this.over = setTimeout(() => this.release(), HAND.writes - HAND.rests).unref();
+		else this.release();
+	}
+
+	/** The user is done here. */
+	release(): void {
+		clearTimeout(this.over);
+		if (this.isTheirs) this.around.changed();
+		this.isTheirs = false;
+	}
+
+	/** The model is at work here, or no longer. */
+	work(works: boolean): void {
+		this.works = works;
+		this.around.changed();
+	}
+
+	/** In order and one at a time; of the ways of a mouse that weren't sent yet, only the last. To move it, or to scroll, is only looking. */
 	input(input: BrowserInput): void {
 		const isMove = (input?: BrowserInput) => input?.type === "mouse" && input.what === "move";
-		if (!isMove(input)) this.touched = this.used = Date.now();
+		if (!isMove(input) && input.type !== "wheel") this.touch();
 		if (isMove(input) && isMove(this.hand.at(-1))) this.hand.pop();
 		this.hand.push(input);
 		if (!this.handing) void this.handOver();
