@@ -161,7 +161,7 @@ export class Compactor {
 		let from = cutAt(chat, room);
 		let gone = older(from);
 		this.#tried = chat.next;
-		const slides = turn.info().whenFull === "slide";
+		const slides = turn.info().whenFull === "slide" && !turn.info().adviser; // That one can't look anything up.
 		const last = chat.lastSent;
 		const end = last ? `[It is ${last.day}, and the mode is "${last.mode}".]` : "";
 		const said = () => [...(chat.compacted?.said ?? []), ...saidIn(gone)];

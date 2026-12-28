@@ -8,6 +8,7 @@ import {
 	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
+import type { Advisers } from "./adviser";
 import { Bypass } from "./bypass";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { baseOf, makeFolder } from "./folders";
@@ -75,6 +76,7 @@ export class Core {
 	readonly rules: Rules;
 	readonly once: boolean;
 	readonly bypass = new Bypass(this);
+	readonly advisers: Advisers;
 	readonly #talks = new Map<string, Talk>();
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
@@ -90,7 +92,9 @@ export class Core {
 		this.store = new Store(parts.data);
 		this.rules = new Rules(this);
 		this.once = parts.once === true;
-		this.sources = [new SessionTools(this), ...parts.sources];
+		const sessions = new SessionTools(this, parts.findPrivate);
+		this.advisers = sessions.advisers;
+		this.sources = [sessions, ...parts.sources];
 		this.settings = [...SETTINGS, ...parts.sources.flatMap((source) => source.settings ?? [])];
 		this.checkpoints = parts.checkpoints;
 		this.commands = parts.commands;
@@ -301,7 +305,7 @@ export class Core {
 		try {
 			await this.checkpoints.begin?.(folder).catch((error) => console.error(`A new session's folder has no git: ${reason(error)}`));
 			if (this.closing) throw new Error("Arbor is closing.");
-			return this.create({ ...given, folder }, origin, true);
+			return this.create({ ...given, folder }, origin, { own: true });
 		} catch (error) {
 			await this.checkpoints.clear?.(folder).catch(() => {});
 			throw error;
@@ -309,7 +313,7 @@ export class Core {
 	}
 
 	/** `own`: Arbor made its folder, for it alone. */
-	create(given: NewSession, origin: Origin, own = false): SessionInfo {
+	create(given: NewSession, origin: Origin, more: Pick<Kept, "own" | "adviser"> = {}): SessionInfo {
 		const parent = given.parent ? this.info(given.parent) : null;
 		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
 		const project = this.store.projects.get().find(({ id }) => id === projectId);
@@ -325,7 +329,7 @@ export class Core {
 			id: newId(),
 			title: given.title?.trim() ?? "",
 			folder: resolve(folder),
-			...(own && { own }),
+			...more,
 			project: project?.id ?? null,
 			origin,
 			parent: parent?.id ?? null,
@@ -373,7 +377,9 @@ export class Core {
 		if (!lead && talk.owes && parent && (from.by === "user" || (from.by === "session" && from.session === parent))) {
 			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
 			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
-		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		}
+		if (this.store.session(session).adviser) lead = ""; // It answers by its answer alone, and hears nothing of the user's sessions.
+		else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
 		if (from.by === "user") {
 			[talk.heard, talk.resting] = [0, false];
 			talk.wrote?.();
@@ -385,7 +391,6 @@ export class Core {
 		else this.begin(talk);
 	}
 
-	/** Goes on with a turn that failed, without a new message. */
 	/** All that waits goes in at once, also what other sessions sent and the user didn't want for now. */
 	sendNow(id: string) {
 		this.follow();
@@ -401,6 +406,7 @@ export class Core {
 		this.touch(id);
 	}
 
+	/** Goes on with a turn that failed, without a new message. */
 	again(id: string) {
 		this.follow();
 		const talk = this.talk(id);
@@ -549,7 +555,7 @@ export class Core {
 	/** A sub session is at its end: the one that started it waits for its last words. */
 	#report(talk: Talk) {
 		const outcome = talk.ended;
-		const { id, title, parent } = this.store.session(talk.id);
+		const { id, title, parent, adviser } = this.store.session(talk.id);
 		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
 		if (parent && this.store.has(parent) && this.#isForgotten(parent, id)) return;
 		talk.owes = false;
@@ -560,7 +566,8 @@ export class Core {
 			last.length > LONGEST_REPORT ? `${last.slice(0, LONGEST_REPORT)}\n[cut here; read_session gives all of it]` : last;
 		const how = outcome === "done" ? "" : outcome === "stopped" ? "The user stopped it." : `It failed: ${outcome.failed}`;
 		const text = [how, words].filter(Boolean).join("\n\n") || "It ended without a word.";
-		const lead = `Your sub session "${title}" is at its end, and this is its report.`;
+		const lead = adviser ? `This is your adviser's answer (session ${id}). It knows only what you wrote: hold it against what you can see yourself. You can ask on there.`
+			: `Your sub session "${title}" is at its end, and this is its report.`;
 		this.send(parent, { text, files: [] }, { by: "session", session: id }, lead);
 	}
 

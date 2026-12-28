@@ -87,7 +87,7 @@ export interface ToolContext {
 	signal: AbortSignal; // The user's stop.
 	host: Host;
 	output(text: string): void; // Shows more output while it runs.
-	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
+	ask(question: string, options: string[], models?: true): Promise<string | null>; // Asks the user and waits; null when the turn was stopped. `models`: as in `Ask`.
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
 	askUse(use: SecretUse): Promise<boolean>; // For the vault alone, others call `Secrets.take`. False when the turn was stopped.
 	/**

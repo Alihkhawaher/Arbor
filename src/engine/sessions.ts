@@ -1,9 +1,11 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import { type Args, type Asking, type Check, covers, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult, type ToolSource } from "../api";
+import { type Args, type Asking, type Check, covers, type FindPrivate, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult, type ToolSource } from "../api";
+import { ADVISER, Advisers } from "./adviser";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
+import { reason } from "./disk";
 import { lastWords, Log, sentAs } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
@@ -47,9 +49,11 @@ const fine = (words: string, session?: string): ToolResult => ({ ok: true, text:
 export class SessionTools implements ToolSource {
 	readonly #recent = new Map<string, number[]>();
 	readonly #tools: Tool[];
+	readonly advisers: Advisers;
 
-	constructor(private readonly core: Core) {
-		this.#tools = [...this.#make(), core.rules.tool];
+	constructor(private readonly core: Core, find?: FindPrivate) {
+		this.advisers = new Advisers(core, find, (words) => this.#allModels(words), (session) => this.#limit("messages", session, MOST_SENT));
+		this.#tools = [...this.#make(), this.advisers.tool, core.rules.tool];
 	}
 
 	tools(): Tool[] {
@@ -70,7 +74,7 @@ export class SessionTools implements ToolSource {
 
 	/** In Secure only its parent, and what works in its folder. */
 	#sees({ id, folder, asking, parent }: SessionInfo, other: SessionInfo): boolean {
-		return asking !== "secure" || [id, parent].includes(other.id) || isIn(samePath(folder), samePath(other.folder));
+		return asking !== "secure" || [id, parent].includes(other.id) || (other.adviser === true && other.parent === id) || isIn(samePath(folder), samePath(other.folder));
 	}
 
 	/** Whether this session may tell it nothing. The one that started it always hears it. */
@@ -92,6 +96,16 @@ export class SessionTools implements ToolSource {
 		return this.core.info(id);
 	}
 
+	/** When a message is for an adviser: the one it names, or whichever this session has. */
+	#adviser(args: Args, session: SessionInfo): SessionInfo | typeof ADVISER | null {
+		const id = text(args, "session");
+		if (/^\/?advis[eo]r$/i.test(id)) return ADVISER;
+		const to = this.core.store.has(id) ? this.core.info(id) : null;
+		if (!to?.adviser) return null;
+		if (to.parent !== session.id) throw new Error("Not sent: that is the adviser of another session, and its answers go there. Ask your own.");
+		return to;
+	}
+
 	#list({ session }: ToolContext): string {
 		const all = this.core.sessions().filter((one) => !one.recorded && this.#sees(session, one));
 		const shown = all.filter((one, n) => n < MOST_LISTED || one.state !== "idle" || one.id === session.id);
@@ -99,13 +113,24 @@ export class SessionTools implements ToolSource {
 			const what = [
 				one.id === session.id ? "this is you" : STATES[one.state],
 				one.id === session.parent && "started you",
-				one.parent === session.id && "your sub session",
-				this.#isAbove(one, session) && "may do more than you, so you can't write to it",
+				one.parent === session.id && (one.adviser ? "your adviser" : "your sub session"),
+				one.adviser && one.parent !== session.id && "an adviser, which only the session that asked it can write to",
+				!one.adviser && this.#isAbove(one, session) && "may do more than you, so you can't write to it",
 			];
 			return `- ${one.id}: "${line(one.title)}", ${what.filter(Boolean).join(", ")}, last used ${dayOf(one.updated)}, in ${one.folder}`;
 		});
 		const rest = all.length - shown.length;
 		return rows.join("\n") + (rest ? `\n${rest} older ones are not listed.` : "");
+	}
+
+	/** Of all providers, for `/models`. One whose server doesn't answer is named with the reason. */
+	async #allModels(words: string): Promise<string> {
+		const { core } = this;
+		const lists = await Promise.all(core.store.providers.get().map(async ({ id, name }) => {
+			const list = await this.#models(id, words).catch((error) => `Its server gave no list: ${reason(error)}`);
+			return `${name}:\n${list}`;
+		}));
+		return lists.join("\n\n") || "No provider is set up.";
 	}
 
 	async #models(provider: string, words: string): Promise<string> {
@@ -210,6 +235,8 @@ export class SessionTools implements ToolSource {
 					["session", "message"],
 				),
 				check: (args, { session }) => {
+					const adviser = this.#adviser(args, session);
+					if (adviser) return { title: "Ask the adviser", detail: text(args, "message"), inPlan: true, changes: [] };
 					const to = this.#find(text(args, "session"), session);
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");
@@ -227,8 +254,12 @@ export class SessionTools implements ToolSource {
 						throw new Error(`Not sent: that session is in ${NAMES[to.asking]} and may do more than this one, which is in ${NAMES[session.asking]}. If it has to know, tell the user, who can write there.`);
 					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan };
 				},
-				run: async (args, { session }) => {
+				run: async (args, context) => {
+					const { session } = context;
 					const id = text(args, "session");
+					const adviser = this.#adviser(args, session);
+					// From a chat that began before there was `/advisor` as a tool, the command may stand before the question.
+					if (adviser) return this.advisers.ask(context, text(args, "message").replace(/^\/advis[eo]r\b\s*/i, ""), adviser === ADVISER ? undefined : adviser);
 					this.#limit("messages", session.id, MOST_SENT);
 					const { state } = core.info(id);
 					core.send(id, { text: text(args, "message"), files: [] }, { by: "session", session: session.id });

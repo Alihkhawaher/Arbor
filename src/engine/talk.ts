@@ -60,6 +60,8 @@ export class Talk {
 	scale = 1;
 	/** Tools the user was told about: they came after this chat began. */
 	readonly told = new Set<string>();
+	/** The agent has read what may go to an adviser. */
+	advised = false;
 	/** What the user was told about hooks, and the files they said no to. */
 	readonly toldOfHooks = new Set<string>();
 	/** How often in a row a hook had the model go on at its end. A wake doesn't begin that anew, only the user's own message. */

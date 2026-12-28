@@ -22,6 +22,10 @@ export const SETTINGS: Setting[] = [
 		help: "So much of its newest part stays word for word, at most half of the room, and the server reads it anew. 0: by how fast it reads. Each session can have its own.",
 	},
 	{
+		key: OWN.adviser, page: "Models", label: "Adviser", kind: { type: "model" }, default: "",
+		help: "A stronger model that your agents ask when they are stuck, or when you write /advisor. It gets the question and nothing else, so it learns less than a session's own model. Empty: you are asked at the first question.",
+	},
+	{
 		key: OWN.folder, page: "Sessions", label: "Folder for new sessions", kind: { type: "folder" }, default: "",
 		help: "A new session without a project gets a folder of its own in it, named after its first words. Empty: the folder \"Arbor\" in your own one.",
 	},

@@ -126,8 +126,31 @@ A message that waited when Arbor closed asks more for the same reason, also when
 agent runs can write such a file, too, and read whatever Arbor could sign it with. Taken back into the message box and sent again, it is the
 user's.
 
-In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
+In Plan mode a session sends messages only to its parent, to its adviser and to sessions that plan too. Otherwise another one would make its
 changes.
+
+## An adviser
+
+`/advisor` and a question has the agent ask a stronger model. The agent can do that by itself, too, when a decision is hard to take back or two tries
+have failed. The adviser is a session of its own below the one that asks, without tools, rules or a folder of yours: it gets the day and what was written to
+it. So it learns less than the session's own model does, but what the agent writes, it reads.
+
+- **Which model** it is says one setting for all sessions (*Models*, *Adviser*). While it is empty, the first question brings up your models; what you
+  choose is kept, and the question goes out. `/advisor provider/model question` asks another one, for this question only.
+- **You write to your agent, not to the adviser.** The agent makes a question of it that can be understood without the chat. The answer comes back
+  as a message, and the agent holds it against what it sees. A session has one adviser for each model, which remembers what it was asked. What you write in
+  the adviser's own chat stays there, and nothing looks through it first.
+- **Before its first question** the agent gets the question back with what may go out: no names, addresses or keys, but a stand-in for each. It reads
+  that again when its chat was made shorter or Arbor was started anew.
+- **Every question of an agent is looked through** for what is in the vault and what has the shape of a key or an address. What is found is told
+  to the agent without its value, and nothing is sent. The agent puts in a stand-in and sends again; you aren't asked. No search finds everything.
+- Your hooks don't run in an adviser's session, as what one adds would go out.
+
+## Commands
+
+What can follow a slash is one list for the message box and the terminal. `/help`, `/models` and `/advisor` are for the agent as well, by its tool `arbor`.
+The others, such as `/permission` and `/rewind`, are yours alone: an agent that wants one hears that it has to ask you. In a chat that began before that tool was
+there the agent asks its adviser by `send_to_session`, until the chat is made shorter; Arbor tells it so when your message speaks of `/advisor`.
 
 ## Deleting
 

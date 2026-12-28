@@ -12,6 +12,7 @@ import { chatSize, Compactor, isFull, roomForResults } from "./compact";
 import { cutWord } from "./slide";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
+import { ADVISES, GIVES } from "./adviser";
 import { Hooks } from "./hooks";
 import { type AnswerEntry, type Entry, INTERRUPTED, isUsers, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
@@ -87,9 +88,9 @@ export class Turn {
 	#isLoose = false; // An answer, calls or a hook at the end run, which may be broken off for it.
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
-	/** Notes that came while an answer was written: they stand behind it in the log. */
 	/** The note about a server that doesn't answer yet, and what it said last. */
 	#retry: { id: number; said: string } | null = null;
+	/** Notes that came while an answer was written: they stand behind it in the log. */
 	#notes: { level: NoteItem["level"]; text: string; more: Way & { provider?: string } }[] | null = null;
 
 	/** The chat is to be made shorter at the next step. */
@@ -325,6 +326,7 @@ export class Turn {
 		const { chat } = this;
 		const now = { mode: this.info().mode, day: dayOf(Date.now()) };
 		const isBroken = chat.messages().at(-1)?.role === "model";
+		if (this.info().adviser) return isBroken ? this.nudge(BROKE_OFF, now) : undefined;
 		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: this.#cutAtRest() });
 		if (text) this.nudge(text, now);
 	}
@@ -433,6 +435,7 @@ export class Turn {
 	/** Keeps the files as they are now, for the way back to this message. */
 	async #copy(item: number) {
 		this.copies.push(item);
+		if (this.info().adviser) return; // It changes none.
 		const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
 			this.check();
 			return `The files as they are now could not be kept: ${reason(error)}`;
@@ -451,7 +454,11 @@ export class Turn {
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
 		talk.foreign ||= foreign && !blocked;
 		talk.outside ||= queued.outside === true && !blocked;
-		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead: [this.#cutAtRest(), lead].filter(Boolean).join(" ") });
+		const { head } = this.chat;
+		const ofAdviser = isUsers(from) && !foreign ? core.advisers.lead(message.text, !head || head.tools.some(({ name }) => name === GIVES)) : "";
+		// An adviser gets the words and the day: no name of a session, no path.
+		const sent = info.adviser ? messageText(message.text, files.map((file) => basename(file)), { day, mode: info.mode, before: { day: "", ...before, mode: info.mode }, from: { by: "user" }, title: "", lead: "" })
+			: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead: [this.#cutAtRest(), lead, ofAdviser].filter(Boolean).join(" ") });
 		const id = this.number();
 		this.add({
 			t: "message",
@@ -521,6 +528,7 @@ export class Turn {
 
 	/** The tools there are now, and what every request begins with, if the chat has nothing yet. */
 	async #prepare() {
+		if (this.info().adviser) return this.chat.head ? undefined : this.newHead();
 		await untilStop(Promise.all(this.core.sources.map((source) => this.#ready(source))), this.signal);
 		const info = this.info();
 		const names = new Set<string>();
@@ -555,6 +563,8 @@ export class Turn {
 
 	async newHead() {
 		const info = this.info();
+		this.talk.advised = false; // What it read of that is in the part that goes.
+		if (info.adviser) return this.chat.add({ t: "head", id: this.chat.next, system: ADVISES, rules: "", tools: [] });
 		const rules = readRules(String(this.core.setting("rules.own")), info.folder);
 		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
 		const more = await untilStop(Promise.all(asked), this.signal);

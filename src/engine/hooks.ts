@@ -257,6 +257,7 @@ export class Hooks {
 	async load() {
 		if (this.loaded) return;
 		this.loaded = true;
+		if (this.turn.info().adviser) return; // What one adds would go to the adviser.
 		const open: HookFile[] = [];
 		const files = this.#files();
 		if (files.length) await this.#findShell();

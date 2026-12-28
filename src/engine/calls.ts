@@ -161,8 +161,8 @@ export class Calls {
 			output: (text) => {
 				if (talk.isLive(item) && !signal.aborted) talk.more(item, text);
 			},
-			ask: async (question, options) => {
-				const answer = await this.wait(item, { type: "question", question, options });
+			ask: async (question, options, models) => {
+				const answer = await this.wait(item, { type: "question", question, options, ...(models && { models }) });
 				return answer?.type === "question" ? answer.text : null;
 			},
 			askSecret: async (name, why) => {
