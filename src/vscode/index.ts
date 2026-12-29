@@ -63,7 +63,7 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 			const move = () => moveOver({ data, old: from, storage, setting, documents: () => documentFolders(), parts });
 			void tell(move, () => tabs.open({ page: "schedules" }))
 				.catch((error) => vscode.window.showErrorMessage(`Arbor could not move your old data over: ${words(error)}`))
-				.then(() => welcome(context, known));
+				.then(() => welcome(context, known, tabs));
 		})
 		.catch((error) => vscode.window.showErrorMessage(`Arbor could not start: ${words(error)}`));
 }
@@ -75,11 +75,11 @@ export async function deactivate(): Promise<void> {
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Once, for a new user: the example. */
-async function welcome({ globalState, extension }: vscode.ExtensionContext, known: Known): Promise<void> {
+/** Once, for a new user: the example. On a slow computer a page may be open by now: nothing comes in front of it, and not at the next start either. */
+async function welcome({ globalState, extension }: vscode.ExtensionContext, known: Known, tabs: Tabs): Promise<void> {
 	if (globalState.get("welcomed")) return;
 	await globalState.update("welcomed", true);
-	if (known.sessions.size) return;
+	if (known.sessions.size || tabs.some) return;
 	await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${extension.id}#example`);
 }
 

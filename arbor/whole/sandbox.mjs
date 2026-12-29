@@ -19,16 +19,16 @@ import { startServer } from "./server.mjs"
 import { flat, stepsIn } from "./steps.mjs"
 import { nobodysHome, OUT, VM_SIGN, World } from "./world.mjs"
 
-/** After so long it ends, whatever it is at. */
-const MOST = 290_000
 const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" }, "throwaway-vm": { type: "boolean" } } })
+/** After so long it ends, whatever it is at. A Windows that is minutes old is slow. */
+const MOST = given.vsix ? 290_000 : 420_000
 const here = import.meta.dirname
 
 if (given.pack) {
 	const to = join(resolve(given.pack), "whole")
 	mkdirSync(to, { recursive: true })
 	copyFileSync(process.execPath, join(to, "../node.exe"))
-	for (const file of ["sandbox.mjs", "steps.mjs", "code.mjs", "page.mjs", "hand.mjs", "world.mjs", "server.mjs", "calls.mjs", "desktop.ps1"]) copyFileSync(join(here, file), join(to, file))
+	for (const file of ["sandbox.mjs", "steps.mjs", "times.mjs", "code.mjs", "page.mjs", "hand.mjs", "world.mjs", "server.mjs", "calls.mjs", "desktop.ps1"]) copyFileSync(join(here, file), join(to, file))
 	console.log(`Packed into ${resolve(given.pack)}`)
 	process.exit(0)
 }
@@ -97,10 +97,10 @@ const shot = async (name) => {
 	const file = `${String(count.pictures + 1).padStart(2, "0")}-${name}.png`
 	await code.window?.picture(join(out, file)).then(() => count.pictures++, (error) => console.log(error.message))
 }
-const step = async (name, work) => {
+const step = async (name, work, most = 80_000) => {
 	at = name
 	const [ok, note] = await Promise.race([
-		Promise.resolve().then(work).then((note) => [true, note], (error) => [false, error.message]), wait(80_000).then(() => [false, "nothing came of it in 80 s"]),
+		Promise.resolve().then(work).then((note) => [true, note], (error) => [false, error.message]), wait(most).then(() => [false, `nothing came of it in ${most / 1000} s`]),
 	])
 	line(ok, name, note)
 	if (!ok && code?.window && code.child?.exitCode === null) {
@@ -110,7 +110,7 @@ const step = async (name, work) => {
 	}
 	return ok
 }
-const needs = async (name, work) => { if (!(await step(name, work))) throw new Error("without this the rest can't be tried") }
+const needs = async (name, work, most) => { if (!(await step(name, work, most))) throw new Error("without this the rest can't be tried") }
 
 try {
 	await needs("VS Code is there", () => (must(exe, `in none of ${places.join(", ")}`), JSON.parse(readFileSync([join(exe, "resources/app/package.json"), ...readdirSync(exe).map((one) => join(exe, one, "resources/app/package.json"))].find((file) => existsSync(file)), "utf8")).version))
@@ -136,7 +136,12 @@ try {
 		await code.bar()
 		return me.first()
 	})
-	await needs("The server by its address and key, and the first message with its answer", me.connect)
+	// Models that come late are a fault for a new user, but no reason to leave out the rest.
+	const late = (seconds, times) => {
+		line(seconds !== null && seconds <= 10, "The models are there within 10 s of the key", seconds === null ? "they never came" : `after ${seconds} s`)
+		for (const text of times) (appendFileSync(report, `      ${flat(text)}\r\n`), console.log(`      ${flat(text)}`))
+	}
+	await needs("The server by its address and key, and the first message with its answer", () => me.connect(inSandbox ? 60_000 : 20_000, late), inSandbox ? 140_000 : 80_000)
 	/** Of the session that is open, whatever else is in the folder for new ones. */
 	const ownFolder = async (git) => {
 		const folder = me.folder(), text = flat(await me.page.text()), told = await code.told(), says = /There is no git repository here, so a restore brings back only files/.test(text)
