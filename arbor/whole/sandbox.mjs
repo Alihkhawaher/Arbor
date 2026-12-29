@@ -156,21 +156,34 @@ try {
 	await step("/advisor: the agent asks the model that was chosen, which gets the question alone", me.adviser)
 	await step("Send now takes in what waits", me.sendNow)
 	await step("A picture in the message box goes to the model", async () => (await me.paste(), await shot("pasted"), me.sendPicture()))
+	/** The session in Bypass, open. After a WRONG step its tab is closed, and it may still wait for an answer. */
+	const list = "Write an old list"
+	const again = async () => {
+		if (await me.page.text().then((text) => text.includes(list), () => false)) return
+		await code.press(list, { most: 20_000 })
+		me.page = await code.shows(list)
+		// The question is drawn a moment after the chat. A message that is sent before would be its answer.
+		if (!(await until("a question", () => me.page.has(".ask button", /^Reject/), 3000).catch(() => false))) return
+		await me.page.click(".ask button", /^Reject/)
+		await wait(500)
+		await until("the end of the turn", async () => !(await me.page.has("button", WORDS.stop)), 20_000)
+	}
 	await step("Bypass: a delete goes into the recycle bin without a question", async () => {
 		await me.bypass()
-		const asked = await me.tell("Write an old list", [{ calls: [call("write_file", { file_path: "made-up-old.txt", content: "old\n" })] }, { calls: [call("delete_file", { file_path: "made-up-old.txt" })] }], "The old list is gone.")
+		const asked = await me.tell(list, [{ calls: [call("write_file", { file_path: "made-up-old.txt", content: "old\n" })] }, { calls: [call("delete_file", { file_path: "made-up-old.txt" })] }], "The old list is gone.")
 		w.project = me.folder()
 		const [there, binned] = [existsSync(join(w.project, "made-up-old.txt")), await w.takeFromBin("made-up-old.txt")]
 		await shot("bypass")
 		must(!asked.length && !there && binned === 1, { asked, there, binned, said: me.result() })
 	})
 	await step("Bypass: what is gone for good asks", async () => {
+		await again()
 		// Nothing has this name, so it would delete nothing even if it ran.
 		const words = await me.answered("Forget the old key", [{ calls: [run("reg delete HKCU\\Software\\Made-up-hats-of-nobody /f")] }], "It stays.", /^Reject/, "for-good")
 		return words.slice(0, 250)
 	})
-	await step("The agent shows a picture and a page in the chat", me.shown)
-	await step("The chat is saved as a file", () => me.save(join(out, "made-up-chat.md"), ["Show me both", "There they are."]))
+	const shown = await step("The agent shows a picture and a page in the chat", async () => (await again(), me.shown()))
+	await step("The chat is saved as a file", async () => (await again(), me.save(join(out, "made-up-chat.md"), shown ? ["Show me both", "There they are."] : [list])))
 	await step("The browser: an address loads, and the page is silent", async () => {
 		const page = await me.opened("Arbor: Browser", (one) => one.has("textbox", "Address"))
 		await page.fill("Address", `${w.server.origin}/site`)
@@ -200,16 +213,18 @@ try {
 		await until("it is taken", () => me.checked("Basic", page), 5000)
 	})
 	await needs(`VS Code started again${!early && hasGit ? ", now with Git" : ""}: the sessions are there`, async () => {
+		// Only what is there before: a step that went WRONG may have made none.
+		const before = await code.rows(), wanted = ["Tell a slow story", list].filter((name) => before.some((row) => row.includes(name)))
+		must(wanted.length, before)
 		await code.quit()
 		path = whole
 		await code.start()
 		await code.bar()
-		const wanted = ["Tell a slow story", "Write an old list"]
 		return (await until("the sessions in the side bar", async () => { const rows = await code.rows(); return wanted.every((name) => rows.some((row) => row.includes(name))) && rows }, 30_000)).length + " rows"
 	})
 	await step("The session is still in Bypass, and its chat is whole", async () => {
-		await code.press("Write an old list", { most: 20_000 })
-		me.page = await code.shows("There they are.")
+		await code.press(list, { most: 20_000 })
+		me.page = await code.shows(shown ? "There they are." : list)
 		await until("Bypass", () => me.checked(WORDS.bypass), 5000)
 		await shot("after-the-restart")
 	})
