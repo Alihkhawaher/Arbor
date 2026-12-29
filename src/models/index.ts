@@ -24,7 +24,7 @@ import { plan } from "./plan";
 import { responses } from "./responses";
 import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
-import { Target } from "./target";
+import { originOf, Target } from "./target";
 
 const MB = 1_000_000;
 /** The levels as the user reads them. */
@@ -159,7 +159,7 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 	}
 
 	return {
-		known, close: () => Object.values(plans).forEach(({ close }) => close()),
+		known, origin: originOf, close: () => Object.values(plans).forEach(({ close }) => close()),
 		async list(server, signal): Promise<ModelInfo[]> {
 			const models = await (planOf(server)?.list(server, signal) ?? asked(server, signal, listOf));
 			return models.map((model) => ({ ...model, thinking: leftOf(server, model) }));

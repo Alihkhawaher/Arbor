@@ -623,9 +623,9 @@ test("a new session has the model the user chose last, else the first that can u
 });
 
 /** Two windows, and a vault that takes its time: it looks at once and answers late (`early`), or looks only then. */
-async function slowVault(early: boolean) {
+async function slowVault(early: boolean, secretFields = ["key", "more"]) {
 	const field = { help: "", default: "", choices: [], required: false };
-	const fields = [{ ...field, key: "url", label: "Address", secret: false }, ...["key", "more"].map((key) => ({ ...field, key, label: key, secret: true }))];
+	const fields = [{ ...field, key: "url", label: "Address", secret: false }, ...secretFields.map((key) => ({ ...field, key, label: key, secret: true }))];
 	const made = madeUpModels([]);
 	const models = { ...made, known: [...made.known, { id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields }] };
 	const vault = new Map<string, string>();
@@ -841,6 +841,53 @@ test("an address without its protocol is read as the models read it: another com
 		await move(from, "k-1");
 		for (const to of others) expect([to, await move(to)]).toEqual([to, "k-1"]);
 	}
+});
+
+test("a sync writes a server's key for the address it was listed with, in one step, and takes it away without the server", async () => {
+	const { here, there, vault, save, pair } = await slowVault(false, ["key"]);
+	const NO = "Its server was changed meanwhile. Sync again.";
+	const row = async ({ host }: Kit = here) => (await host.keyed()).find(({ id }) => id === "mine");
+	const put = (value: string | null, address = "https://one.example", { host }: Kit = here) =>
+		host.setKey("mine", address, value !== null, () => void (value === null ? vault.delete("provider/mine/key") : vault.set("provider/mine/key", value)));
+	expect(await row()).toEqual({ id: "mine", address: "https://one.example", has: true, strange: false });
+	await put("synced");
+	expect([await pair(here), await pair(there)]).toEqual(["one synced", "one synced"]); // At once, in both windows.
+	await put(null);
+	expect([await pair(here), (await row())?.has, vault.size]).toEqual(["one -", false, 0]);
+	await put("synced");
+	expect([await pair(here), (await row())?.strange]).toEqual(["one synced", false]);
+	// Another address by now, whoever changed it: nothing is written.
+	await fails(put("other", "https://two.example"), NO);
+	await save(there, "two", "key-of-two");
+	await fails(put("other"), NO);
+	expect([await pair(here), [...vault.values()]]).toEqual(["two key-of-two", ["key-of-two"]]);
+	byHand(here, (one) => ({ ...one, ...at("three") }));
+	expect(await row()).toEqual({ id: "mine", address: "https://three.example", has: true, strange: true });
+	await fails(put("other", "https://three.example"), NO);
+	await fails(pair(here), "so it wasn't sent to https://three.example");
+	// What fails while it writes leaves the server as it was.
+	await save(here, "three", "key-of-three");
+	await fails(here.host.setKey("mine", "https://three.example", false, () => { throw new Error("It broke."); }), "It broke.");
+	expect(await pair(here)).toBe("three key-of-three");
+	await here.backend.removeProvider("mine");
+	await fails(put("other", "https://three.example"), NO);
+	expect(vault.size).toBe(0);
+});
+
+test("a sync has no server whose key may be one half of two, or that has none, and writes no key to it", async () => {
+	for (const fields of [["key", "more"], ["more"], []]) {
+		const { here, vault } = await slowVault(false, fields);
+		if (!fields.includes("key")) byHand(here, (row) => ({ ...row, secrets: [] }));
+		const before = [...vault];
+		expect([fields, await here.host.keyed()]).toEqual([fields, []]);
+		for (const has of [true, false]) await fails(here.host.setKey("mine", "https://one.example", has, () => vault.clear()), "Sync again.");
+		expect([...vault]).toEqual(before);
+	}
+	// A second secret that its kind doesn't know, from the file.
+	const { here } = await slowVault(false, ["key"]);
+	expect((await here.host.keyed()).length).toBe(1);
+	byHand(here, (row) => ({ ...row, secrets: ["key", "secretKey"] }));
+	expect(await here.host.keyed()).toEqual([]);
 });
 
 test("where a field makes the address, another region or resource doesn't get the key, and another project keeps it", async () => {

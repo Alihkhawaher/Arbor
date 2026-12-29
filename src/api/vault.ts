@@ -48,6 +48,18 @@ export interface Vault {
 	log(before: number | null, name?: string): Promise<VaultUse[]>; // The newest first, 200 at most; of one entry, or of all.
 }
 
+/**
+ * The sync with the Windows app, which shows what would change and asks. For the vault's page only: no tool, command, setting or hook reaches
+ * it. `can` false: `why` says what it would need. `now`: the one that runs, with the number that the Windows app shows, too, once it has one.
+ * `last`: what came of the last one, until the next, or for ten minutes. Each change is told as one of the "vault".
+ */
+export interface VaultSync {
+	state(): Promise<{ can: boolean; why: string; now: { step: "starts" | "asks" | "works"; number: string } | null;
+		last: { says: string; bad: boolean; failed: { label: string; why: string }[] } | null }>;
+	start(): Promise<void>; // Comes back at once, as does `cancel`.
+	cancel(): Promise<void>; // With none running it forgets `last`: for the page, when it is left.
+}
+
 /** What the vault asks the user before a use: only what Arbor knows by itself, no word of a model. And no model, tool or hook sees it. */
 export interface SecretUse {
 	name: string; label: string; kind: SecretKind;

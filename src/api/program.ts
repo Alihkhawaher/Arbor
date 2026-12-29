@@ -12,7 +12,7 @@ import type { Privacy } from "./privacy";
 import type { Setting, SettingValue } from "./settings";
 import type { Asking, ContextUse, Message, NewSession, Origin, Project, SessionChange, SessionInfo, Total } from "./session";
 import type { Stayed } from "./tools";
-import type { Vault } from "./vault";
+import type { Vault, VaultSync } from "./vault";
 
 export interface Program {
 	listen(hear: (event: Event) => void): () => void; // Until the function it returns is called.
@@ -20,7 +20,7 @@ export interface Program {
 	shell: Shell; // `src/vscode` and `src/cli`, each its own; one for each page.
 	workspace: Workspace; files: Files; privacy: Privacy; // `src/tools`
 	mcp: McpServers; // `src/connect`
-	vault: Vault; connectors: Connectors; // `src/connect`
+	vault: Vault; vaultSync: VaultSync; connectors: Connectors; // `src/connect`
 	memory: Memory; browser: Browser; schedules: Schedules; notices: Notices; // `src/extras`
 }
 

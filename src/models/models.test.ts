@@ -285,6 +285,24 @@ for (const { known, id, bytes, type = "text/event-stream", path, rest } of FORMA
 
 // ---- What goes wrong --------------------------------------------------------------------------------------------------
 
+test("where the requests of each provider go to, as every program would write it", () => {
+	const at = (known: string, values: Record<string, string> = {}) => models().origin({ id: "one", name: "One", known, values, secrets: [] });
+	expect([at("openai"), at("openai", { url: "https://API.openai.com:443/v1/" }), at("anthropic")]).toEqual(["https://api.openai.com", "https://api.openai.com", "https://api.anthropic.com"]);
+	expect([at("llamacpp"), at("custom", { url: "box:8080" }), at("custom", { url: "Shop.Example/v1" })]).toEqual(["http://localhost:8080", "http://box:8080", "https://shop.example"]);
+	expect([at("bedrock"), at("bedrock", { region: "eu-west-1" })]).toEqual(["https://bedrock-runtime.us-east-1.amazonaws.com", "https://bedrock-runtime.eu-west-1.amazonaws.com"]);
+	expect([at("custom"), at("custom", { url: "ftp://a" }), at("azure"), at("bedrock", { region: "a.example/" }), at("claude-plan"), at("chatgpt-plan"), at("nobody")]).toEqual(Array(7).fill(null));
+});
+
+test("a kind that one signs in to with an account has no address and no key, and every other one has both", () => {
+	const values = { url: "https://made.up/v1", resource: "made-up", project: "made-up" };
+	const { known, origin } = models();
+	const without = known.filter(({ id }) => origin({ id: "one", name: "One", known: id, values, secrets: [] }) === null).map(({ id }) => id);
+	expect(without).toEqual(["claude-plan", "chatgpt-plan"]);
+	expect(known.filter(({ fields }) => !fields.some(({ key, secret }) => secret && key === "key")).map(({ id }) => id)).toEqual(without);
+	// Only these have more than one secret: the sync leaves them out.
+	expect(known.filter(({ fields }) => fields.filter(({ secret }) => secret).length > 1).map(({ id }) => id)).toEqual(["bedrock"]);
+});
+
 test("each failure has its kind, and no message holds the key", async () => {
 	const said = (kind: string, status: number, error: Json, known = "openai", headers = {}) =>
 		({ kind, status, error, known, headers });
