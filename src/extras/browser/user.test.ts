@@ -366,6 +366,30 @@ inBrowser("the user and the browser", () => {
 		}
 	}, 40_000);
 
+	test("pictures that nobody wants any more aren't begun again, though their start was refused", async () => {
+		const { browser } = hand.tabs;
+		const { id } = await browser.open(web.at("/more"));
+		const page = hand.tabs.pages.get(id)!;
+		await until(async () => (await browser.pages()).find((one) => one.id === id && !one.loading && one.title === "Made up"));
+		const { call } = page["browser"];
+		let starts = 0;
+		page["browser"].call = function (...asked) {
+			return asked[1] === "Page.startScreencast" && !starts++ ? Promise.reject(new Error("Not attached to an active page")) : call.apply(this, asked);
+		};
+		try {
+			await browser.frame(id, 0);
+			page["film"](false);
+			await new Promise((done) => setTimeout(done, 700));
+			expect(starts).toBe(1);
+			expect(page["picture"]).toBe(null);
+			// Whoever looks again gets them.
+			expect(await until(() => browser.frame(id, 0))).toBeTruthy();
+		} finally {
+			page["browser"].call = call;
+			await browser.close(id);
+		}
+	}, 40_000);
+
 	test("the user's first click takes a page: the model's next act waits without an end, hears of it, and goes on by itself", async () => {
 		const usual = { ...HAND };
 		const { browser } = hand.tabs;
