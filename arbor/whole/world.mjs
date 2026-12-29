@@ -11,6 +11,10 @@ import { startServer } from "./server.mjs"
 const ROOT = resolve(import.meta.dirname, "../..")
 /** Ignored by git: everything of a run is in here. */
 export const OUT = join(ROOT, ".tools/whole")
+/** Somebody puts this file into a VM that is thrown away after the try-out. No script makes it. */
+export const VM_SIGN = "C:\\arbor-test-vm.txt"
+/** Whether the real home may be used: in Windows' sandbox, or in a VM with both signs. */
+export const nobodysHome = (user, asked, sign) => user === "WDAGUtilityAccount" || (asked === true && sign === true)
 /** The process ids of every Arbor that was started. */
 export const started = []
 const PARTS = ["models", "engine", "tools", "connect", "extras"]
