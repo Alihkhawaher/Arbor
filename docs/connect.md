@@ -116,7 +116,8 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
 - **The key** is kept by the system: on Windows sealed for this user, on macOS in the keychain, on Linux in the desktop's keyring;
   where there is none, in a file that only the user can read. So the extension and the terminal share one vault. A key that can't be
   read is an error and never a reason to make a new one. Windows seals it through its own PowerShell, also where a company's policy
-  holds that to its own commands. Where PowerShell is forbidden altogether nothing is kept, and the error says so.
+  holds that to its own commands. One start of it makes the seal and looks that it opens again. Where PowerShell is
+  forbidden altogether nothing is kept, and the error says so.
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.

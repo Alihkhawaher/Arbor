@@ -409,46 +409,105 @@ for (const system of ["darwin", "linux"])
 	expect([...kept.values()]).toEqual([key.toString("base64")]);
 	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
 	expect(seen.join()).not.toContain(key.toString("base64"));
+	expect(seen).toHaveLength(2); // It is put there and looked at once.
 	expect((await vaultKey(file, false, system, run)).equals(key)).toBe(true);
 	// Locked: no new key takes its place.
 	const error = await vaultKey(file, true, system, async () => ({ code: 1, out: "" })).catch(String);
 	expect(error).toContain("Is it locked?");
 });
 
+/** A made-up PowerShell: its seal is the key turned around. `held`: a policy keeps .NET from it. `spoils`: its seal opens to something else. */
+function madeUpWindows({ held = false, spoils = false } = {}) {
+	const starts: string[] = [];
+	const turned = (bytes: Buffer) => Buffer.from(bytes).reverse();
+	const lettersOf = (bytes: Buffer) => Array.from(new Uint16Array(new Uint8Array(bytes).buffer)).join(" ");
+	const run: Run = async (_program, args, input) => {
+		const [code, given] = [args.at(-1)!, input.trim()];
+		expect(code).not.toContain(given);
+		const [isDotnet, seals] = [code.includes("ProtectedData"), /::Protect\(|-AsPlainText/.test(code)];
+		starts.push(`${seals ? "seal" : "open"}${isDotnet ? "" : " by commands"}`);
+		if (isDotnet && held) return { code: 1, out: "" };
+		if (seals && spoils) return { code: 3, out: "" };
+		if (isDotnet) return { code: 0, out: turned(Buffer.from(given, "base64")).toString("base64") };
+		if (seals) return { code: 0, out: turned(Buffer.from(new Uint16Array(given.split(" ").map(Number)).buffer)).toString("hex") };
+		return { code: 0, out: lettersOf(turned(Buffer.from(given, "hex"))) };
+	};
+	return { run, starts };
+}
+
+test("Windows: the first use starts PowerShell once, and so does each one after it", async () => {
+	const file = join(folder(), "vault-key.json");
+	const { run, starts } = madeUpWindows();
+	const key = await vaultKey(file, true, "win32", run);
+	expect(starts).toEqual(["seal"]);
+	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
+	expect((await vaultKey(file, false, "win32", run)).equals(key)).toBe(true);
+	expect(starts).toEqual(["seal", "open"]);
+	// Where a policy holds it to its own commands, those come after the usual way has failed.
+	const other = join(folder(), "vault-key.json");
+	const held = madeUpWindows({ held: true });
+	const second = await vaultKey(other, true, "win32", held.run);
+	expect(held.starts).toEqual(["seal", "seal by commands"]);
+	expect((await vaultKey(other, false, "win32", held.run)).equals(second)).toBe(true);
+	expect(held.starts.slice(2)).toEqual(["open", "open by commands"]);
+});
+
+test("Windows: two programs that begin at the same time have one key, and only the later one opens it", async () => {
+	const file = join(folder(), "vault-key.json");
+	const { run, starts } = madeUpWindows();
+	const keys = await Promise.all([1, 2].map(() => vaultKey(file, true, "win32", run)));
+	expect(keys[0].equals(keys[1])).toBe(true);
+	expect(starts).toEqual(["seal", "seal", "open"]);
+	expect(readdirSync(join(file, ".."))).toEqual(["vault-key.json"]);
+});
+
 test("Windows: a key that can't be sealed is no reason to leave it in the open; it is tried again", async () => {
 	const file = join(folder(), "vault-key.json");
 	const said = await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String);
-	for (const words of ["nothing was kept", "Try again", "has to allow powershell.exe"]) expect(said).toContain(words);
-	expect(existsSync(file)).toBe(false);
+	for (const words of ["nothing was kept", "ended with 1", "Try again", "has to allow powershell.exe"]) expect(said).toContain(words);
+	expect(await vaultKey(file, true, "win32", async () => ({ code: null, out: "" })).catch(String)).toContain("couldn't be started");
 	// A seal that opens to something else, or not at all, never gets into the file: it would fail at each start.
-	for (const opened of [{ code: 0, out: "AAAA" }, { code: 1, out: "" }]) {
-		const run: Run = async (_program, args) => (
-			/Unprotect|GetNetworkCredential/.test(args.at(-1)!) ? opened : { code: 0, out: "c2VhbA==" }
-		);
-		expect(await vaultKey(file, true, "win32", run).catch(String)).toContain("doesn't open it again");
-		expect(readdirSync(join(file, ".."))).toEqual([]);
-	}
-	const back: Run = async (_program, _args, input) => ({ code: 0, out: input.trim() });
-	expect((await vaultKey(file, true, "win32", back)).length).toBe(32);
+	for (const held of [false, true])
+		expect(await vaultKey(file, true, "win32", madeUpWindows({ held, spoils: true }).run).catch(String)).toContain("doesn't open it again");
+	expect(readdirSync(join(file, ".."))).toEqual([]);
+	expect((await vaultKey(file, true, "win32", madeUpWindows().run)).length).toBe(32);
 });
 
 test.if(process.platform === "win32")("Windows: the key is sealed also where PowerShell is held to its own commands", async () => {
 	/** As a company's policy does it, but only for these processes. */
-	const held: Run = (program, args, input) => new Promise((done) => {
-		const code = `$ExecutionContext.SessionState.LanguageMode='ConstrainedLanguage';${args.at(-1)}`;
+	let starts = 0;
+	const ends: number[] = [];
+	const real = (change: (code: string) => string): Run => (program, args, input) => new Promise((done) => {
+		starts++;
+		const code = change(args.at(-1)!);
 		const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
 		const child = execFile(program, [...args.slice(0, -1), code], { env, windowsHide: true }, (error, out) => {
-			done({ code: error ? 1 : 0, out: out.trim() });
+			ends.push(error ? Number(error.code) : 0);
+			done({ code: ends.at(-1)!, out: out.trim() });
 		});
 		child.stdin!.end(input);
 	});
+	const hold = (code: string) => `$ExecutionContext.SessionState.LanguageMode='ConstrainedLanguage';${code}`;
+	const held = real(hold);
 	const file = join(folder(), "vault-key.json");
 	const key = await vaultKey(file, true, "win32", held);
+	expect(starts).toBe(2);
 	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
 	expect((await vaultKey(file, false, "win32", held)).equals(key)).toBe(true);
 	expect((await vaultKey(file, false)).equals(key)).toBe(true); // Without the policy it is the same seal.
 	const open = join(folder(), "vault-key.json");
-	expect((await vaultKey(open, true)).equals(await vaultKey(open, false, "win32", held))).toBe(true);
+	starts = 0;
+	const usual = await vaultKey(open, true, "win32", real((code) => code));
+	expect(starts).toBe(1);
+	expect((await vaultKey(open, false, "win32", held)).equals(usual)).toBe(true);
+	// The seal opens to something else: PowerShell itself sees it, in both ways.
+	const none = join(folder(), "vault-key.json");
+	const spoil = (code: string) => code.replace("if($o", "$o+='x';if($o");
+	for (const run of [real(spoil), real((code) => hold(spoil(code)))]) {
+		expect(await vaultKey(none, true, "win32", run).catch(String)).toContain("doesn't open it again");
+		expect(ends.at(-1)).toBe(3);
+	}
+	expect(readdirSync(join(none, ".."))).toEqual([]);
 }, 60_000);
 
 test.if(
