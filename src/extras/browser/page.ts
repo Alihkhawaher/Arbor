@@ -1024,6 +1024,8 @@ export class Page {
 	/** Since when a picture waits to be fetched. */
 	private waiting = 0;
 	private filming = false;
+	/** Counts each start and end of the pictures: an older start isn't tried again. */
+	private films = 0;
 
 	frame(after: number): Picture | null {
 		this.waiting = 0;
@@ -1033,9 +1035,14 @@ export class Page {
 
 	private film(on: boolean): void {
 		this.filming = on;
+		const film = ++this.films;
 		if (!on) return this.browser.tell(this.main, "Page.stopScreencast");
 		const size = { maxWidth: Math.round(this.width * this.scale), maxHeight: Math.round(this.height * this.scale) };
-		this.browser.tell(this.main, "Page.startScreencast", { format: "jpeg", quality: 75, ...size });
+		// Just as another page takes its place the browser refuses, and would send no picture of that one, ever.
+		this.browser.call(this.main, "Page.startScreencast", { format: "jpeg", quality: 75, ...size }).catch(async () => {
+			await sleep(100);
+			if (film === this.films && !this.gone) this.film(true);
+		});
 	}
 
 	private measure(): void {
