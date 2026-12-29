@@ -17,7 +17,7 @@ import { Code, must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { startServer } from "./server.mjs"
-import { flat, stepsIn } from "./steps.mjs"
+import { flat, SLOW, stepsIn } from "./steps.mjs"
 import { nobodysHome, OUT, VM_SIGN, World } from "./world.mjs"
 
 const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" }, "throwaway-vm": { type: "boolean" }, slow: { type: "boolean" } } })
@@ -62,7 +62,6 @@ const without = whole.filter((folder) => !existsSync(join(folder, "git.exe")))
 const hasGit = without.length < whole.length
 /** Out of the sandbox the first start is without Git, and the second with it, so that both are seen. */
 let path = inSandbox ? whole : without
-/** .NET cleans its memory at each call into it, a switch of its own for finding faults. Nothing of the computer is changed. */
 let slow = {}
 const { env } = w
 w.env = () => {
@@ -221,33 +220,16 @@ try {
 		must(wanted.length, before)
 		await code.quit()
 		path = whole
-		if (given.slow) slow = { COMPLUS_MDA: "gcUnmanagedToManaged" }
+		if (given.slow) slow = SLOW
 		await code.start()
 		await code.bar()
 		return (await until("the sessions in the side bar", async () => { const rows = await code.rows(); return wanted.every((name) => rows.some((row) => row.includes(name))) && rows }, 30_000)).length + " rows"
 	})
-	/** Writes down in the page what is chosen there, and whether something is asked, each time that it changes. */
-	const watch = () => me.page.run(`(() => {
-		const from = performance.now(), seen = window.arborSeen = []
-		const look = () => {
-			const chosen = [...document.querySelectorAll("[role=radio][aria-checked=true]")].map((one) => one.textContent.trim()).find((name) => /^(Auto|Bypass|Secure)$/.test(name)) ?? "nothing"
-			const now = chosen + (document.querySelector(".ask button") ? " with a question" : "")
-			if (seen.at(-1)?.[1] !== now) seen.push([((performance.now() - from) / 1000).toFixed(1), now])
-		}
-		look(), setInterval(look, 20) })()`)
-	/** That Bypass came, and until then nothing else was chosen and nothing asked: the vault, where Bypass is kept, may take its time. */
-	const onlyBypass = async () => {
-		let seen = []
-		await until("Bypass", async () => (seen = await me.page.run("window.arborSeen")).at(-1)[1] === "Bypass", 30_000).catch(() => {})
-		const told = `chosen was ${seen.map(([at, what]) => `${what} from ${at} s`).join(", ")}`
-		must(seen.at(-1)?.[1] === "Bypass" && seen.every(([, what]) => /^(Bypass|nothing)$/.test(what)), told)
-		return told
-	}
 	await step("The session is still in Bypass, and its chat is whole", async () => {
 		await code.press(list, { most: 20_000 })
 		me.page = await code.shows(list)
-		await watch()
-		const told = await onlyBypass().finally(() => shot("after-the-restart"))
+		await me.watch()
+		const told = await me.only("Bypass").finally(() => shot("after-the-restart"))
 		if (shown) await me.page.sees("There they are.")
 		return told
 	})
@@ -275,12 +257,12 @@ try {
 				if (await page?.has("textbox", WORDS.message).catch(() => false)) return page
 			}
 		}, 15_000).catch(async () => (await code.bar(), await code.press(list, { most: 20_000 }), code.shows(list)))
-		await watch()
+		await me.watch()
 		// VS Code still moves the keyboard about while it starts.
 		await until("the message box takes a text", () => me.page.fill(WORDS.message, "Write").then(() => true, () => false))
 		const asked = await me.tell("Write it down for later", [{ calls: [run("echo later > made-up-later.txt")] }], "It is written down.")
 		await shot("at-once")
-		const told = await onlyBypass()
+		const told = await me.only("Bypass")
 		must(!asked.length && existsSync(join(me.folder(), "made-up-later.txt")) && (await me.page.text()).includes(list), { asked, told, result: me.result() })
 		return told
 	}, 140_000)
