@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { First, Place } from "../api";
+import { type First, MAIL, type Place } from "../api";
 import { tempFolder } from "../testing";
 import { code, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
 import about from "./package.json";
@@ -564,7 +564,9 @@ test("files, changes, links and media", async () => {
 	const link = "https://example.com/a?next=https%3A%2F%2Fb%26c";
 	await panel.ask("shell", "openLink", link);
 	expect(code.ran.at(-1)).toEqual(["vscode.open", link]);
-	for (const bad of ["file:///etc/passwd", "command:arbor.new", "vscode://x", "javascript:1", "nothing"]) {
+	await panel.ask("shell", "openLink", MAIL);
+	expect(code.ran.at(-1)).toEqual(["vscode.open", MAIL]);
+	for (const bad of ["file:///etc/passwd", "mailto:someone@example.org", `${MAIL}?body=x`, "command:arbor.new", "vscode://x", "javascript:1", "nothing"]) {
 		await expect(panel.ask("shell", "openLink", bad)).rejects.toThrow("http");
 	}
 	expect(await panel.ask("shell", "fileUrl", "/a/b.PNG")).toContain("https://made.up/");

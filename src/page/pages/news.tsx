@@ -1,9 +1,9 @@
 /** What each version of Arbor brought, the newest first. */
 
-import type { News } from "../../api";
+import { MAIL, type News } from "../../api";
 import { Sheet } from "../parts/sheet";
-import { Button } from "../parts/button";
-import { arbor, begun, go, useAsked } from "../program";
+import { Button, Link } from "../parts/button";
+import { arbor, begun, go, run, useAsked } from "../program";
 import { Text } from "../text/text";
 import { useEffect } from "../view";
 
@@ -22,6 +22,8 @@ export function NewsScreen() {
 				</section>
 			))}
 			{all?.length === 0 && <p className="quiet">Nothing is written about the versions here.</p>}
+			<section className="maker quiet" aria-label="Technlov"><span>Technlov</span><span>IT for offices and companies</span>
+				{["https://technlov.com", MAIL].map((to) => <Link key={to} to={to} tip="" onPress={(event) => (event.preventDefault(), void run(arbor.shell.openLink(to)))}>{to.replace(/^\w+:(\/\/)?/, "")}</Link>)}</section>
 		</Sheet>
 	);
 }

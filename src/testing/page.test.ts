@@ -1887,6 +1887,18 @@ describe("the page", () => {
 		expect(lastCall(made, "notices.settle")).toEqual(["news"]);
 	});
 
+	inPage("at the foot of what is new stands whose it is, with a link to the site and one for mail", async () => {
+		await openAt({ page: "news" });
+		const links = "[...document.querySelectorAll('.sheet > :last-child[aria-label=Technlov] a')]";
+		expect(await run(`${links}.map((each) => [each.textContent, each.href])`)).toEqual([["technlov.com", "https://technlov.com/"], ["info@technlov.com", "mailto:info@technlov.com"]]);
+		for (const [at, to] of ["https://technlov.com", "mailto:info@technlov.com"].entries()) {
+			await run(`${links}[${at}].focus()`);
+			await browser.key("Enter");
+			await browser.rest();
+			expect(lastCall(made, "shell.openLink")).toEqual([to]);
+		}
+	});
+
 	inPage("the guide can be read before there is a model", async () => {
 		await open(null, (program) => ((program.providersNow = []), (program.values = {})));
 		await press("Read the guide");
