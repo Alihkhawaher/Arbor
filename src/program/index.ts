@@ -87,7 +87,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	let closed: Promise<void> | null = null;
 	return {
 		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
-		vault: connect.vault, mcp: connect.mcp, connectors: connect.connectors,
+		vault: connect.vault, vaultSync: connect.vaultSync, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,
 		privacy: typeof tools === "string" ? gap<Privacy>(tools) : tools.privacy,

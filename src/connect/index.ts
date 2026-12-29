@@ -1,7 +1,7 @@
 /** What reaches out: the vault, MCP servers, connectors, and media. */
 
 import { join } from "node:path";
-import type { Connectors, Host, McpServers, OldArbor, Secrets, Setting, ToolSource, Vault } from "../api";
+import type { Connectors, Host, McpServers, OldArbor, Secrets, Setting, ToolSource, Vault, VaultSync } from "../api";
 import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tools";
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
@@ -10,6 +10,7 @@ import { SEARCH } from "./mcp/search";
 import { FREE as MCP_FREE, Servers } from "./mcp/servers";
 import { PracticeShop } from "./practice";
 import { VaultStore } from "./vault/store";
+import { Sync } from "./vault/sync";
 import { vaultTools } from "./vault/tools";
 
 export interface Given {
@@ -19,7 +20,7 @@ export interface Given {
 	old?: OldArbor; // Its vault is copied once.
 }
 
-export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; mcp: McpServers; servers(): string[]; connectors: Connectors }
+export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; vaultSync: VaultSync; mcp: McpServers; servers(): string[]; connectors: Connectors }
 
 const line = (key: string, label: string, help: string, value = ""): Setting => ({
 	key, label, help, page: "Media", kind: { type: "text", lines: false }, default: value,
@@ -60,7 +61,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const media = new MediaTools(own, vault);
 	const practice = new PracticeShop(data, files, vault);
 	return {
-		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), mcp, connectors, servers: () => mcp.on(),
+		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), vaultSync: new Sync(), mcp, connectors, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {
