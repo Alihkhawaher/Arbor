@@ -70,6 +70,7 @@ export interface ToolResult {
 	show?: Show; // The files are for the user alone: the model gets none of them, only `text`.
 	session?: string; // The session it started or wrote to.
 	left?: true; // `ToolItem.left`.
+	notYet?: true; // With `ok`: it only gave what to read first. No hook hears that the tool did its work.
 }
 
 const OUTSIDE: ToolKind[] = ["web", "browser", "mcp", "connector"];

@@ -59,7 +59,7 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 - **Five tools, however many connectors there are**: find, guide, read, act, test. A hundred connectors cost a chat nothing until it
   looks for one.
 - **The guide comes by itself.** Nobody reads a file of rules in time. So the first change through a connector in a session gives
-  back its guide and does nothing, the first look brings what to watch for, and a call that fails brings the action's guide.
+  back its guide and does nothing, which the row says ("Read how … works"). The first look brings what to watch for, and a call that fails brings the action's guide.
 - **Nothing runs before its tests pass**, for the files as they are now. Code from anywhere else (`node_modules`, another connector, a
   link out of the folder) isn't loaded, as nobody would notice its change. Not covered is what a connector's code does by itself: a
   file that it reads and runs as code, or another program that it starts.
