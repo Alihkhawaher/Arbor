@@ -18,7 +18,7 @@ node arbor/whole/ten.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.10 brought
 node arbor/whole/eleven.mjs <new.vsix> [steps]     # what 5.0.11 brought: Slide, and own skills and rules in Bypass
 node arbor/whole/thirteen.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.13 brought, as an update with keys; `--first <new.vsix>`: for a new user, up to a real search
 node arbor/whole/sandbox.mjs --vsix <new.vsix>     # a new user's first minutes, at most five (seven in Windows' sandbox or a VM); `--pack <folder>` lays together what Windows' sandbox needs for it
-node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work
+node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, and what is taken out of the recycle bin
 node arbor/whole/twelve.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.12 brought: the vault asks each time, a card on a payment page, ChatGPT by subscription
 node arbor/whole/side.mjs <new.vsix> [steps]       # the side bar as it is used all day, with a thousand sessions, a limit, a file's menu
 node arbor/whole/pictures.mjs <new.vsix>           # the same: takes the pictures of the main README (`--size 1582x991 --larger 1.4 --light` for another shape and look)
