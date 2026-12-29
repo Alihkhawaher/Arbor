@@ -234,7 +234,11 @@ async function setUp(chat: ChatScreen): Promise<void> {
 }
 
 export async function addProvider({ backend }: Core, terminal: Terminal, say: (text: string) => void): Promise<Provider | null> {
-	const known = await choose(terminal, "Providers", (await backend.knownProviders()).map((one) => ({ label: one.name, about: one.about, value: one })));
+	const all = await backend.knownProviders();
+	const listed = all.filter(({ id }) => !all.some(({ plan }) => plan === id));
+	let known = await choose(terminal, "Providers", listed.map((one) => ({ label: one.name, about: one.about, value: one })));
+	const plan = all.find(({ id }) => id === known?.plan);
+	if (known && plan) known = await choose(terminal, known.name, [{ label: "With a key", value: known }, { label: plan.name, about: plan.about, value: plan }]);
 	if (!known) return null;
 	if (known.keyPage) say(`${known.name}: a key is made at ${known.keyPage}`);
 	const values: Record<string, string> = {};

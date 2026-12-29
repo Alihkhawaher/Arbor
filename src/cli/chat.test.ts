@@ -274,6 +274,27 @@ describe("a session in the terminal", () => {
 		await screen.shows("Act · Bypass, still being read");
 	});
 
+	test("a new provider that goes with a subscription, too, asks which way after it is chosen, the key first", async () => {
+		const one = (id: string, name: string, plan?: string) => ({ id, name, about: "", local: false, keyPage: "", plan, fields: plan ? [{ key: "key", label: "Its key", help: "", default: "", required: true, secret: true, choices: [] }] : [] });
+		for (const [keys, known] of [["\r", "shop"], ["\x1b[B\r", "shop-plan"]]) {
+			const program = madeUpProgram([hello], { backend: { knownProviders: async () => [one("shop", "Shop", "shop-plan"), one("shop-plan", "Shop, with your subscription")] } });
+			const saved: string[] = [];
+			program.backend.saveProvider = async (provider) => (saved.push(provider.known), provider);
+			const screen = new MadeUpScreen();
+			stop = new AbortController();
+			ended = main(["-C", WORK, "providers", "add"], async () => ({ program, close: async () => {} }), { input: screen.input, output: screen, errors: screen, env: {}, signal: stop.signal, files: "", browser: null });
+			await screen.shows("Providers");
+			expect(screen.text).not.toContain("with your subscription");
+			screen.press("\r");
+			await screen.shows("With a key");
+			screen.press(...keys.split(/(?=\r)/));
+			if (known === "shop") await screen.shows("Its key"), screen.press("made-up", "\r");
+			await screen.shows("is set up.");
+			expect(saved).toEqual([known]);
+			await ended;
+		}
+	});
+
 	test("commands: choosing, a wrong name, Bypass only until a new session", async () => {
 		const program = madeUpProgram([hello], { workspace: { skills: async () => [{ name: "deploy", about: "a skill" }] } });
 		const screen = await start(program);

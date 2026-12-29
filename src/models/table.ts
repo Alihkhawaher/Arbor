@@ -22,6 +22,7 @@ export interface Line {
 	mend?: (address: string) => string; // What is written differently in some addresses, once the fields are in them.
 	local?: boolean; // Its key may be missing.
 	keyPage?: string;
+	plan?: string; // As in `KnownProvider`.
 	keyLabel?: string; // For what isn't a key as others are.
 	keyHelp?: string;
 	keyless?: boolean; // There is another way than the key; the format knows it.
@@ -167,11 +168,11 @@ const TABLE: Line[] = [
 			{ default: "OpenAI chat", choices: Object.keys(FORMATS) })],
 	},
 	{
-		id: "anthropic", name: "Anthropic", about: "Claude, from its maker", base: "https://api.anthropic.com/v1",
+		id: "anthropic", name: "Anthropic", about: "Claude, with your subscription or a key", plan: "claude-plan", base: "https://api.anthropic.com/v1",
 		keyPage: "https://platform.claude.com/keys/api-keys", ...CLAUDE, eager: true,
 	},
 	{
-		id: "openai", name: "OpenAI", about: "GPT, from its maker, with a key of its API", base: "https://api.openai.com/v1",
+		id: "openai", name: "OpenAI", about: "GPT, with your ChatGPT subscription or a key", plan: "chatgpt-plan", base: "https://api.openai.com/v1",
 		keyPage: "https://platform.openai.com/api-keys", ...GPT,
 	},
 	{
@@ -381,16 +382,16 @@ const TABLE: Line[] = [
 		format: "chat", details: true,
 		think: [[/./, reasoning, LEVELS]], session: "session_id", extra: { providerOptions: { gateway: { caching: "auto" } } }
 	},
-	// The last two: only for who looks for them.
+	// The last two stand behind the button of Anthropic and OpenAI, which has the first word of their name.
 	{
 		id: "claude-plan", name: "Claude, with your subscription", base: "", format: "program",
-		about: "Runs Claude Code, which you install and sign in to yourself. It counts for your plan's limits",
+		about: "Needs Claude Code on this computer, with you signed in there",
 		fields: [field(BEYOND, "Beyond the plan", "What to do when Claude bills extra usage beside your plan",
 			{ default: "Stop", choices: ["Stop", GO_ON] })],
 	},
 	{
 		id: "chatgpt-plan", name: "ChatGPT, with your subscription", base: "", format: "program", think: GPT.think,
-		about: "Runs OpenAI's Codex, which you install and sign in to yourself. It counts for your plan's limits",
+		about: "Needs OpenAI's Codex on this computer, with you signed in there",
 		fields: [field(BEYOND, "Beyond the plan", "What to do when ChatGPT takes credits beside your plan",
 			{ default: "Stop", choices: ["Stop", GO_ON] })],
 	},
@@ -408,9 +409,9 @@ const NEAR = "Of the server, such as http://localhost:8080/v1";
 const BETWEEN = "Another one only for a gateway in between";
 
 export const known: KnownProvider[] = TABLE.map((line) => {
-	const { id, name, about, base, local = false, keyPage = "", keyLabel, keyHelp, keyless, fields = [] } = line;
+	const { id, name, about, base, local = false, keyPage = "", plan, keyLabel, keyHelp, keyless, fields = [] } = line;
 	return {
-		id, name, about, local, keyPage,
+		id, name, about, local, keyPage, plan,
 		fields: line.format === "program" ? fields : [
 			// One whose address is made of the user's fields has no other.
 			...(base.includes("{") ? [] : [field("url", "Address", local ? NEAR : BETWEEN, { default: base })]),
