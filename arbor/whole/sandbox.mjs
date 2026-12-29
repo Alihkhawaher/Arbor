@@ -3,6 +3,7 @@
  *   node.exe whole\sandbox.mjs --out <folder> [--code <VS Code's folder>]
  * A Windows VM that is made for this and thrown away does as well: with --throwaway-vm, and an empty file C:\arbor-test-vm.txt that somebody put there.
  * On a computer that somebody uses it takes a made-up home, a desktop that nobody sees, and hides Git from the first start: node arbor/whole/sandbox.mjs --vsix <arbor.vsix> [--out <folder>]
+ * With --slow PowerShell needs about 8 seconds to start from the first restart on, for this VS Code only: so late the vault opens on a slow computer.
  * What the sandbox needs: node arbor/whole/sandbox.mjs --pack <folder>
  * The model server is a made-up one on 127.0.0.1. A line for each check stands in result.txt, "ok" or "WRONG", the pictures beside it, and "DONE" at its end.
  */
@@ -16,10 +17,10 @@ import { Code, must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { startServer } from "./server.mjs"
-import { flat, stepsIn } from "./steps.mjs"
+import { flat, SLOW, stepsIn } from "./steps.mjs"
 import { nobodysHome, OUT, VM_SIGN, World } from "./world.mjs"
 
-const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" }, "throwaway-vm": { type: "boolean" } } })
+const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" }, "throwaway-vm": { type: "boolean" }, slow: { type: "boolean" } } })
 /** After so long it ends, whatever it is at. A Windows that is minutes old is slow. */
 const MOST = given.vsix ? 290_000 : 420_000
 const here = import.meta.dirname
@@ -61,10 +62,11 @@ const without = whole.filter((folder) => !existsSync(join(folder, "git.exe")))
 const hasGit = without.length < whole.length
 /** Out of the sandbox the first start is without Git, and the second with it, so that both are seen. */
 let path = inSandbox ? whole : without
+let slow = {}
 const { env } = w
 w.env = () => {
 	const all = inSandbox ? Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ARBOR|VSCODE|ELECTRON)_?/i.test(name))) : env.call(w)
-	return { ...Object.fromEntries(Object.entries(all).filter(([name]) => name.toLowerCase() !== "path")), Path: path.join(delimiter) }
+	return { ...Object.fromEntries(Object.entries(all).filter(([name]) => name.toLowerCase() !== "path")), Path: path.join(delimiter), ...slow }
 }
 
 const places = [given.code, "C:/Program Files/Microsoft VS Code", join(process.env.LOCALAPPDATA ?? "", "Programs/Microsoft VS Code")].filter(Boolean)
@@ -218,16 +220,53 @@ try {
 		must(wanted.length, before)
 		await code.quit()
 		path = whole
+		if (given.slow) slow = SLOW
 		await code.start()
 		await code.bar()
 		return (await until("the sessions in the side bar", async () => { const rows = await code.rows(); return wanted.every((name) => rows.some((row) => row.includes(name))) && rows }, 30_000)).length + " rows"
 	})
 	await step("The session is still in Bypass, and its chat is whole", async () => {
 		await code.press(list, { most: 20_000 })
-		me.page = await code.shows(shown ? "There they are." : list)
-		await until("Bypass", () => me.checked(WORDS.bypass), 5000)
-		await shot("after-the-restart")
+		me.page = await code.shows(list)
+		await me.watch()
+		const told = await me.only("Bypass").finally(() => shot("after-the-restart"))
+		if (shown) await me.page.sees("There they are.")
+		return told
 	})
+	const { server } = w
+	await step("Started once more, a message at once: a command that asks in Auto runs without a question", async () => {
+		// Its model needs no key: with one the answer waits for the vault too, and a question that comes too early would never be seen.
+		w.server = await startServer({ models: ["willow-one"] })
+		const page = await me.opened("Arbor: Settings", (one) => one.has("textbox", "Find a setting"))
+		await page.fill("Find a setting", "")
+		await page.click("button", "Add one")
+		await page.choose(/^Provider/, "Another server")
+		await page.fill(/address/i, w.server.url)
+		if (await page.has("textbox", "Name")) await page.fill("Name", "Willow wood")
+		await page.click("button", "Save")
+		await until("the form closed", async () => !(await page.has("dialog")), 20_000)
+		await again() // What is open comes back after a restart.
+		await me.page.choose(/^Model/, "willow-one")
+		await until("the other model", () => me.page.has("choice", /willow-one/), 5000)
+		await code.quit()
+		await code.start()
+		// The tab comes back by itself, which is quicker than any way through the side bar.
+		me.page = await until("its tab", async () => {
+			for (const id of await code.inSight()) {
+				const page = await code.pageOf(id).catch(() => null)
+				if (await page?.has("textbox", WORDS.message).catch(() => false)) return page
+			}
+		}, 15_000).catch(async () => (await code.bar(), await code.press(list, { most: 20_000 }), code.shows(list)))
+		await me.watch()
+		// VS Code still moves the keyboard about while it starts.
+		await until("the message box takes a text", () => me.page.fill(WORDS.message, "Write").then(() => true, () => false))
+		const asked = await me.tell("Write it down for later", [{ calls: [run("echo later > made-up-later.txt")] }], "It is written down.")
+		await shot("at-once")
+		const told = await me.only("Bypass")
+		must(!asked.length && existsSync(join(me.folder(), "made-up-later.txt")) && (await me.page.text()).includes(list), { asked, told, result: me.result() })
+		return told
+	}, 140_000)
+	w.server = server
 	await step("The setting is kept", async () => must(await me.checked("Basic", await web()), "Web search isn't on Basic"))
 	if (!early && hasGit) await step("With Git a new session's folder has it in it", async () => (await me.begin("Say hello again", [], "Hello again."), ownFolder(true)))
 	await step("VS Code closes, and nothing is left running", async () => {

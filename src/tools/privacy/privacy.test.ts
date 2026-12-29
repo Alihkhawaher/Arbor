@@ -117,6 +117,39 @@ test("the commits of a repository are looked through: new lines, messages, names
 	expect((await privacy.look(top)).found).toEqual([]);
 }, 120_000); // Dozens of times git, each a program to start: slow on a busy computer.
 
+test("a vault that fails to give the filter's key loses nothing: what was called fine stays so, and the key isn't replaced", async () => {
+	const host = madeUpHost({ settings: { "privacy.words": "" } });
+	const { get, set, names } = host.secrets;
+	const begin = () => Object.assign(new OwnPrivacy(join(host.data, "privacy")), { host });
+	const marks = async (of: OwnPrivacy, text: string) => (await of.find(text)).map(({ mark }) => mark);
+	const first = begin();
+	await first.fine(await marks(first, TOKEN));
+	const kept = host.vault.get("arbor/privacy");
+	expect([await marks(first, TOKEN), typeof kept]).toEqual([[], "string"]);
+	// After a start the vault fails once.
+	const next = begin();
+	host.secrets.get = async () => Promise.reject(new Error("It is shut."));
+	const [token, other] = [await marks(next, TOKEN), await marks(next, OTHER)];
+	expect([token.length, other.length, host.vault.get("arbor/privacy")]).toEqual([1, 1, kept]);
+	// What the user calls fine meanwhile counts here, also when the vault opens before they say so.
+	host.secrets.get = get;
+	expect(await marks(next, TOKEN)).toEqual([]);
+	await next.fine(other);
+	expect([await marks(next, OTHER), host.vault.get("arbor/privacy")]).toEqual([[], kept]);
+	// It is there, but asks each time: that is no missing one either.
+	host.secrets.get = async () => null;
+	expect([(await marks(begin(), TOKEN)).length, host.vault.get("arbor/privacy")]).toEqual([1, kept]);
+	// Two looks at the same time make one key, and one that couldn't be written is tried again.
+	host.vault.clear();
+	host.secrets.names = async () => [...host.vault.keys()];
+	host.secrets.set = async () => Promise.reject(new Error("The disk is full."));
+	const last = begin();
+	const [mark] = await marks(last, TOKEN);
+	Object.assign(host.secrets, { get, set, names });
+	expect(await Promise.all([marks(last, TOKEN), marks(last, TOKEN)])).toEqual([[mark], [mark]]);
+	expect(host.vault.has("arbor/privacy")).toBe(true);
+});
+
 test("taking out writes commits, tags and files anew, and keeps the old ones here", async () => {
 	const { top, bare, git, write, commit, privacy } = repository();
 	write("a.txt", "clean\n");

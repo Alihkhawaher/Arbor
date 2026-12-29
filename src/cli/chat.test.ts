@@ -267,6 +267,13 @@ describe("a session in the terminal", () => {
 		expect(await ended).toBe(0);
 	});
 
+	test("a Bypass from before a start that isn't read yet doesn't stand there as Auto", async () => {
+		const program = madeUpProgram([hello]);
+		program.list.push(madeUpSession({ id: "was", title: "Was", state: "idle", folder: WORK, keptBypass: "reading" }));
+		const screen = await start(program, ["-r", "was"]);
+		await screen.shows("Act · Bypass, still being read");
+	});
+
 	test("commands: choosing, a wrong name, Bypass only until a new session", async () => {
 		const program = madeUpProgram([hello], { workspace: { skills: async () => [{ name: "deploy", about: "a skill" }] } });
 		const screen = await start(program);

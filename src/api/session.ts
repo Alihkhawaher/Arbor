@@ -58,6 +58,11 @@ export interface SessionInfo {
 	parent: string | null; // The session it is a sub session of.
 	model: ModelRef | null; // Null: none is set up yet.
 	thinking: Thinking; mode: Mode; asking: Asking;
+	/**
+	 * The user's Bypass from before a start isn't read yet, or the vault couldn't be opened for it. `asking` is "auto" as long: that is not the
+	 * user's choice, so nobody shows it as one. A call that would ask waits for the reading.
+	 */
+	keptBypass?: "reading" | "failed";
 	web: boolean; browser: boolean; // In Secure: whether it may use the search that Arbor comes with, and open pages of the internet. Elsewhere they say nothing.
 	limit: number | null; // Its own, in tokens, for when the older part is put away; null: the settings' share. What counts: `ContextUse.compactAt`.
 	stays: number | null; // Its own, in tokens: how much of the chat's end stays word for word then; null: the settings' (`OWN.stays`). What counts: `ContextUse.stays`.

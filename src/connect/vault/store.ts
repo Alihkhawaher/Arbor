@@ -86,6 +86,7 @@ interface Fit { kind: SecretKind; label: string; about: string; fields: Record<s
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
 	private closed = false;
+	private readonly waiting: (() => void)[] = [];
 	private readonly keyFile: string;
 	/** The user's answers, one for each entry and place, as long as a call runs. */
 	private readonly said = new WeakMap<ToolContext, Map<string, Promise<boolean>>>();
@@ -494,12 +495,14 @@ export class VaultStore implements Secrets {
 	/** Opens it at its first use. What went wrong is tried anew the next time: a keychain may be unlocked by then. */
 	private ready(): Promise<{ db: DatabaseSync; key: Buffer }> {
 		if (this.closed) return Promise.reject(new Error("The vault is closed, as Arbor ends."));
-		this.opened ??= this.begin().catch((error) => {
+		this.opened ??= this.begin().then((opened) => (this.waiting.forEach((then) => then()), opened), (error) => {
 			this.opened = null;
 			throw error;
 		});
 		return this.opened;
 	}
+
+	whenOpen = (then: () => void) => void this.waiting.push(then);
 
 	private async begin() {
 		const { DatabaseSync } = await import("node:sqlite");

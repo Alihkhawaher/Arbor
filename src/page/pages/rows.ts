@@ -44,14 +44,14 @@ export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[]
 		const end = info.state === "working" && info.usage?.writeSpeed ? `${Math.round(info.usage.writeSpeed)} t/s` : ago(info.updated, now);
 		const icon = differ ? iconOf(info) : "";
 		const name = info.title || "New session";
-		const bypass = info.asking === "bypass";
+		const bypass = info.asking === "bypass" || !!info.keptBypass;
 		const inside = membersOf(under);
 		const waits = open ? 0 : inside.filter(({ state }) => state === "waitsForYou").length;
 		const works = inside.filter(({ state }) => state === "working").length;
 		const model = info.model && [info.model.model, titles.get(info.model.provider)].filter(Boolean).join(", ");
 		return {
 			id, name, open, says: [STATES[info.state], want, bypass && "bypass", differ && (info.model?.model ?? false), waits > 0 && `${waits} inside waiting for you`, works > 0 && `${works} inside working`, end],
-			own: { type: "session", session: info.id, state: info.state, want, end, icon, bypass, waits, works, tip: [name, info.adviser ? "Adviser" : info.folder, model, bypass && "Bypass: it asks for nothing", info.state !== "working" && `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n") },
+			own: { type: "session", session: info.id, state: info.state, want, end, icon, bypass, waits, works, tip: [name, info.adviser ? "Adviser" : info.folder, model, bypass && (info.keptBypass ? "Bypass: not read from the vault yet" : "Bypass: it asks for nothing"), info.state !== "working" && `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n") },
 			under: () => (open ? [...info.jobs.map((each) => job(info, each)), ...some(under, id)] : front(under)),
 		};
 	};

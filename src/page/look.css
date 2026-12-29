@@ -213,6 +213,7 @@ svg { flex: none; display: block; }
 .segments > button[aria-checked="true"] {
 	background: var(--field); border-color: var(--line); color: var(--text); font-weight: 600;
 }
+.segments > button.unsure { border-style: dashed; border-color: var(--quiet); color: var(--quiet); }
 
 /* ---- What floats ---- */
 

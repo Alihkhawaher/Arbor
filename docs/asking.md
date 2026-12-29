@@ -19,9 +19,13 @@ there, or from a schedule, ends with Arbor.
 **A switch counts at once:** what waits for a yes is judged again, and in Bypass goes on, unless it asks there, too.
 
 **Kept Bypass is sealed** by the vault, for one session each: a copy of it is worth nothing for another session, and once you went back to Auto or
-Secure, or deleted the session, nobody can bring it back by an older copy of the file. If the vault can't be opened or the seal is
-broken, the session is in Auto, without a word. `arbor -p` neither keeps nor ends it. After a start it takes a moment until the vault is open; what
-asks until then goes on by itself.
+Secure, or deleted the session, nobody can bring it back by an older copy of the file. If the seal
+is broken, the session is in Auto, without a word. `arbor -p` neither keeps nor ends it.
+
+**After a start it takes a moment until the vault is open**, on a slow computer some seconds. Until then the page shows *Bypass* with a dashed edge, and
+the terminal says "Bypass, still being read". What would ask in Auto waits for that, also hooks and new sub sessions, and nobody is asked; everything
+else runs. What you choose meanwhile counts at once. If the vault can't be opened, Arbor asks as in Auto, and the chat says so once, with the reason.
+Arbor looks again with your next message, and when the vault opens for something else. A choice of Bypass that the vault couldn't keep is kept then, too.
 
 **A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
 yeses count in it. Nobody may be there: what it asks waits for the user.

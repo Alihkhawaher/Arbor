@@ -4,7 +4,7 @@
  */
 
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type Host, OWN, type Private, type Privacy, type ToolContext } from "../../api";
 import { count, reason } from "../args";
@@ -37,7 +37,9 @@ const listed = (found: Private[]) => [...found.slice(0, SHOWN).map(({ place, wha
 
 export class OwnPrivacy implements Privacy {
 	host: Host | null = null;
-	private key: Promise<string> | null = null;
+	private key: Promise<string | null> | null = null;
+	/** Ours for the moment, as long as the vault gives none. It is the vault's from then on only when that says that it has none. */
+	private readonly own = randomBytes(32).toString("base64");
 	private readonly file: string;
 
 	constructor(private readonly folder: string, private readonly isSeen = isPublic) {
@@ -49,26 +51,29 @@ export class OwnPrivacy implements Privacy {
 		return new Finder(this.host.secrets, String(this.host.setting(OWN.privacy) ?? ""));
 	}
 
-	/** It lies in the vault, so that nobody can try numbers and names against the marks in the file. Without a vault they count until Arbor ends. */
-	private keyOf = (): Promise<string> => (this.key ??= (async () => {
-		const fresh = randomBytes(32).toString("base64");
+	/** It lies in the vault, so that nobody can try numbers and names against the marks in the file. Null when it can't be read now: the next look tries again. */
+	private keyOf = (): Promise<string | null> => (this.key ??= (async () => {
 		const { secrets } = this.host as Host;
-		return (await secrets.get(KEY, "the privacy filter").catch(() => null)) ?? (await secrets.set(KEY, fresh, "the privacy filter").catch(() => {}), fresh);
-	})());
+		const key = await secrets.get(KEY, "the privacy filter");
+		if (key !== null || (await secrets.names()).includes(KEY)) return key; // One that asks each time is there, too.
+		await secrets.set(KEY, this.own, "the privacy filter");
+		return this.own;
+	})().catch(() => null).then((key) => (key === null && (this.key = null), key)));
 
-	/** Without those that the user called fine. */
-	private async shown(rows: Row[], top: string | null): Promise<{ row: Row; told: Private }[]> {
+	/** Without those that the user called fine. `marks`: also by the key that counted before the vault opened, as a page may still have those. */
+	private async shown(rows: Row[], top: string | null): Promise<{ row: Row; told: Private; marks: string[] }[]> {
 		if (!rows.length) return [];
 		const [key, fine] = [await this.keyOf(), new Set(readOwn<string[]>(this.file, []))];
 		return rows.flatMap((row) => {
-			const mark = createHmac("sha256", key).update(JSON.stringify([row.what, row.value])).digest("hex").slice(0, 32);
+			const marks = [key ?? this.own, this.own].map((one) => createHmac("sha256", one).update(JSON.stringify([row.what, row.value])).digest("hex").slice(0, 32));
 			const path = top && row.file ? join(top, row.file) : null;
 			const isThere = path !== null && existsSync(path);
-			return fine.has(mark) ? [] : [{ row, told: { mark, what: row.what, place: placeOf(row), path: isThere ? path : null, line: isThere ? row.line : 0 } }];
+			return marks.some((mark) => fine.has(mark)) ? [] : [{ row, marks, told: { mark: marks[0], what: row.what, place: placeOf(row), path: isThere ? path : null, line: isThere ? row.line : 0 } }];
 		});
 	}
 
 	async fine(marks: string[]): Promise<void> {
+		mkdirSync(this.folder, { recursive: true }); // In a new Arbor it isn't there yet.
 		writeWhole(this.file, JSON.stringify([...new Set([...readOwn<string[]>(this.file, []), ...marks])]));
 	}
 
@@ -95,7 +100,7 @@ export class OwnPrivacy implements Privacy {
 	async takeOut(folder: string, marks: string[], there: boolean): Promise<string> {
 		const { top, words, rows } = await this.all(folder);
 		if (!top) throw new Error("This folder is no git repository: change the files themselves.");
-		const chosen = (await this.shown(rows, top)).filter(({ told }) => marks.includes(told.mark)).map(({ row }) => row);
+		const chosen = (await this.shown(rows, top)).filter((one) => one.marks.some((mark) => marks.includes(mark))).map(({ row }) => row);
 		const taken = await this.out(top, words, chosen, NEVER);
 		if (there) await send(top, taken, NEVER);
 		this.host?.userDid(`Took ${count(new Set(marks).size, "private thing")} out of ${top}`, []);

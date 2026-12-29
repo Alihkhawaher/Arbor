@@ -8,6 +8,9 @@ import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { timesSince } from "./times.mjs"
 
+/** With this in its environment PowerShell needs about 8 seconds to start: .NET cleans its memory at each call into it, a switch of its own for finding faults. */
+export const SLOW = { COMPLUS_MDA: "gcUnmanagedToManaged" }
+
 export const flat = (text) => text.replace(/\s+/g, " ").trim()
 
 /** `shot` takes a picture of the window by its name. `me.page` is the tab that is worked in. */
@@ -48,6 +51,23 @@ export function stepsIn({ w, code, shot }) {
 		await wait(600)
 	}
 	me.checked = (name, page = me.page) => page.look("radio", name, "(all) => all.some(({ element }) => element.ariaChecked === 'true' || element.checked)")
+	/** Writes down in the page what is chosen there of Auto, Bypass and Secure, and whether something is asked, each time that it changes. */
+	me.watch = () => me.page.run(`(() => {
+		const from = performance.now(), seen = window.arborSeen = []
+		const look = () => {
+			const one = [...document.querySelectorAll("[role=radio][aria-checked=true]")].find((one) => /^(Auto|Bypass|Secure)$/.test(one.textContent.trim()))
+			const now = (one?.textContent.trim() ?? "nothing") + (one?.matches(".unsure") ? ", being read," : "") + (document.querySelector(".ask button") ? " with a question" : "")
+			if (seen.at(-1)?.[1] !== now) seen.push([((performance.now() - from) / 1000).toFixed(1), now])
+		}
+		look(), setInterval(look, 20) })()`)
+	/** That this came to be chosen, and until then nothing else was and nothing was asked: the vault, where Bypass is kept, may take its time. */
+	me.only = async (name) => {
+		let seen = []
+		await until(name, async () => (seen = await me.page.run("window.arborSeen")).at(-1)[1] === name, 30_000).catch(() => {})
+		const told = `chosen was ${seen.map(([at, what]) => `${what} from ${at} s`).join(", ")}`
+		must(seen.at(-1)?.[1] === name && seen.every(([, what]) => [name, `${name}, being read,`, "nothing"].includes(what)), told)
+		return told
+	}
 	/** What the last tool gave the model. */
 	me.result = () => w.server.requests.at(-1).body.messages.filter(({ role }) => role === "tool").map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))).at(-1)
 	/** The page that this command opens, in whichever part of the window. */
@@ -96,7 +116,8 @@ export function stepsIn({ w, code, shot }) {
 		const { page, from = Date.now() } = me
 		await page.fill(/address/i, w.server.url)
 		await page.key("Enter")
-		await until("it wants a key", () => page.has("textbox", /key/i), 15_000)
+		// While it asks the server the form takes no Enter.
+		await until("it wants a key", async () => /wants a key/.test(await page.text()), 15_000)
 		await page.fill(/key/i, w.server.key)
 		const begun = Date.now()
 		await page.key("Enter")

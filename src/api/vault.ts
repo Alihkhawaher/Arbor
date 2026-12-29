@@ -79,6 +79,7 @@ export interface Secrets {
 	sealed(name: string, value: string): Promise<string>;
 	unsealed(name: string, sealed: string): Promise<string | null>;
 	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
+	whenOpen(then: () => void): void; // Each time that it opens, which can fail at first: for who tries something again then.
 	/** What could be filled in on this site. For a model. `asks`: "Ask me each time" is on, so `take` asks. */
 	fits(at: string): Promise<{ name: string; label: string; kind: SecretKind; fields: string[]; asks?: true }[]>;
 	/**

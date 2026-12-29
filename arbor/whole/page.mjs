@@ -238,7 +238,8 @@ export class Page {
 	/** Puts text into a field in place of what is in it. */
 	async fill(name, text) {
 		await this.run("window.arborTypes = true")
-		await this.click("textbox", name)
+		// A page that is still being drawn can move away under the mouse. A user sees that and clicks again.
+		await until(`the keyboard in ${code(name)}`, async () => (await this.click("textbox", name), this.run("Boolean(document.activeElement?.matches('input, textarea'))")), 5000)
 		await this.key("Control+a")
 		if (text) await this.send("Input.insertText", { text })
 		else await this.key("Backspace")

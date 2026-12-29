@@ -141,6 +141,8 @@ export const Switch = (p: OnOff & { id?: string; label?: string }) => (
 export function Segments<T extends string>(p: {
 	options: { value: T; label: string; icon?: Child; tip?: string }[];
 	value: T;
+	/** Why the value isn't sure yet. It looks so then, and can be chosen like the others. */
+	unsure?: string;
 	onChange: (value: T) => void;
 	label: string;
 }) {
@@ -153,8 +155,9 @@ export function Segments<T extends string>(p: {
 					role="radio"
 					key={value}
 					aria-checked={value === p.value}
-					data-tip={tip}
-					onClick={() => value !== p.value && p.onChange(value)}
+					className={names(value === p.value && p.unsure && "unsure")}
+					data-tip={(value === p.value && p.unsure) || tip}
+					onClick={() => (value !== p.value || p.unsure) && p.onChange(value)}
 				>
 					{icon}
 					{label}
