@@ -11,6 +11,7 @@ import { openConnect } from "../connect";
 import { SERVICES } from "../connect/mcp/search";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
+import { models as allModels } from "../models";
 import { openArbor } from "../program";
 import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
@@ -2067,6 +2068,62 @@ describe("the page", () => {
 		expect(await row()).toContain("3 models");
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
+
+	inPage("a subscription is a button in the form of Anthropic and OpenAI: tried at once, with a way back to the key, and Enter goes with the key", async () => {
+		const none = "Claude Code isn't on this computer.";
+		let models = () => Promise.reject<ModelInfo[]>(new ModelError("key", none));
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			program.providersNow = [];
+			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: () => models() };
+		});
+		const said = () => run<string>("document.querySelector('dialog form').textContent");
+		const chosen = () => run<string>("document.querySelector('dialog .choice').textContent");
+		const saved = () => made.calls.filter(([call]) => call === "backend.saveProvider").length;
+		const found = async (words: string) => {
+			await browser.click("dialog .choice");
+			await browser.until("document.querySelector('.float [role=option]')");
+			await browser.type(words);
+			await browser.rest();
+			return run<string[]>("[...document.querySelectorAll('.float [role=option]')].map((each) => each.textContent)");
+		};
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		expect(await said()).not.toContain("subscription");
+		expect((await found("subscription")).map((each) => each.split(/ (?:Claude|GPT|The)\b/)[0]).sort()).toEqual(["Anthropic", "OpenAI", "Z.ai Coding Plan"]);
+		await browser.key("Escape");
+		expect((await found("chatgpt")).some((each) => each.startsWith("OpenAI"))).toBe(true);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await said()).toContain("Use your ChatGPT subscriptionNeeds OpenAI's Codex on this computer, with you signed in thereOr use a key:");
+		expect((await found("claude")).some((each) => each.startsWith("Anthropic"))).toBe(true);
+		await run("[...document.querySelectorAll('.float [role=option]')].find((each) => each.textContent.startsWith('Anthropic')).click()");
+		await browser.rest();
+		expect(await said()).toContain("Use your Claude subscriptionNeeds Claude Code on this computer, with you signed in thereOr use a key:");
+		expect(saved()).toBe(0);
+		await browser.click("dialog input[type=password]");
+		await browser.type("made-up");
+
+		await press("Use your Claude subscription", "document.querySelector('dialog')");
+		await browser.until("document.querySelector('dialog .field-wrong')");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([{ id: "", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] }, {}]);
+		expect([await run("document.querySelector('dialog .field-wrong').textContent"), (await chosen()).startsWith("Anthropic"), await run("document.querySelector('dialog input[type=password]')"), saved()]).toEqual([none, true, null, 1]);
+
+		expect(await said()).not.toContain("Needs Claude Code"); // It would look as if the key needed it.
+		// Back at the key nothing is left of it, and what was typed is there.
+		await press("Use a key instead", "document.querySelector('dialog')");
+		await browser.rest();
+		expect([made.providersNow, await run("document.querySelector('dialog .field-wrong')"), await run("document.querySelector('dialog input[type=password]').value"), saved()]).toEqual([[], null, "made-up", 1]);
+		models = async () => [MODEL];
+		await browser.click("dialog input[type=password]");
+		await browser.key("Enter");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")).toMatchObject([{ id: "", name: "Anthropic", known: "anthropic" }, { key: "made-up" }]);
+
+		// One that is there keeps its own form.
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		expect(await said()).not.toContain("subscription");
+	});
 
 	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {
 		const why = "The key of Workshop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again.";

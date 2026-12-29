@@ -11,6 +11,7 @@ export interface KnownProvider {
 	name: string; about: string; // `about`: one short line.
 	local: boolean; // It runs on the user's own computers.
 	keyPage: string; // The page where a key is made; empty when there is none.
+	plan?: string; // The `id` of the one that goes with a subscription instead of a key. That one is offered beside this one, not in a list.
 	fields: ProviderField[]; // What the settings screen asks for, in this order: address, key, region, format, ...
 }
 

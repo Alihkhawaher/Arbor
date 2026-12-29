@@ -298,6 +298,8 @@ test("a kind that one signs in to with an account has no address and no key, and
 	const { known, origin } = models();
 	const without = known.filter(({ id }) => origin({ id: "one", name: "One", known: id, values, secrets: [] }) === null).map(({ id }) => id);
 	expect(without).toEqual(["claude-plan", "chatgpt-plan"]);
+	// Each stands behind the button of the one that has a key.
+	expect(known.filter(({ plan }) => plan).map(({ id, plan }) => [id, plan])).toEqual([["anthropic", "claude-plan"], ["openai", "chatgpt-plan"]]);
 	expect(known.filter(({ fields }) => !fields.some(({ key, secret }) => secret && key === "key")).map(({ id }) => id)).toEqual(without);
 	// Only these have more than one secret: the sync leaves them out.
 	expect(known.filter(({ fields }) => fields.filter(({ secret }) => secret).length > 1).map(({ id }) => id)).toEqual(["bedrock"]);
