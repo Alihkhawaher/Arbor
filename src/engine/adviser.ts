@@ -68,7 +68,7 @@ export class Advisers {
 		if (!question) throw new Error("The question is missing.");
 		if (!talk.advised) {
 			talk.advised = true;
-			return { ok: true, text: BEFORE };
+			return { ok: true, notYet: true, text: BEFORE };
 		}
 		const found = (await this.find?.(question)) ?? [];
 		if (found.length) {
