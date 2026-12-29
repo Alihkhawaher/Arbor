@@ -5,7 +5,7 @@
 
 import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
-import { openEngine, tellNews } from "../engine";
+import { NEWS, openEngine, tellNews } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { openTools } from "../tools";
@@ -13,7 +13,7 @@ import { openTools } from "../tools";
 export { GUIDE, NEWS } from "../engine";
 export { oldFolder } from "./old";
 
-export interface Given extends Omit<ConnectGiven, "files"> {
+export interface Given extends Omit<ConnectGiven, "files" | "version"> {
 	/** Where the files are that a part brings along, by the part's name. */
 	files(part: string): string;
 	/** It ends after one turn or less, so the user's timers aren't its to take. */
@@ -51,7 +51,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 		}
 	};
 
-	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old }));
+	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old, version: NEWS[0].version }));
 	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools"), servers: () => connect.servers() }));
 	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data, old, once, chat));
 
@@ -87,7 +87,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	let closed: Promise<void> | null = null;
 	return {
 		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
-		vault: connect.vault, mcp: connect.mcp, connectors: connect.connectors,
+		vault: connect.vault, vaultSync: connect.vaultSync, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,
 		privacy: typeof tools === "string" ? gap<Privacy>(tools) : tools.privacy,

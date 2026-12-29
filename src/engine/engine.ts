@@ -736,6 +736,8 @@ export class Core {
 			server: async (provider) =>
 				core.store.providers.get().some(({ id }) => id === provider) ? core.servers.server(provider) : null,
 			models: (provider) => core.servers.models(provider, false),
+			keyed: () => core.servers.keyed(),
+			setKey: (...given) => core.servers.setKey(...given),
 			tell: (event) => core.tell(event),
 		};
 	}

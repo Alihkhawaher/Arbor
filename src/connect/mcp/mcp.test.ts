@@ -1279,7 +1279,7 @@ test.if(process.platform === "win32")("Windows: a program is never taken from th
 	}
 });
 
-const STORE = join(process.env.LOCALAPPDATA ?? "", "Microsoft", "WindowsApps");
+const STORE = process.env.PATH?.split(";").find((folder) => /\\Microsoft\\WindowsApps\\?$/i.test(folder))?.replace(/\\$/, "") ?? "";
 const alias = ["winget", "wt", "python"].find((name) => lstatSync(join(STORE, `${name}.exe`), { throwIfNoEntry: false }));
 test.if(process.platform === "win32" && !!alias)("Windows: a program from the Store is found, and what stands after it", () => {
 	const folder = tempFolder();

@@ -268,3 +268,12 @@ export function finishHost(dom: Element, props: Props): boolean {
 export function forgetHost(dom: any): void {
 	dom[KEPT] = undefined;
 }
+
+/**
+ * For what begins with the keyboard. A page may be drawn before its window has the keyboard, or after the user went on to another one, and `focus`
+ * would take it from there: then it waits until the window has it. By then the user may have pressed or scrolled something else here.
+ */
+export function takeKeys(dom: HTMLElement): void {
+	if (document.hasFocus()) dom.focus();
+	else addEventListener("focus", () => document.activeElement === document.body && dom.focus({ preventScroll: true }), { once: true });
+}

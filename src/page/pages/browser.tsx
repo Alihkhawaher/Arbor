@@ -33,6 +33,10 @@ export function BrowserScreen({ id, session, onShow, onClose }: { id: string | n
 	const [pages] = useAsked(() => arbor.browser.pages(), [], "browser");
 	const [typed, setTyped] = useState<string | null>(null);
 	const address = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+	/** What comes once this is there may be the agent's: it has the keyboard only when that is here already, and not in the chat. */
+	const later = useRef(false);
+	useEffect(() => void (later.current = Boolean(pages)));
+	const takes = () => !later.current || (document.hasFocus() && document.activeElement!.matches("body, .browser-head *, .stage *"));
 	if (!pages) return <div className="screen" />;
 	const page = pages.find((each) => each.id === id) ?? (id !== null ? undefined : session ? pageOf(pages, session) : pages[0]);
 	const show = (to: string | null) => (setTyped(null), onShow ? onShow(to) : go({ page: "browser", id: to, ...(session && { session }) }, true));
@@ -63,7 +67,7 @@ export function BrowserScreen({ id, session, onShow, onClose }: { id: string | n
 			{page?.session && <div className="browser-by quiet">{page.incognito && <strong>Incognito. </strong>}<Hand page={page} /></div>}
 			{page?.offer && <Offer key={`${page.id} ${page.offer.site} ${page.offer.user}`} id={page.id} offer={page.offer} />}
 			{page ? (
-				<Stage key={page.id} page={page} onAddress={() => (address.current?.focus(), address.current?.select())} />
+				<Stage key={page.id} page={page} takes={takes()} onAddress={() => (address.current?.focus(), address.current?.select())} />
 			) : (
 				<Empty icon={<Globe size={24} />} title={id ? "This page is closed" : "No page is open"}>{session ? "Type an address above. The agent of this chat sees the page, too." : "Type an address above, or let a session open one."}</Empty>
 			)}
@@ -137,7 +141,7 @@ const held = (event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shif
 	Number(event.altKey) + 2 * Number(event.ctrlKey) + 4 * Number(event.metaKey) + 8 * Number(event.shiftKey);
 
 /** The picture, and over it an unseen field: only a field is given pasted text, and what is written by several keys. */
-function Stage({ page: { id, title }, onAddress }: { page: BrowserPage; onAddress: () => void }) {
+function Stage({ page: { id, title }, takes, onAddress }: { page: BrowserPage; takes: boolean; onAddress: () => void }) {
 	const [picture, setPicture] = useState<Picture | null>(null);
 	const stage = useRef<HTMLDivElement | null>(null);
 	const busy = useRef(false);
@@ -206,7 +210,7 @@ function Stage({ page: { id, title }, onAddress }: { page: BrowserPage; onAddres
 		<div className="stage" ref={stage}>
 			{picture && <img src={`data:image/jpeg;base64,${picture.jpeg}`} alt="" />}
 			<textarea
-				aria-label={`${title || "The page"}. Ctrl L goes to the address`} spellCheck={false} autoFocus
+				aria-label={`${title || "The page"}. Ctrl L goes to the address`} spellCheck={false} autoFocus={takes}
 				onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
 				onMouseDown={mouse("down")} onMouseUp={mouse("up")} onMouseMove={(event) => void move(event)} onContextMenu={(event) => event.preventDefault()}
 				onWheel={(event) => void tell({ type: "wheel", ...at(event), dx: event.deltaX, dy: event.deltaY })}

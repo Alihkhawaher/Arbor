@@ -4,6 +4,9 @@ Every part of `src/` has tests of its own. Here all of them run together, as a u
 and a made-up model server. Nothing outside `.tools/whole/` is read or written, except that `bypass` puts one made-up file into the recycle
 bin and takes it out again.
 
+Arbor starts its Windows app when that is installed, and looks for it in `LOCALAPPDATA`. No try-out may find the one of whoever works at the computer, with
+their real vault: every script gives a made-up folder, and `world.mjs` starts nothing, neither Arbor nor VS Code, when that isn't in `.tools/whole/`.
+
 ```sh
 source arbor/env.sh
 node arbor/whole/whole.mjs                 # every scenario, four side by side, those that take times alone at the end
@@ -18,8 +21,10 @@ node arbor/whole/ten.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.10 brought
 node arbor/whole/eleven.mjs <new.vsix> [steps]     # what 5.0.11 brought: Slide, and own skills and rules in Bypass
 node arbor/whole/thirteen.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.13 brought, as an update with keys; `--first <new.vsix>`: for a new user, up to a real search
 node arbor/whole/fifteen.mjs <before.vsix> <new.vsix> [--slow]  # what 5.0.15 mended: Bypass and Secure over an update, and what was called fine before a push
-node arbor/whole/sandbox.mjs --vsix <new.vsix>     # a new user's first minutes, at most five (seven in Windows' sandbox or a VM); `--pack <folder>` lays together what Windows' sandbox needs for it
-node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, and what is taken out of the recycle bin
+node arbor/whole/sixteen.mjs <new.vsix>            # what 5.0.16 brought, on a computer without Arbor's Windows app
+node arbor/whole/both.mjs sync|browser --vsix <new.vsix>  # Arbor beside its Windows app, here a made-up one; with the real one in a VM, where a second script drives that
+node arbor/whole/sandbox.mjs --vsix <new.vsix>     # a new user's first minutes, at most five (seven in Windows' sandbox or a VM); `--pack <folder>` lays together what Windows' sandbox or a VM needs for it and for `both.mjs`
+node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, that no Windows app of the user's is found, and what is taken out of the recycle bin
 node arbor/whole/twelve.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.12 brought: the vault asks each time, a card on a payment page, ChatGPT by subscription
 node arbor/whole/side.mjs <new.vsix> [steps]       # the side bar as it is used all day, with a thousand sessions, a limit, a file's menu
 node arbor/whole/pictures.mjs <new.vsix>           # the same: takes the pictures of the main README (`--size 1582x991 --larger 1.4 --light` for another shape and look)
@@ -44,12 +49,16 @@ each scenario left behind, in `run/<name>` (home and project), until it runs aga
 | `thirteen.mjs` | An update from the version before, with keys and a row for Exa: one real search, *Bypass* through a day's commands (a copy, a dropped table, Reload Window), rewind and its Undo, a picture drawn on, *Send now*, the list after a slash, thinking levels, the second grip, what the agent shows, the user's click in the browser, its sound and shield, the bell and *What's new*, what is private before a push, sub sessions, an adviser, a first change through a connector, Enter at once after a command, the tip of a session. With `--first` a new user: the first page as it is, a message, the same search, a folder of its own, the lesson, the website task. The searches and one look at example.com are all that leaves this computer |
 | `fifteen.mjs` | An update with a session in *Bypass*, one in *Secure* and a key in the vault, looked at after two restarts; and in a new Arbor a push that names something private, called fine once and never asked about again |
 | `sandbox.mjs` | An Arbor that was just installed, for Windows' sandbox, where nothing but `--out` is written to: a line for each check in `result.txt` with pictures beside it, and an end after five minutes at the latest, in the sandbox or a VM after seven, as a new Windows is slow. It tells how many seconds the models took after the key: over 10 is WRONG, and the rest is tried all the same. Over 5, or when none come, it also says where the time went (`times.mjs`): the vault's files, the server, the programs of VS Code's extension host, the logs. It also starts in a Windows VM that is thrown away, with `--throwaway-vm` and an empty file `C:\arbor-test-vm.txt` that somebody put there, never with one of them alone. With `--vsix` the same on a computer in use, with a made-up home and out of sight, first without Git and then with it. After a restart a session in Bypass may never show another choice or ask, however late the vault opens: the line tells what was chosen, and since when. `--slow` beside `--vsix` makes the vault late: PowerShell then needs about 8 seconds to start, for this VS Code only |
+| `sixteen.mjs` | Without the Windows app: the vault has no *Sync* but says why, the browser holds back what is on its short list and what an own rule names, a site is let in and out again, Technlov is at the foot of *What's new*. The forms of Anthropic and OpenAI have a button for a subscription, which says that Claude Code or Codex isn't there, and *Use a key instead* leaves nothing in the list; it takes the folder of a real one out of the PATH |
+| `both.mjs` | Arbor in VS Code beside its Windows app. `sync`: six syncs of made-up entries, with a yes for *Updated*, then for *Deleted*, one with nothing to offer, a no and a *Cancel*; each time both sides are looked at. `browser`: the app's ad lists count here, a site let in and an own rule go both ways. It drives this side only. The app's script and this one write small JSON files into one folder (`--meet`), `vscode-<step>.json` and `app-<step>.json`, and wait for each other's, a minute each time; a side that can't go on writes `…-over.json`. It starts under the same conditions as `sandbox.mjs`, and ends after seven minutes at the latest. With `--patient` it types only once the message box has kept the keyboard for a second: only to try the rest when something takes it |
+| `app.mjs` | The made-up Windows app for `both.mjs --vsix`, with somebody who says yes and no. The registry isn't asked for its version |
+| `fresh.mjs` | What `sandbox.mjs` and `both.mjs` share: in whose home they may work, the report, steps that can't hang |
 | `times.mjs` | Where the time went between a server's key and its models |
-| `steps.mjs` | The steps that `thirteen.mjs`, `fifteen.mjs` and `sandbox.mjs` share |
+| `steps.mjs` | The steps that `thirteen.mjs` and all that came later share |
 | `twelve.mjs` | *Ask me each time* for a sign-in and for a key that a connector reads, in Bypass: Enter is no yes, a yes counts once. A made-up card on a made-up payment page: nothing is sent, and its number is in no chat, history, picture or file. ChatGPT without Codex, Claude with the made-up program |
 | `short.mjs` | The short round in VS Code: over the release before a chat that goes on, a restore, *Try again*, the browser, two commands that must ask, the message box letter by letter, the switch *Thinking* |
 | `browser.mjs` | Arbor's browser from its start to the first picture, again and again, about five minutes. A page that stays black comes in bunches, so beside a clean run one of a version that had it (5.0.13 before its release) tells whether it could have come at all |
-| `welcome.mjs` | A new user who chooses *New Session* before Arbor has started, three times, and one who opens nothing, each with a restart |
+| `welcome.mjs` | A new user who chooses *New Session* before Arbor has started, three times, and one who opens nothing, each with a restart. When the walkthrough is there before the command is chosen it says "again" and repeats the try, three times at most |
 | `code.mjs` | Drives the installed VS Code for these: windows, commands, the side bar, Arbor's page in a tab. `desktop.ps1` starts it on a desktop that nobody sees, and ends what it left running, such as gits of VS Code's that hang |
 | `pictures.mjs` | The main README's pictures, of a made-up hat shop, into `.tools/whole/readme`. It refuses one with a path or a name of this computer in sight; somebody looks at each all the same, and copies it to `docs/pictures` |
 

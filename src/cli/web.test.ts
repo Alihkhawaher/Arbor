@@ -227,7 +227,7 @@ describe("the page of arbor web", () => {
 			expect([saved.headers["content-type"], saved.headers["content-security-policy"], String(saved.headers["content-disposition"]).split(";")[0]]).toEqual([`text/${type}; charset=utf-8`, "sandbox", "attachment"]);
 		}
 		await expect(shell.saveChat("none", "text")).rejects.toThrow("There is no session none.");
-		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
+		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)", "mailto:someone@example.org"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 	});
 
 	onWindows("a file on another computer is never looked at, but for the user's own folders there", async () => {

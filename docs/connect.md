@@ -123,7 +123,34 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
   the wrong address.
 - Before something becomes public, and before a question goes to an adviser, Arbor looks whether a value of the vault is in it
   ([tools.md](tools.md#before-something-becomes-public)). That happens inside Arbor alone, and what is told is the entry's label and the place.
+- **Sync** on the vault's page, beside *New*, brings it together with the vault of Arbor's Windows app. The page shows a number to compare
+  with the one there, and *Cancel*: nothing goes over until you say yes in the Windows app. Afterwards a line says what came of it, and what
+  failed with its reason behind a press. A sync goes on when you leave the page, and one that ended meanwhile is told once, when you are
+  back; the line goes with the page. Without the Windows app there is no button, and a line says what it would need.
 - To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
+
+### The sync with the Windows app
+
+By hand, from the vault's page: *Sync* starts Arbor's installed Windows app (0.1.26 or later) or brings it to the front, and both show the
+same number. There you see what would be updated and what would be deleted, untick what you don't want, and say yes. Without that
+yes nothing is written on either side, and no value leaves this vault. No model, tool, command or setting can start a sync.
+
+- **What takes part:** your own sign-ins, cards, notes and keys, those of connectors too, and the key of a model server that both have at the
+  same address. It stays out where a server can have more secrets than one, as Amazon Bedrock with an access key: half of a sign-in is of no
+  use. What Arbor keeps for itself, for MCP servers, GitHub and media, and every sign-in to an account stay out, and the Windows
+  app isn't told their names.
+- **What the Windows app hears before your yes:** of each entry its name, label and kind, what stands open of it, its switch, when it was
+  last changed, and a mark that tells equal from different; and the addresses of your model servers. An entry that is damaged is named as
+  such, so that nobody takes it for deleted. So is one with half an emoji in a field, as a cut text can have: the Windows app couldn't read it,
+  and Arbor doesn't change a password on the way. In a label that half becomes "�". If the vault can't be opened, no sync begins.
+- **What it asks for goes by that list.** A name that didn't stand in it is neither given nor removed. An entry that was changed since then
+  stays as it is ("It changed meanwhile. Sync again."). What comes goes through the same checks as what you type in.
+- **"Ask me each time"** comes along with an entry, and a sync never switches it off.
+- **A server's key** works at once, and is written only while the server still has the address of the list. When its key is deleted, the server
+  stays set up, also one that needs a key: it says so when it is used next.
+- **The way** is the standard input and output of that one program, which is looked for only where its installer puts it. Values are in
+  memory on the way, in no file, log or error. The vault's log says of each entry "the Windows app, by a sync", and the history names their labels.
+- *Cancel*, closing the window and ten minutes end it. What you had said yes to by then stays done.
 
 ## Pictures, speech, video
 

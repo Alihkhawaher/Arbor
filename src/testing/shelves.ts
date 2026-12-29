@@ -1,6 +1,6 @@
 /** What the made-up library has in its vault, its history and its folders. All of it can be worked with, as the real ones can. */
 
-import type { Changed, Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, Notice, Notices, SecretKind, Vault, VaultEntry, VaultUse } from "../api";
+import type { Changed, Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, Notice, Notices, SecretKind, Vault, VaultEntry, VaultSync, VaultUse } from "../api";
 import { SECRET_FIELDS } from "../api";
 
 const MINUTE = 60_000;
@@ -12,6 +12,16 @@ const SAYS: Record<SecretKind, string> = {
 	login: `${BY_USE} Afterwards the site stays signed in, for every session, until you sign out there.`, card: BY_USE,
 	key: "Arbor asks at each call. The connector's code has the key for that call.", note: "",
 };
+
+/** A Windows app where nobody says yes or no: it shows its number until it is cancelled. */
+export function madeUpSync(tell: Tell): VaultSync {
+	let now: Awaited<ReturnType<VaultSync["state"]>>["now"] = null;
+	const set = (next: typeof now) => {
+		now = next;
+		tell({ type: "changed", what: "vault" });
+	};
+	return { state: async () => ({ can: true, why: "", now, last: null }), start: async () => set({ step: "asks", number: "4827" }), cancel: async () => set(null), seen: async () => {} };
+}
 
 export function madeUpVault(tell: Tell, now = Date.now()): Vault {
 	const entry = (name: string, label: string, kind: SecretKind, more: Partial<VaultEntry> = {}): VaultEntry => ({

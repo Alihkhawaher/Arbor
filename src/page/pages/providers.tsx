@@ -38,7 +38,16 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	const own = useId();
 	const gone = useRef(false);
 	useEffect(() => () => void (gone.current = true), []);
+	// The way with a subscription instead of a key, or back to the key when it is that one.
+	const [plan, byKey] = [p.known.find((each) => each.id === known?.plan), p.known.find((each) => each.plan === id)];
+	const [form, atOnce, other] = [useRef<HTMLFormElement | null>(null), useRef(false), p.provider ? undefined : (plan ?? byKey)];
+	useEffect(() => void (atOnce.current && form.current?.requestSubmit()), [id]);
 	if (!known) return null;
+	const turn = (next: string) => {
+		// One press has made it, and it didn't answer: who takes another way doesn't keep it.
+		if (byKey && saved) void run(arbor.backend.removeProvider(saved.id));
+		(atOnce.current = next === plan?.id), setId(next), setSaved(undefined), setState({ busy: false, problem: "" });
+	};
 	const kept = (key: string) => saved?.secrets.includes(key) ?? false;
 	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
 	const proposed = nameAt(Object.fromEntries(known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()])), saved?.id);
@@ -63,13 +72,15 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 		}
 	};
 	return (
-		<form className="form" onSubmit={(event) => (event.preventDefault(), void save())}>
+		<form className="form" ref={form} onSubmit={(event) => (event.preventDefault(), lacks || void save())}>
 			{!p.provider && p.known.length > 1 && (
 				<Choice
-					label="Provider" value={id} disabled={state.busy} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
-					options={p.known.map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
+					label="Provider" value={byKey?.id ?? id} disabled={state.busy} onChange={(next) => (turn(next), setValues({}))}
+					options={p.known.filter((each) => !p.known.some((one) => one.plan === each.id)).map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
 				/>
 			)}
+			{other && <div><Button disabled={state.busy} onPress={() => turn(other.id)}>{plan ? `Use your ${plan.name.split(",")[0]} subscription` : "Use a key instead"}</Button>{plan && <p className="quiet">{plan.about}</p>}</div>}
+			{other && plan && <p>Or use a key:</p>}
 			{known.fields.map((field) => (
 				<div key={`${id} ${field.key}`}>
 					<label htmlFor={`${own}-${field.key}`}>{field.label}</label>

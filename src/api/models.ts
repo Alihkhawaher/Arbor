@@ -11,6 +11,7 @@ export interface KnownProvider {
 	name: string; about: string; // `about`: one short line.
 	local: boolean; // It runs on the user's own computers.
 	keyPage: string; // The page where a key is made; empty when there is none.
+	plan?: string; // The `id` of the one that goes with a subscription instead of a key. That one is offered beside this one, not in a list.
 	fields: ProviderField[]; // What the settings screen asks for, in this order: address, key, region, format, ...
 }
 
@@ -115,6 +116,8 @@ export type Piece =
 /** Both calls fail with a `ModelError`. */
 export interface Models {
 	readonly known: readonly KnownProvider[]; // Every provider Arbor knows, the local ones first.
+	/** Where requests to it go, "https://api.example". Null: it is no server, or its address is missing or wrong. */
+	origin(provider: Provider): string | null;
 	list(server: Server, signal: AbortSignal): Promise<ModelInfo[]>; // What a server offers now.
 	/** One request. It doesn't try again: the engine does. */
 	send(server: Server, request: ModelRequest, signal: AbortSignal, piece: (piece: Piece) => void): Promise<ModelAnswer>;

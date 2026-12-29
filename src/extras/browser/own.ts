@@ -97,16 +97,25 @@ export class OwnRules {
 		this.look();
 	}
 
+	get text(): string {
+		return readText(this.file) ?? "";
+	}
+
 	/** What the file has now. Another program, or a person, may have changed it. */
 	look(): string[] {
-		const lines = (readText(this.file) ?? "").split(/\r?\n/);
+		const lines = this.text.split(/\r?\n/);
 		const found = new Map<string, BrowserRule & { rule: Rule }>();
 		for (const [n, line] of lines.entries()) {
 			const text = line.trim();
 			const [, by = "user", day, time, site = ""] = OVER.exec(lines[n - 1]?.trim() ?? "") ?? [];
+			let rule: Rule | undefined;
 			try {
-				if (!found.has(text)) found.set(text, { id: text, text, by: by === "agent" ? "model" : "user", at: day ? new Date(`${day}T${time}`).getTime() || 0 : 0, site, rule: read(text) });
-			} catch {} // A comment, or nothing that can be read.
+				rule = read(text);
+			} catch {
+				// A comment, or nothing that can be read. The Windows app has rules that say nothing here: they are shown all the same.
+				if (day && text && !text.startsWith("!")) rule = { allows: false, sites: [], not: [], types: [], notTypes: [] };
+			}
+			if (rule && !found.has(text)) found.set(text, { id: text, text, by: by === "agent" ? "model" : "user", at: day ? new Date(`${day}T${time}`).getTime() || 0 : 0, site, rule });
 		}
 		this.all = [...found.values()].reverse();
 		return lines;
@@ -121,8 +130,18 @@ export class OwnRules {
 	add(line: string, by: BrowserRule["by"], site: string): BrowserRule {
 		const text = line.trim();
 		read(text);
+		this.isNew(text);
+		return this.put(text, by, site);
+	}
+
+	isNew(text: string): void {
+		this.look();
+		if (this.all.some((one) => one.text === text.trim())) throw new Error(`There is such a rule already: ${text.trim()}`);
+	}
+
+	/** Writes it down, whether it can be read here or not. */
+	put(text: string, by: BrowserRule["by"], site: string): BrowserRule {
 		const lines = this.look();
-		if (this.all.some((one) => one.text === text)) throw new Error(`There is such a rule already: ${text}`);
 		while (lines.length && !lines.at(-1)?.trim()) lines.pop();
 		writeWhole(this.file, `${[...lines, `! by the ${by === "model" ? "agent" : "user"}, ${date(Date.now())}${site && `, ${site}`}`, text].join("\n")}\n`);
 		this.look();
@@ -137,6 +156,10 @@ export class OwnRules {
 		lines.splice(at - over, 1 + over);
 		writeWhole(this.file, lines.join("\n"));
 		this.look();
+	}
+
+	get has(): boolean {
+		return this.all.length > 0;
 	}
 
 	/** For the browser: which addresses it has to ask about. */

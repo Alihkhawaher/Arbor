@@ -2,6 +2,7 @@
 
 import { join } from "node:path";
 import type { Browser, Event, Memory, Notices, OldArbor, Schedules, ToolSource } from "../api";
+import { windowsApp } from "../net";
 import { Tabs } from "./browser";
 import { SETTINGS } from "./browser/ads";
 import { BrowserTools } from "./browser/tools";
@@ -22,6 +23,7 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 	const bell = new Bell(join(folder, "notices.jsonl"));
 	timetable.bell = bell.schedules;
 	const tabs = new Tabs(join(folder, "browser"));
+	tabs.find = windowsApp;
 	const browser = new BrowserTools(tabs, join(folder, "browser", "pictures"), (session, lines) => memory.add(session, lines));
 	return {
 		memory: memory.memory,
@@ -48,7 +50,7 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 			switched: (session) => tabs.suit(session),
 			changed: (what) => {
 				memory.source.changed?.(what);
-				if (what === "settings") tabs.ruled();
+				if (what === "settings") tabs.settled();
 			},
 			sessionGone: (session) => {
 				// A picture that another program holds open can't be deleted: it goes at the next start. The timers must go all the same.

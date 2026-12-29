@@ -26,9 +26,7 @@ export function Float({ at, end, wide, className, onClose, children, ...rest }: 
 		const own = box.current;
 		if (!own) return;
 		const anchor = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, top: at.y, right: at.x, bottom: at.y };
-		if (wide) {
-			own.style.minWidth = `${anchor.right - anchor.left}px`;
-		}
+		if (wide) own.style.minWidth = `${anchor.right - anchor.left}px`;
 		const size = { width: own.offsetWidth, height: own.offsetHeight };
 		const { left, top } = placeBeside(anchor, size, { width: innerWidth, height: innerHeight }, end);
 		own.style.left = `${left}px`;
@@ -42,17 +40,13 @@ export function Float({ at, end, wide, className, onClose, children, ...rest }: 
 	};
 	const isEsc = (event: KeyboardEvent) => onClose && event.key === "Escape" && !event.isComposing && !event.defaultPrevented;
 	useLayoutEffect(() => {
-		if (!box.current?.matches(":popover-open")) {
-			box.current?.showPopover();
-		}
+		if (!box.current?.matches(":popover-open")) box.current?.showPopover();
 		place();
 	});
 	useEffect(() => {
 		const outside = (event: Event) => {
 			const target = event.target as Node;
-			if (!box.current?.contains(target) && !(at instanceof Element && at.contains(target))) {
-				onClose?.();
-			}
+			if (!box.current?.contains(target) && !(at instanceof Element && at.contains(target))) onClose?.();
 		};
 		const away = () => onClose?.();
 		// From outside it. A layer that was opened over it has the key first.

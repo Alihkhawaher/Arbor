@@ -3,7 +3,8 @@
  * bun src/testing/pictures.ts [part of a picture's name], into .tools/look/.
  */
 import { join } from "node:path";
-import type { Place } from "../api";
+import type { Place, VaultSync } from "../api";
+import { models } from "../models";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
 import { ask, command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
@@ -19,6 +20,30 @@ interface Screen {
 const chat = (session: string | null): Place => ({ page: "chat", session });
 const live = (made: MadeUpLibrary, session: string) =>
 	made.tell({ type: "live", session, live: { phase: "writing", read: 0, toRead: 66_000, cached: 62_700, written: 850, speed: 31.9, time: 27_000 } });
+
+/** The vault's page with a sync that stands so. */
+const synced = (state: Partial<Awaited<ReturnType<VaultSync["state"]>>>): Screen => ({
+	at: { page: "vault" }, set: (made) => void (made.vaultSync = { state: async () => ({ can: true, why: "", now: null, last: null, ...state }), start: async () => {}, cancel: async () => {}, seen: async () => {} }),
+});
+
+/** The form of a new provider, found by these words. `fails`: its subscription is tried, and this comes of it. */
+const newProvider = (words: string, fails?: string): Screen => ({
+	at: { page: "settings", at: "Models" },
+	set: (made) => void (made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known], ...(fails && { models: () => Promise.reject(new Error(fails)) }) }),
+	then: async (browser) => {
+		const press = (what: string) => browser.run(`[...document.querySelectorAll('button')].find((each) => each.textContent.trim().startsWith('${what}')).click()`);
+		await press("Add one");
+		await browser.until("document.querySelector('dialog .choice')");
+		await browser.click("dialog .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await browser.type(words);
+		if (fails === "") return void (await browser.rest());
+		await browser.rest();
+		await browser.key("Enter");
+		await browser.until("document.querySelector('dialog form').textContent.includes('Use your')");
+		if (fails) await press("Use your"), await browser.until("document.querySelector('dialog .field-wrong')");
+	},
+});
 
 const SCREENS: Record<string, Screen> = {
 	approval: { at: chat("late") },
@@ -75,6 +100,10 @@ const SCREENS: Record<string, Screen> = {
 			await browser.until("document.querySelector('dialog [role=status]')");
 		},
 	},
+	planlist: newProvider("subscription", ""),
+	plankey: newProvider("anthropic"),
+	planopenai: newProvider("chatgpt"),
+	planfails: newProvider("anthropic", "Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here."),
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
 	thinking: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.thinking": true }), then: async (browser) => void (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0")) },
@@ -179,6 +208,13 @@ const SCREENS: Record<string, Screen> = {
 	offer: { at: { page: "browser", id: "p1" }, set: async (made) => { (await made.browser.pages())[0].offer = { site: "https://shop.example", user: "mira@example.org", changed: false }; }, then: (browser) => browser.until("document.querySelector('.offer') && document.querySelector('.stage img')") },
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },
 	entry: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('[aria-label=Secrets] .row')].find((each) => each.textContent.includes('4242')).querySelector('button').click()"); await browser.until("document.querySelector('dialog code')"); } },
+	syncstarts: synced({ now: { step: "starts", number: "" } }),
+	syncasks: synced({ now: { step: "asks", number: "4827" } }),
+	syncworks: synced({ now: { step: "works", number: "4827" } }),
+	syncdone: synced({ last: { says: "5 updated, 2 deleted.", bad: false, failed: [] } }),
+	syncfailed: { ...synced({ last: { says: "4 updated, 1 deleted.", bad: false, failed: [{ label: "An old key", why: "It changed meanwhile. Sync again." }, { label: "The library's mail server", why: "It has more than 4 MB." }] } }), then: (browser) => browser.click(".sync .line-row") },
+	syncno: synced({ last: { says: "You said no in the Windows app.", bad: true, failed: [] } }),
+	syncnone: synced({ can: false, why: "To sync the vault with the Windows app, install it first." }),
 	newlogin: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('.button')].find((each) => each.textContent === 'New').click()"); await browser.until("document.querySelector('dialog input')"); } },
 	bell: { at: { page: "sessions" }, then: async (browser) => (await browser.click(".bell button"), await browser.rest()) },
 	notices: { at: { page: "notices" } },

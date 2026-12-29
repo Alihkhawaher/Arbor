@@ -2,7 +2,7 @@
 
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, parse, resolve } from "node:path"
+import { dirname, join, parse, resolve, sep } from "node:path"
 import { createInterface } from "node:readline"
 import { Hand, PageHand } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
@@ -15,6 +15,16 @@ export const OUT = join(ROOT, ".tools/whole")
 export const VM_SIGN = "C:\\arbor-test-vm.txt"
 /** Whether the real home may be used: in Windows' sandbox, or in a VM with both signs. */
 export const nobodysHome = (user, asked, sign) => user === "WDAGUtilityAccount" || (asked === true && sign === true)
+/**
+ * Arbor looks for its installed Windows app in LOCALAPPDATA, and starts it. On a computer that somebody uses that one has their real vault. So everything that starts
+ * Arbor or VS Code goes through here: it gives the environment back, and throws unless each LOCALAPPDATA in it, however it is written, is in the folder of the try-outs.
+ */
+export function withoutTheirApp(env) {
+	const all = Object.entries(env).filter(([name]) => name.toUpperCase() === "LOCALAPPDATA")
+	const wrong = all.find(([, place]) => !place || !(resolve(place) + sep).toLowerCase().startsWith((OUT + sep).toLowerCase()))
+	if (wrong || !all.length) throw new Error(`LOCALAPPDATA is ${wrong?.[1] || "nothing"}, not a made-up folder: a try-out there could start the Windows app that is installed, with its real vault.`)
+	return env
+}
 /** The process ids of every Arbor that was started. */
 export const started = []
 const PARTS = ["models", "engine", "tools", "connect", "extras"]
@@ -145,14 +155,14 @@ export class World {
 		const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ARBOR|CLINE|ANTHROPIC|OPENAI|CLAUDE|OPENROUTER|GEMINI|GOOGLE|AWS|VSCODE|ELECTRON)_?/i.test(name)))
 		const roaming = { APPDATA: join(this.home, "AppData/Roaming"), LOCALAPPDATA: join(this.home, "AppData/Local") }
 		const temp = join(this.home, "AppData/Local/Temp")
-		return { ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1", GIT_CEILING_DIRECTORIES: this.home }
+		return withoutTheirApp({ ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1", GIT_CEILING_DIRECTORIES: this.home })
 	}
 
 	/** Starts the program and connects to it. */
 	async start(more = {}) {
 		const { command, api } = this.built
 		const begun = Date.now()
-		const child = spawn(process.execPath, command, { cwd: this.project, env: { ...this.env(), ...more }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
+		const child = spawn(process.execPath, command, { cwd: this.project, env: withoutTheirApp({ ...this.env(), ...more }), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
 		this.child = child
 		started.push(child.pid)
 		this.said = ""

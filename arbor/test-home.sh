@@ -1,5 +1,5 @@
 # source arbor/test-home.sh, in bash or zsh: a made-up home folder in .tools/ for this shell, empty each time, so that a try-out of
-# Arbor never touches the real ~/.arbor. The tests in src have one of their own and don't need it.
+# Arbor never touches the real ~/.arbor, and never finds the Windows app that is installed. The tests in src have one of their own and don't need it.
 _cache="${BUN_INSTALL_CACHE_DIR:-$HOME/.bun/install/cache}"
 # zsh knows no BASH_SOURCE; there the file that is read is $0. CDPATH would lead `cd` elsewhere.
 _home="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
@@ -16,5 +16,5 @@ if command -v cygpath >/dev/null; then
 	_home="$(cygpath -m "$_home")"
 	_cache="$(cygpath -m "$_cache")"
 fi
-export HOME="$_home" USERPROFILE="$_home" BUN_INSTALL_CACHE_DIR="$_cache"
+export HOME="$_home" USERPROFILE="$_home" LOCALAPPDATA="$_home/AppData/Local" BUN_INSTALL_CACHE_DIR="$_cache"
 unset _home _cache

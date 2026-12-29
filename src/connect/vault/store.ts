@@ -76,12 +76,27 @@ function alone(db: DatabaseSync, work: () => void): void {
 /** The long words of a longer value, as the tokens of a sign-in or the lines of a private key. Plain addresses are no secret. */
 const inside = (value: string) => value.split(/\\n|[\s"',;=]+/).filter((one) => one.length >= 16 && !/^\w+:\/\/[^@]*$/.test(one));
 
+/** Whether something hidden in it is another than before. */
+const isOther = (before: Entry | null, now: Entry | null) => Object.keys({ ...before?.fields, ...now?.fields })
+	.some((field) => isHidden((now ?? before)!.kind, field) && before?.fields[field] !== now?.fields[field]);
+
 /** An entry that asks each time, and the user said no, or nobody can be asked. */
 export class NotNow extends Error {}
 
 type Use = Parameters<Secrets["take"]>[1];
 /** An entry that may go where it is wanted. `about`: what the question says of it besides its label. */
 interface Fit { kind: SecretKind; label: string; about: string; fields: Record<string, string>; asks: boolean }
+
+/** See `VaultStore.raw`. `ask` as it counts: a card's is on until the user switched it off. */
+export type Kept = Entry & { ask: boolean; changed: number };
+export interface Raw {
+	names(): string[];
+	read(name: string): Kept | null;
+	write(name: string, entry: Entry | null): void;
+	alone(work: () => void): void;
+	gave(name: string): void; // For the log: its values went out.
+	done(): void; // Whoever shows the vault hears of what was written.
+}
 
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
@@ -143,21 +158,47 @@ export class VaultStore implements Secrets {
 		if (ask && !mayAsk(name)) throw new Error("Arbor uses this one by itself, so it can't ask each time.");
 		const other = had ? null : this.kindOf(db, name);
 		if (other) throw new Error(`"${name}" is ${KINDS[other]} in the vault, and no key. Take another name.`);
-		if (value === null) {
-			if (!had) return;
-			db.prepare("DELETE FROM secrets WHERE name = ?").run(name);
-		} else {
-			db.prepare("INSERT INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
-				+ "label = excluded.label, sealed = excluded.sealed, changed = CASE WHEN ? THEN excluded.changed ELSE changed END")
-				.run(name, label ?? (had?.label as string) ?? "", seal(key, (ask ?? isAsking() ? "?" : "") + name, value), Date.now(), isNew ? 1 : 0);
-		}
-		this.write(db, name, value === null ? "removed" : had ? "changed" : "added", who, session);
+		if (value === null && !had) return;
+		const next: Entry | null = value === null ? null : { kind: "key", label: label ?? (had?.label as string) ?? "", fields: { value }, ask: ask ?? isAsking() };
+		this.put(db, key, name, next, !had, isNew, who, session);
 		this.changed();
 	}
 
+	/** Writes one, or takes it away. `isOther`: something hidden in it is another than before. */
+	private put(db: DatabaseSync, key: Buffer, name: string, entry: Entry | null, isNew: boolean, isOther: boolean, who: string, session: string | null = null): void {
+		if (entry) {
+			const [table, column, value, sealed] = entry.kind === "key" ? ["secrets", "label", entry.label, seal(key, (entry.ask ? "?" : "") + name, entry.fields.value)]
+				: ["entries", "kind", entry.kind, seal(key, `=${name}`, JSON.stringify(entry))];
+			db.prepare(`INSERT INTO ${table} (name, ${column}, sealed, changed) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET ${column} = `
+				+ `excluded.${column}, sealed = excluded.sealed, changed = CASE WHEN ? THEN excluded.changed ELSE changed END`).run(name, value, sealed, Date.now(), isOther ? 1 : 0);
+		} else for (const table of ["secrets", "entries"]) db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(name);
+		this.write(db, name, !entry ? "removed" : isNew ? "added" : "changed", who, session);
+	}
+
+	/** For the sync alone, which looks at an entry and writes it in one step. `read`: null when there is none of this name; fails for a damaged one. */
+	async raw(who: string): Promise<Raw> {
+		const { db, key } = await this.ready();
+		const read = (name: string): Kept | null => {
+			const row = this.row(db, name);
+			const own = row && this.keyIn(key, name, row);
+			const entry = own ? { kind: "key" as const, label: String(row.label || labelOf(name)), fields: { value: own.value }, ask: own.ask } : this.entry(db, key, name);
+			if (!entry) return null;
+			const { changed } = db.prepare(`SELECT changed FROM ${row ? "secrets" : "entries"} WHERE name = ?`).get(name) as { changed: number };
+			return { ...entry, ask: entry.kind !== "note" && asksIn(entry), changed };
+		};
+		return {
+			names: () => db.prepare("SELECT name FROM secrets UNION SELECT name FROM entries ORDER BY name").all().map(({ name }) => String(name)),
+			read, alone: (work) => alone(db, work), done: this.changed,
+			write: (name, entry) => {
+				const before = read(name);
+				this.put(db, key, name, entry, !before, isOther(before, entry), who);
+			},
+			gave: (name) => this.write(db, name, "read", who, null),
+		};
+	}
+
 	async names(): Promise<string[]> {
-		const { db } = await this.ready();
-		return db.prepare("SELECT name FROM secrets UNION SELECT name FROM entries ORDER BY name").all().map(({ name }) => String(name));
+		return (await this.raw("")).names();
 	}
 
 	/** One that is damaged makes it fail as well: nobody knows whether it stands in the text. */
@@ -210,13 +251,7 @@ export class VaultStore implements Secrets {
 			const before = this.entry(db, key, name);
 			if (!before === (typeof next === "function")) throw new Error(before ? TAKEN : GONE); // Another window was faster.
 			const entry = typeof next === "function" ? next(before!) : next;
-			const isNew = !before || Object.keys({ ...before.fields, ...entry.fields }).some(
-				(field) => isHidden(entry.kind, field) && before.fields[field] !== entry.fields[field]
-			);
-			db.prepare("INSERT INTO entries (name, kind, sealed, changed) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
-				+ "sealed = excluded.sealed, changed = CASE WHEN ? THEN excluded.changed ELSE changed END")
-				.run(name, entry.kind, seal(key, `=${name}`, JSON.stringify(entry)), Date.now(), isNew ? 1 : 0);
-			this.write(db, name, before ? "changed" : "added", who, null);
+			this.put(db, key, name, entry, !before, isOther(before, entry), who);
 		});
 		this.changed();
 	}
@@ -418,10 +453,9 @@ export class VaultStore implements Secrets {
 			},
 			reveal: (name, field) => this.show(name, field),
 			remove: (name) => tell(name, async () => {
-				const { db } = await this.ready();
-				if (this.row(db, name)) return this.change(name, null, "you");
-				if (!db.prepare("DELETE FROM entries WHERE name = ?").run(name).changes) return;
-				this.write(db, name, "removed", "you", null);
+				const { db, key } = await this.ready();
+				if (!this.kindOf(db, name)) return;
+				this.put(db, key, name, null, false, true, "you");
 				this.changed();
 			}),
 		};

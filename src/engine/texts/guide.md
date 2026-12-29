@@ -12,7 +12,7 @@ Arbor itself doesn't think. A **model** does, and it runs on a server: at a prov
 
 **1. Choose where your model comes from.**
 
-- *You pay for Claude or ChatGPT by the month.* Choose "Claude, with your subscription" or "ChatGPT, with your subscription". The program of that provider, Claude Code or Codex, has to be on this computer, with you signed in there. If it isn't, Arbor says what to install.
+- *You pay for Claude or ChatGPT by the month.* Choose Anthropic or OpenAI and press *Use your Claude subscription* or *Use your ChatGPT subscription*. The program of that provider, Claude Code or Codex, has to be on this computer, with you signed in there. If it isn't, Arbor says what to install.
 - *You have a key*, from OpenRouter, OpenAI, Anthropic, Google and others. Choose the provider and paste the key into its field. *Get a key* leads to the provider's page for it. With a key you mostly pay for what you use.
 - *You want it free and at home.* Install LM Studio, Ollama or llama.cpp, load a model that can use tools, and start its server there. Then give Arbor its address:
 
@@ -128,7 +128,7 @@ An agent can begin others. A **sub session** has a task, a chat and, if you like
 
 ## Passwords and keys
 
-The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of the entries, never what is in them. Arbor fills them in where they belong, and the vault lists who used what.
+The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of the entries, never what is in them. Arbor fills them in where they belong, and the vault lists who used what. If you have Arbor's Windows app too, *Sync* on the vault's page brings the two together; nothing goes over until you say yes in that app.
 
 - For what matters most, switch on *Ask me each time* in the entry.
 - Never type a password into a chat. When one is missing, Arbor asks for it in a field of its own.

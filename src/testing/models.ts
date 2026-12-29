@@ -34,6 +34,7 @@ export function madeUpModels(turns: (Turn | ((request: ModelRequest) => Turn))[]
 		known: [
 			{ id: "custom", name: "Your own server", about: "Any server.", local: true, keyPage: "", fields: [] },
 		],
+		origin: ({ values: { url = "" } }) => (URL.canParse(url) ? new URL(url).origin : null),
 		list: async () => [MODEL],
 		async send(server, request, signal, piece) {
 			requests.push(structuredClone(request));

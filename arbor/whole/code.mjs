@@ -10,7 +10,7 @@ import { join, relative, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { PageHand } from "./hand.mjs"
 import { Devtools, Page, until, wait } from "./page.mjs"
-import { OUT } from "./world.mjs"
+import { OUT, withoutTheirApp } from "./world.mjs"
 
 /** Arbor's page in a tab: a frame in a frame of VS Code's window, which has the mouse and the keys. */
 class TabPage extends Page {
@@ -72,7 +72,7 @@ export class Code {
 	sides = new Map()
 
 	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {}, usual = false } = {}) {
-		Object.assign(this, { world, exe })
+		Object.assign(this, { world, exe, usual })
 		this.profile = usual ? join(process.env.APPDATA, "Code") : join(world.folder, "vscode")
 		this.extensions = usual ? join(world.home, ".vscode/extensions") : join(world.folder, "extensions")
 		mkdirSync(join(this.profile, "User"), { recursive: true })
@@ -97,11 +97,16 @@ export class Code {
 		return `All in ${relative(process.cwd(), folder)}`
 	}
 
+	/** What VS Code and all under it get. Where nobody works, the Windows app may be the one that is installed. */
+	env() {
+		return this.usual ? this.world.env() : withoutTheirApp(this.world.env())
+	}
+
 	/** VS Code's own command line. It opens no window. */
 	ask(...words) {
 		// cmd.exe takes the outer quotes away, and what is in them as it stands.
 		const line = [join(this.exe, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
-		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
+		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.env(), encoding: "utf8", timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
 	}
 	install(file) {
 		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
@@ -113,7 +118,7 @@ export class Code {
 	}
 
 	/**
-	 * A small extension with Arbor's name says which home and folder VS Code gives it, and puts `key` where the old Arbor had its vault's.
+	 * A small extension with Arbor's name says which home and folders VS Code gives it, and puts `key` where the old Arbor had its vault's.
 	 * Nothing of Arbor's may run before: with the real home it would work on the user's own data.
 	 */
 	async standIn(key) {
@@ -123,20 +128,20 @@ export class Code {
 		writeFileSync(join(folder, "index.js"), `exports.activate = async ({ secrets, globalStorageUri }) => {
 			const key = ${JSON.stringify(key ?? null)}
 			if (key) await secrets.store("arbor.vault.key", key)
-			const said = { home: require("os").homedir(), storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
+			const said = { home: require("os").homedir(), local: process.env.LOCALAPPDATA, storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
 			require("fs").writeFileSync(${JSON.stringify(said)}, JSON.stringify(said))
 		}`)
 		await this.start(`--extensionDevelopmentPath=${folder}`)
-		const { home, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
+		const { home, local, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
 		await this.quit()
 		const same = (one, other) => one.toLowerCase() === other.toLowerCase()
-		must(same(home, this.world.home) && same(storage, this.storage) && kept, { home, storage, kept })
+		must(same(home, this.world.home) && same(local ?? "", this.world.env().LOCALAPPDATA) && same(storage, this.storage) && kept, { home, local, storage, kept })
 	}
 
 	/** Its program with these words, on the desktop that nobody sees. */
 	run(...words) {
 		const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", DESKTOP, "arbor-try-out", join(this.exe, "Code.exe"), ...this.place, ...QUIET, ...words],
-			{ env: this.world.env(), stdio: ["ignore", "pipe", "inherit"], windowsHide: true })
+			{ env: this.env(), stdio: ["ignore", "pipe", "inherit"], windowsHide: true })
 		createInterface({ input: child.stdout }).on("line", (text) => {
 			const [, at, id, parent, name] = /^Began: (\d+) (\d+) (\d+) (.*)/.exec(text) ?? [], [, end, gone] = /^Ended: (\d+) (\d+)/.exec(text) ?? []
 			if (id) this.programs.set(Number(id), { name, parent: Number(parent), at: Number(at) })
@@ -191,7 +196,8 @@ export class Code {
 			await window.key("Escape")
 		}
 		await window.send("Input.insertText", { text: title })
-		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
+		// A list that was closed keeps its rows, unseen.
+		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.checkVisibility() && row.ariaLabel?.includes(${JSON.stringify(title)}))`))
 		await window.key("Enter")
 	}
 
