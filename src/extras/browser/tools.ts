@@ -489,13 +489,13 @@ export class BrowserTools {
 				if (action === "add") {
 					// Where a private page was is written down nowhere.
 					const page = this.mine(context);
-					const { site } = this.tabs.addRule(rule, "model", page && !page.incognito ? hostOf(page.url) : "");
+					const { site } = await this.tabs.addRule(rule, "model", page && !page.incognito ? hostOf(page.url) : "");
 					did(null, rule);
 					const off = page && this.tabs.isLetIn(page) ? ` It does nothing on ${site || "this site"} now, where everything is let in: "on" changes that.` : "";
 					return { ok: true, text: `Added. A place is hidden at once; what is fetched changes when a page is loaded again.${off}` };
 				}
 				if (action === "remove") {
-					this.tabs.removeRule(rule);
+					await this.tabs.removeRule(rule);
 					did(rule, null);
 					return { ok: true, text: "Removed. It counts when a page is loaded again." };
 				}
@@ -503,7 +503,7 @@ export class BrowserTools {
 				return this.work(context, page, async () => {
 					await this.free(page, context);
 					await this.usable(context);
-					const site = this.tabs.show(page, action === "off");
+					const site = await this.tabs.show(page, action === "off");
 					if (!page.incognito) did(null, null, `Ads on ${site}`);
 					const now = action === "off" ? `Everything is let in on ${site} now.` : `Ads are left out on ${site} again.`;
 					if (page.resends) return { ok: true, text: `${now} It counts when the page is loaded again. That would send the form again that led to it, so it wasn't done.` };

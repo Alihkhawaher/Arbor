@@ -8,10 +8,12 @@ import { nearby } from "../../net";
 import { toldOf } from "../args";
 import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
+import { App, PATIENT, type Program, type Shared } from "./app";
 import { HIDE, OwnRules } from "./own";
 import { hostOf, isGuarded, isLetIn, letIn, networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
-import { type Around, Page } from "./page";
+import { type Around, type Asked, type Left, Page } from "./page";
+import { Alike, byOf } from "./shared";
 import { madeIn, Sound } from "./sound";
 import { Way } from "./way";
 
@@ -60,11 +62,17 @@ export class Tabs {
 	/** Those of the user's own pages, and in a folder of its own those of each session, which go with it. */
 	readonly loaded: string;
 	readonly own: OwnRules;
+	/** The Windows app, while the browser runs, and what is the same in both. */
+	private app: App | null = null;
+	private readonly alike: Alike;
+	/** Where the Windows app is, or why there is none to ask. Whoever makes this for the user sets it: no test may start the real one. */
+	find: () => Promise<Program | string> = async () => "Not looked for.";
 
 	/** `more`: switches for the browser, for tests. */
 	constructor(private readonly folder: string, private readonly more: string[] = [], private readonly way = new Way()) {
 		this.loaded = join(folder, "downloads");
 		this.own = new OwnRules(join(folder, "rules.txt"));
+		this.alike = new Alike(folder, this.own, () => this.host);
 	}
 
 	/** The page a session works on: the last one that was opened for it or by it. */
@@ -87,13 +95,30 @@ export class Tabs {
 		}
 	}
 
+	/** Starts the Windows app beside this browser, which doesn't wait for it. */
+	private async ask(browser: Promise<Connection>): Promise<void> {
+		const program = await this.find();
+		if (this.connection !== browser) return;
+		if (typeof program === "string") return this.alike.forget();
+		const app = App.start(program, (app, hello) => (this.ruled(), this.meet(app, hello)), () => {
+			if (this.app !== app) return;
+			this.app = null;
+			this.ruled();
+		});
+		this.app = app;
+	}
+
+	private meet(app: App, has?: Shared): void {
+		this.alike.meet(app, has).then((other) => other && this.ruled(), () => {});
+	}
+
 	private start(): Promise<Connection> {
 		if (this.connection) return this.connection;
 		// The one before has to be gone, as it has the profile.
 		const made = this.closing.then(() => this.launch()).then((browser) => {
 			browser.hear = (session, method, told) => this.hear(browser, session, method, told);
 			browser.ended = () => {
-				if (this.connection === made) this.connection = null;
+				over();
 				for (const page of [...this.pages.values()]) this.lose(page);
 			};
 			// Nobody else has this profile, so what is left here is of downloads that broke off.
@@ -105,8 +130,15 @@ export class Tabs {
 			browser.tell("", "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
 			return browser;
 		});
-		made.catch(() => this.connection === made && (this.connection = null));
-		return (this.connection = made);
+		const over = () => {
+			if (this.connection !== made) return;
+			this.connection = null;
+			this.app?.end();
+		};
+		made.catch(over);
+		this.connection = made;
+		void this.ask(made).catch(() => {});
+		return made;
 	}
 
 	/** A context of its own: nothing of the usual profile is in it, nothing of it reaches the disk, and it leads to the internet only. */
@@ -175,15 +207,18 @@ export class Tabs {
 		const owner = opener ? opener.owner : (expected?.owner ?? null);
 		const around: Around = {
 			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
-			network: (url, type, page) => this.leftOut(url, type, page),
+			judge: (asked, page) => this.judge(asked, page),
+			hides: (page, at, words) => this.hides(page, at, words),
+			comes: () => this.app?.awake && this.meet(this.app),
 			ads: (page) => this.ads(page),
-			rules: (page) => ({ watch: this.own.watch, hides: `${HIDE}(${JSON.stringify(this.own.places)}, ${JSON.stringify([page.letIn, ...this.letIn()].filter(Boolean))})` }),
+			rules: (page) => ({ watch: this.app?.there ? ["*"] : this.own.watch, script: this.app?.script ?? "", hides: `${HIDE}(${JSON.stringify(this.own.places)}, ${JSON.stringify([page.letIn, ...this.letIn()].filter(Boolean))})` }),
 			signedIn: (page, site, user, password) => void (page.incognito || this.offer(page, site, user, password).catch(() => {})), // Without the vault nothing is offered.
 			mute: async (page) => (page.incognito ? null : (this.sound?.mute(page.target) ?? null)),
 			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
 		};
 		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : expected ? "" : UNKNOWN, { context: browserContextId, incognito });
 		page.deed = opener?.deed ?? "";
+		page.opener = opener ?? null;
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
 			return page.close();
@@ -201,10 +236,30 @@ export class Tabs {
 	/** On such a page nothing is left out and nothing hidden, by an own rule neither. */
 	isLetIn = (page: Page): boolean => (!!page.letIn && page.letIn === hostOf(page.url)) || (!!this.host && isLetIn(page.url, this.host.setting));
 
-	/** Whose this is, when the page goes without it. The own rules come first, and count on the user's own pages as well. */
-	private leftOut(url: string, type: string, page: Page): string | undefined {
+	/** What becomes of a request: undefined, it goes. The own rules come first, and count on the user's own pages as well. */
+	private async judge({ url, kind, from, page: at }: Asked, page: Page): Promise<Left | undefined> {
 		if (!this.host || this.isLetIn(page)) return;
-		return (this.own.judge(url, type, page.url) ?? networkOf(url, page.url, this.host.setting)) || undefined;
+		const lists = isGuarded(at, this.host.setting);
+		if (this.app?.awake) {
+			// Where the lists don't count, and there are no own rules, there is nothing to ask.
+			if (!/^https?:/.test(url) || (!lists && !this.own.has)) return;
+			const said = await this.app.ask("judge", { page: at, ...(/^https?:/.test(from) && { from }), url, kind, ...(!this.wants && { lists: false }) });
+			if (said && typeof said.goes === "boolean") return said.goes ? undefined : { by: said.rule ?? said.network ?? hostOf(url), instead: said.instead };
+		}
+		// Only the Windows app knows which windows are ads.
+		const by = kind === "Popup" ? "" : (this.own.judge(url, kind, at) ?? networkOf(url, at, this.host.setting));
+		return by ? { by } : undefined;
+	}
+
+	private get wants(): boolean {
+		return this.host?.setting("browser.ads") === true;
+	}
+
+	/** The styles that hide what the lists of the Windows app name on this page. */
+	private async hides(page: Page, at: string, words?: string[]): Promise<string | null> {
+		if (!this.app?.awake || this.isLetIn(page)) return null;
+		const said = await this.app.ask("hide", { page: page.url, at, ...(words && { words }), ...(!this.wants && { lists: false }) }, PATIENT);
+		return typeof said?.css === "string" ? said.css : null;
 	}
 
 	private ads(page: Page): BrowserPage["ads"] {
@@ -215,11 +270,14 @@ export class Tabs {
 	}
 
 	/** Lets the ads of the page's site in, or keeps them out again: for good, but of a private page only until it closes. It counts from its next load on. */
-	show(page: Page, shown: boolean): string {
-		const site = hostOf(page.url);
+	async show(page: Page, shown: boolean): Promise<string> {
+		const { url } = page;
+		const site = hostOf(url);
 		if (!site || !this.host) throw new Error("This page is of no site.");
 		if (page.incognito) page.letIn = shown ? site : "";
-		else if (shown !== this.isLetIn(page)) {
+		else if (this.app?.there) await this.alike.change(this.app, "let in", { page: site, is: shown });
+		// The app may be silent, or not have had what stands here.
+		if (!page.incognito && shown !== isLetIn(url, this.host.setting)) {
 			const all = letIn(this.host.setting);
 			// What stood there for a wider site counts for its others no more, either: else this one would stay let in.
 			this.host.set(OWN.ads, shown ? [...all.map(({ entry }) => entry), site.replace(/^www\./, "")] : all.filter(({ name }) => site !== name && !site.endsWith(`.${name}`)).map(({ entry }) => entry));
@@ -228,20 +286,30 @@ export class Tabs {
 		return site;
 	}
 
+	/** The settings were changed, maybe by the user, maybe what they say of ads. */
+	settled(): void {
+		this.ruled();
+		if (this.app?.there) this.meet(this.app);
+	}
+
 	/** What is left out or hidden has changed: all pages hear of it. */
 	ruled(): void {
 		for (const page of this.pages.values()) page.ruled();
 		this.changed();
 	}
 
-	addRule(text: string, by: BrowserRule["by"], site: string): BrowserRule {
-		const rule = this.own.add(text, by, site);
+	/** The Windows app reads more kinds of rules than we do, so while it is there it says what is wrong with one. */
+	async addRule(text: string, by: BrowserRule["by"], site: string): Promise<BrowserRule> {
+		const rule = text.trim();
+		this.own.isNew(rule);
+		const both = this.app?.there && (await this.alike.change(this.app, "add", { rule, by: byOf(by), site }));
+		const made = (both && this.own.list().find((one) => one.text === rule)) || this.own.add(rule, by, site);
 		this.ruled();
-		return rule;
+		return made;
 	}
 
-	removeRule(id: string): void {
-		this.own.remove(id);
+	async removeRule(id: string): Promise<void> {
+		if (!(this.app?.there && this.own.list().some(({ text }) => text === id.trim()) && (await this.alike.change(this.app, "take", { rule: id.trim() })))) this.own.remove(id);
 		this.ruled();
 	}
 
@@ -320,6 +388,7 @@ export class Tabs {
 		clearTimeout(this.idle);
 		const { connection } = this;
 		this.connection = null;
+		this.app?.end();
 		if (connection) this.closing = connection.then((browser) => browser.close(), () => {});
 		await Promise.all([this.closing, this.way.close()]);
 	}
@@ -362,18 +431,18 @@ export class Tabs {
 		},
 		showAds: async (id, shown) => {
 			const page = this.page(id);
-			const site = this.show(page, shown);
+			const site = await this.show(page, shown);
 			if (!page.incognito) this.host?.userDid(shown ? `Let ads in on ${site}` : `Left ads out on ${site} again`, [toldOf("setting", `Ads on ${site}`, "changed")]);
 			await page.reload();
 		},
 		rules: async () => this.own.list(),
 		addRule: async (text, site) => {
-			const rule = this.addRule(text, "user", site);
+			const rule = await this.addRule(text, "user", site);
 			this.host?.userDid("Added a rule for the browser", [toldOf("setting", "Rules of the browser", "changed", null, rule.text)]);
 			return rule;
 		},
 		removeRule: async (id) => {
-			this.removeRule(id);
+			await this.removeRule(id);
 			this.host?.userDid("Removed a rule of the browser", [toldOf("setting", "Rules of the browser", "changed", id)]);
 		},
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
