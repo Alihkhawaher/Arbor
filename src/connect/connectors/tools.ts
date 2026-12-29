@@ -218,8 +218,9 @@ export class ConnectorTools implements Connectors {
 		const wanted = this.wanted(call, session.id, onlyRead);
 		const title = `${textOf(call.name)}: ${textOf(call.action)}`;
 		// What won't run asks nothing: the call only gives the reason.
-		if (typeof wanted === "string" || wanted.unread) return { title, inPlan: true, changes: [] };
-		const { entry, action, args } = wanted;
+		if (typeof wanted === "string") return { title, inPlan: true, changes: [] };
+		const { entry, action, args, unread } = wanted;
+		if (unread) return { title: `Read how ${entry.title} works`, inPlan: true, changes: [] };
 		const needs = await this.needs(entry, action, args, session.id);
 		this.judged.set(call, needs.map(({ why }) => why));
 		return {
@@ -265,7 +266,7 @@ export class ConnectorTools implements Connectors {
 		const { entry, action, args, unread } = wanted;
 		if (unread)
 			return {
-				ok: false,
+				ok: true, notYet: true, // Nothing went wrong.
 				text: "Nothing was done yet: read this first, then make the call again.\n\n"
 					+ `${this.guide(entry.name, "", id)}\n\n${actionText(entry, action, true)}`,
 			};

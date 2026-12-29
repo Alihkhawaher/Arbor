@@ -267,7 +267,7 @@ export class Calls {
 			const end = { ...result, state: signal.aborted ? ("stopped" as const) : result.ok ? ("done" as const) : ("failed" as const) };
 			state = end.state;
 			// A stop while a hook runs doesn't undo what the call did.
-			const after = end.state === "done" ? await hooks.after(hooked, result).catch(() => null) : null;
+			const after = end.state === "done" && !result.notYet ? await hooks.after(hooked, result).catch(() => null) : null;
 			this.#end(call, end, after);
 		} catch (error) {
 			if (row && !signal.aborted) state = "failed";

@@ -103,7 +103,7 @@ is and why. Say yes to it in a session where you can be asked, or mend it, and t
 | Event | Runs | Exit code 2 |
 |---|---|---|
 | `PreToolUse` | Before a tool is used, and before you are asked about it | It isn't used. The agent gets the reason |
-| `PostToolUse` | After a tool did its work, not when it failed | What was done stays. The reason stands beside the result |
+| `PostToolUse` | After a tool did its work, not when it failed or only gave the agent what to read first | What was done stays. The reason stands beside the result |
 | `UserPromptSubmit` | With each message, before the model gets it | The model never gets it. You still see it in the chat. When nothing else waits, the turn ends |
 | `Stop` | When the agent wants to end | It goes on, with the reason. After three times in a row it ends all the same, until you write again |
 

@@ -150,23 +150,26 @@ test("a hook can have the user asked, in Bypass too, but can't allow what would 
 	}
 });
 
-test("after a call: its reason stands with the result, also with a long one; a failed call has none", async () => {
+test("after a call: its reason stands with the result, also with a long one; one that failed or only gave what to read first has none", async () => {
 	const log = newLog();
 	const long = "word ".repeat(10_000);
-	const tools = [tool("edit", { run: async () => ({ ok: true, text: long }) }), tool("bad", { run: async () => ({ ok: false, text: "No." }) })];
+	const tools = [
+		tool("edit", { run: async () => ({ ok: true, text: long }) }), tool("bad", { run: async () => ({ ok: false, text: "No." }) }),
+		tool("first", { run: async () => ({ ok: true, notYet: true, text: "Read this." }) }),
+	];
 	const { it, go } = await withHooks(
 		{ PostToolUse: [{ hooks: [hook(log, "block", "Run the formatter.")] }] },
-		[{ calls: [...call("edit", { path: "a" }).calls, ...call("bad").calls] }, done],
+		[{ calls: [...call("edit", { path: "a" }).calls, ...call("bad").calls, ...call("first").calls] }, done],
 		tools,
 	);
 	const id = await go();
 	await it.rests(id);
-	const [, edit, bad] = await it.tools(id);
+	const [, edit, bad, first] = await it.tools(id);
 	expect(edit.state).toBe("done");
 	expect(edit.output.endsWith("\n\n[A hook says: Run the formatter.]")).toBe(true);
 	const all = await it.backend.item(id, edit.id);
 	expect(all.type === "tool" && all.output).toBe(`${long}\n\n[A hook says: Run the formatter.]`);
-	expect(bad.output).toBe("No.");
+	expect([bad.output, first.output, first.state]).toEqual(["No.", "Read this.", "done"]);
 	expect(said(it.models.requests[1])).toContain("Run the formatter.");
 	expect(read(log)).toHaveLength(1);
 	expect(read(log)[0]).toMatchObject({ hook_event_name: "PostToolUse", tool_input: { path: "a" }, tool_response: { text: long, files: [] } });
