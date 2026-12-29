@@ -358,6 +358,8 @@ test("a cancel and the end of Arbor end the app at once, a second start is refus
 	const it = await open();
 	await listed(it);
 	await expect(it.sync.start()).rejects.toThrow("already");
+	await it.sync.seen("3 updated."); // A page that is late with it ends nothing.
+	expect((await it.sync.state()).now?.step).toBe("asks");
 	await it.sync.cancel();
 	await it.over();
 	expect(await it.last()).toBeNull();
@@ -376,15 +378,18 @@ test("the app gets one argument and a plain environment; one that isn't there sa
 	await listed(it);
 	const { args, cwd, env } = it.began();
 	expect([args, realpathSync(cwd), "MADE_UP_API_KEY" in env]).toEqual([["--vault-sync"], realpathSync(tmpdir()), false]);
-	const none = await open({ app: async () => "It isn't installed." });
-	expect(await none.sync.state()).toEqual({ can: false, why: "It isn't installed.", now: null, last: null });
+	// As `windowsApp` says it. Under the vault's heading the line names what needs it.
+	const none = await open({ app: async () => "This needs Arbor's Windows app, which isn't installed." });
+	const why = "A sync needs Arbor's Windows app, which isn't installed.";
+	expect(await none.sync.state()).toEqual({ can: false, why, now: null, last: null });
 	await none.sync.start();
 	await none.over();
-	expect(await none.last()).toEqual({ says: "It isn't installed.", bad: true, failed: [] });
-	const told = none.host.told.length;
-	await none.sync.cancel(); // The page is left: nothing runs, so only the line goes.
-	await none.sync.cancel();
-	expect([await none.last(), none.host.told.length]).toEqual([null, told + 1]);
+	await none.sync.cancel(); // Pressed too late: what came of it is still told.
+	expect(await none.last()).toEqual({ says: why, bad: true, failed: [] });
+	await none.sync.seen("Another one."); // A page that is slow, and saw the one before.
+	expect(await none.last()).toEqual({ says: why, bad: true, failed: [] });
+	await none.sync.seen(why);
+	expect(await none.last()).toBeNull();
 	const wrong = await open({ app: async () => ({ file: join(tempFolder(), "gone.exe"), cwd: tmpdir() }) });
 	await wrong.sync.start();
 	await wrong.over();

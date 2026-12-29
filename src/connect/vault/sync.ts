@@ -182,6 +182,9 @@ class Work {
 	}
 }
 
+/** Under the vault's heading nobody knows what "this" is. */
+const asked = (why: string): string => why.replace(/^This /, "A sync ");
+
 export class Sync implements VaultSync {
 	private host: Host | null = null;
 	private now: State["now"] = null;
@@ -197,7 +200,7 @@ export class Sync implements VaultSync {
 
 	state = async (): Promise<State> => {
 		const app = await this.app();
-		return { can: !isText(app), why: isText(app) ? app : "", now: this.now, last: this.last };
+		return { can: !isText(app), why: isText(app) ? asked(app) : "", now: this.now, last: this.last };
 	};
 
 	start = async (): Promise<void> => {
@@ -207,10 +210,8 @@ export class Sync implements VaultSync {
 		this.runs = this.run(this.host);
 	};
 
-	cancel = async (): Promise<void> => {
-		if (this.now) this.stop("");
-		else if (this.last) this.set(null, null);
-	};
+	cancel = async (): Promise<void> => this.stop("");
+	seen = async (says: string): Promise<void> => void (this.last?.says === says && (this.last = null));
 
 	/** Arbor ends. */
 	async close(): Promise<void> {
@@ -250,7 +251,7 @@ export class Sync implements VaultSync {
 		// First of all: without the vault there is no list, and nothing is started.
 		const raw = await Promise.race([over, this.vault.raw(WHO)]);
 		const app = await Promise.race([over, this.app()]);
-		if (isText(app)) throw new Error(app);
+		if (isText(app)) throw new Error(asked(app));
 		const child = spawn(app.file, [...(app.args ?? []), "--vault-sync"], { cwd: app.cwd, env: plainEnvironment(), windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
 		child.on("error", () => this.stop("The Windows app couldn't be started."));
 		child.stdin.on("error", () => {}); // It is gone: its output ends as well.
