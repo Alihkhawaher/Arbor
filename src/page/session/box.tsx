@@ -1,6 +1,6 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
-import { type Asking, type Message, type Mode, type ModelRef, offered, type SessionChange, type Thinking } from "../../api";
+import { type Asking, type Message, type Mode, type ModelRef, offered, type SessionChange, type SessionInfo, type Thinking } from "../../api";
 import { ArrowUp, Brain, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
@@ -25,7 +25,7 @@ const messageOf = (key: string): Begun => (({ text, files, pieces = [] }) => ({ 
 const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files: [...new Set([...files, ...pieces.flatMap(({ file }) => file ?? [])])] });
 
 export const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
-export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking; web?: boolean; browser?: boolean }
+export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking; keptBypass?: SessionInfo["keptBypass"]; web?: boolean; browser?: boolean }
 
 /** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
 export function Choices({ chosen, usual, opens, onChange }: { chosen: Chosen; usual?: string; opens?: { typed: string } | null; onChange: (change: SessionChange) => void }) {
@@ -65,6 +65,12 @@ const ASKING = [
 	{ value: "bypass" as const, label: "Bypass", icon: <Zap size={12} fill="currentColor" />, tip: "Doesn't ask. Only what is gone for good, or costs money, still asks" },
 	{ value: "secure" as const, label: "Secure", tip: "Only the project folder; no vault, no connectors, no local network" },
 ];
+
+/** Bypass from before a start, as long as the vault hasn't said that it still counts. */
+const UNREAD = {
+	reading: "Bypass, as you chose. Arbor is still opening the vault, where that is kept. What would ask waits until then",
+	failed: "Bypass was chosen before, but the vault couldn't be opened to look. Until then Arbor asks. It looks again with your next message; press here to choose Bypass now",
+};
 
 const SWITCHES = [
 	{ key: "web" as const, label: "Web search", tip: "The words it searches for leave this PC" },
@@ -253,7 +259,7 @@ export function MessageBox(p: BoxProps) {
 				{p.fill}
 				<div className="how">
 					<Segments label="Mode" value={p.chosen.mode} options={MODES} onChange={(mode) => p.onChange({ mode }, whole(latest.current))} />
-					<Segments label="What asks" value={p.chosen.asking} options={ASKING} onChange={(asking) => p.onChange({ asking }, whole(latest.current))} />
+					<Segments label="What asks" value={p.chosen.keptBypass ? "bypass" : p.chosen.asking} unsure={p.chosen.keptBypass && UNREAD[p.chosen.keptBypass]} options={ASKING} onChange={(asking) => p.onChange({ asking }, whole(latest.current))} />
 					{p.chosen.asking === "secure" && SWITCHES.map(({ key, label, tip }) => (
 						<span key={key} className="web" data-tip={tip}>
 							<Switch label={label} on={p.chosen[key] ?? true} onChange={(on) => p.onChange({ [key]: on }, whole(latest.current))} />{label}

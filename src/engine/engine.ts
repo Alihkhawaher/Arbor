@@ -124,6 +124,7 @@ export class Core {
 			source.start?.({ ...this.host, set: (key, value) => (own.has(key) ? this.set(key, value) : this.host.set(key, value)) });
 		}
 		this.bypass.follow();
+		this.secrets.whenOpen(() => this.bypass.again());
 		this.rewinder.mend();
 	}
 
@@ -241,6 +242,7 @@ export class Core {
 	info(id: string, waiting = this.#waiting()): SessionInfo {
 		const talk = this.#talks.get(id);
 		const kept = this.store.session(id);
+		const asking = kept.asking ?? talk?.asking ?? "auto";
 		return {
 			...kept,
 			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
@@ -249,7 +251,8 @@ export class Core {
 			state: this.#state(id, waiting),
 			web: kept.web ?? true,
 			browser: kept.browser ?? true,
-			asking: kept.asking ?? talk?.asking ?? "auto",
+			asking,
+			...(asking === "auto" && this.bypass.unread(id) && { keptBypass: this.bypass.unread(id) }),
 			commands: talk?.yes.has(COMMANDS) ?? false,
 			now: talk?.turn ? (talk.turn.calls.now ?? { asks: null, title: "", since: talk.turn.began }) : null,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
@@ -442,6 +445,7 @@ export class Core {
 		}
 		// What the program wrote that had it before.
 		this.follow();
+		this.bypass.again();
 		const { elsewhere, failed } = this.store;
 		// Another window was quicker.
 		if (how === "again" && !failed.has(talk.id)) {

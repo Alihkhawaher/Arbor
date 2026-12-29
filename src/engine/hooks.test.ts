@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type CommandRunner, ModelError, type ModelRequest, type ShellKind, type ToolItem } from "../api";
-import { type madeUpModels, tempFolder } from "../testing";
+import { type madeUpModels, madeUpSecrets, tempFolder } from "../testing";
 import { filesOf, parseHooks } from "./hooks";
 import { end, kit, type Kit, limit, sleep, tool, until, yes } from "./kit.test";
 
@@ -1055,6 +1055,27 @@ test("a project's guard that nobody said yes to and that fails holds nothing up 
 	await it.backend.send(id, { text: "Go", files: [] });
 	expect((await approval(it, id)).why).toHaveLength(1);
 	expect(edit.ran).toHaveLength(2);
+});
+
+test("while the kept Bypass is still being read, no question about hooks comes, nor about one that fails", async () => {
+	const same = madeUpSecrets(new Map());
+	const broken = hook(newLog(), "fail", "Cannot find module x");
+	const edit = tool("edit");
+	const { commands } = runner();
+	const one = await kit([], [], { secrets: same });
+	put(ofProject(one.folder), { PreToolUse: [{ hooks: [broken] }] });
+	const id = await one.start(undefined, { asking: "bypass" });
+	await until(() => existsSync(join(one.data, "bypass.json")));
+	await one.engine.close();
+	let comes = () => {};
+	const key = new Promise<void>((done) => (comes = done));
+	const it = await kit([call("edit"), done], [edit], { data: one.data, commands, secrets: { ...same, unsealed: async (...of) => (await key, same.unsealed(...of)) } });
+	await it.backend.send(id, { text: "Go", files: [] });
+	await sleep(200);
+	expect([(await it.info(id)).state, edit.ran.length]).toEqual(["working", 0]);
+	comes();
+	await it.rests(id);
+	expect([edit.ran.length, (await it.info(id)).asking]).toEqual([1, "bypass"]);
 });
 
 test("an answer about hooks counts for what it says when the user chooses Bypass in the same moment", async () => {

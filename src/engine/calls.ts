@@ -298,6 +298,7 @@ export class Calls {
 			const left = needs.filter((_, n) => !let_[n]);
 			call.by = (["earlier", "setting", "bypass"] as const).find((one) => let_.includes(one)) ?? "itself";
 			if (!left.length) return null;
+			if (await core.bypass.read(talk.id, signal)) continue; // The user's Bypass from before a start was on its way.
 			const instead = bypass && left.find((need) => need.instead)?.instead;
 			if (instead) return { text: instead, refusedBy: "guard" };
 			const labels = left.every((need) => need.again) ? [...new Set(left.map((need) => need.again?.label))].join(" and ") : null;

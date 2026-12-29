@@ -139,6 +139,24 @@ test("every value goes out of a text, those inside of a longer one too, and the 
 	await expect(locked.hide("Nothing of it.")).rejects.toThrow("locked");
 });
 
+test("who waits for the vault hears when it opens, also after a try that failed", async () => {
+	const at = folder();
+	let isLocked = true;
+	const store = new VaultStore(at, undefined, () => {}, async (file, mayMake) => {
+		if (isLocked) throw new Error("The keychain is locked.");
+		return inFile(file, mayMake);
+	});
+	open.push(store);
+	let opened = 0;
+	store.whenOpen(() => opened++);
+	await expect(store.names()).rejects.toThrow("locked");
+	expect(opened).toBe(0);
+	isLocked = false;
+	await store.names();
+	await store.names();
+	expect(opened).toBe(1);
+});
+
 test("two programs that begin at the same time have one key", async () => {
 	const at = folder();
 	const vaults = Array.from({ length: 6 }, () => vault(at));
