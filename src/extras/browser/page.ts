@@ -293,6 +293,7 @@ export class Page {
 			this.loader = frame.loaderId;
 			if (this.around.reached(this)) this.mark("script");
 			this.crashed = false;
+			if (this.filming) this.film(true);
 			this.cut((request) => request.loader !== this.loader);
 			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
 			this.went(url);
@@ -1024,7 +1025,7 @@ export class Page {
 	/** Since when a picture waits to be fetched. */
 	private waiting = 0;
 	private filming = false;
-	/** Counts each start and end of the pictures: an older start isn't tried again. */
+	/** Counts each start and end of the pictures: only the last start is tried again. */
 	private films = 0;
 
 	frame(after: number): Picture | null {
@@ -1038,10 +1039,11 @@ export class Page {
 		const film = ++this.films;
 		if (!on) return this.browser.tell(this.main, "Page.stopScreencast");
 		const size = { maxWidth: Math.round(this.width * this.scale), maxHeight: Math.round(this.height * this.scale) };
-		// Just as another page takes its place the browser refuses, and would send no picture of that one, ever.
-		this.browser.call(this.main, "Page.startScreencast", { format: "jpeg", quality: 75, ...size }).catch(async () => {
-			await sleep(100);
-			if (film === this.films && !this.gone) this.film(true);
+		const { picture } = this;
+		// While one page takes another's place the browser refuses, or agrees and then sends nothing. Only a picture shows that it began.
+		void this.browser.call(this.main, "Page.startScreencast", { format: "jpeg", quality: 75, ...size }).then(() => 500, () => 100).then(async (soon) => {
+			await sleep(soon);
+			if (film === this.films && picture === this.picture && !this.gone && !this.crashed) this.film(true);
 		});
 	}
 
