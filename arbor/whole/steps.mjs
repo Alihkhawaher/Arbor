@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { call, connector, testConnector } from "./calls.mjs"
+import { browse, call, connector, testConnector } from "./calls.mjs"
 import { must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
@@ -119,7 +119,7 @@ export function stepsIn({ w, code, shot }) {
 		await at.click("dialog [role=radio]", kind)
 		return saved(at, fields)
 	}
-	me.change = async (name, fields) => { const at = await me.vault(); return await inRow(at, name, "Change it"), await until("its form", () => at.has("dialog button", "Save")), saved(at, fields) }
+	me.edit = async (name, fields) => { const at = await me.vault(); return await inRow(at, name, "Change it"), await until("its form", () => at.has("dialog button", "Save")), saved(at, fields) }
 	me.remove = async (name) => {
 		const at = await me.vault()
 		await inRow(at, name, "Remove it")
@@ -135,6 +135,58 @@ export function stepsIn({ w, code, shot }) {
 		await at.click("dialog button", /^Close/)
 		await until("it is closed", async () => !(await at.has("dialog")), 5000)
 		return value
+	}
+	let looks
+	/**
+	 * What becomes of requests for these addresses from https://example.com/, in Arbor's browser: "went" or "held back". The page is opened once, by a session in Bypass.
+	 * A .gif of that site is asked for as an image, as some rules hold for those alone. It isn't there: a 404 says that the site was asked.
+	 */
+	me.asks = async (text, urls) => {
+		const open = looks ? [] : [{ calls: [browse("https://example.com/")] }]
+		if (!looks) await me.bypass(), looks = text
+		else await code.bar(), await code.press(looks, { most: 20_000 }), me.page = await code.shows(looks)
+		const script = `(async () => {
+	const image = async (url) => {
+		const one = new Image(), from = \`\${url}?\${Math.random()}\`
+		await new Promise((done) => { one.onload = one.onerror = done; one.src = from })
+		await new Promise((done) => setTimeout(done, 200))
+		return performance.getEntriesByName(from).some((entry) => entry.responseStatus === 404)
+	}
+	return Object.fromEntries(await Promise.all(${JSON.stringify(urls)}.map(async (url) => [url, (/^https:..example.com.*gif$/.test(url) ? await image(url) : await fetch(url, { mode: "no-cors", cache: "no-store" }).then(() => true, () => false)) ? "went" : "held back"])))
+})()`
+		await me.tell(text, [...open, { calls: [call("browser_run", { script })] }], `That was: ${text}.`)
+		const said = me.result()
+		return Object.fromEntries(urls.map((url) => [url, ["went", "held back"].find((what) => said.includes(`"${url}": "${what}"`) || said.includes(`"${url}":"${what}"`)) ?? said.slice(0, 300)]))
+	}
+	const SHIELD = /^(What was left out|Ads are let in)/
+	/** The browser's page with its shield: its name, and what opens under it. */
+	me.shield = async () => {
+		const at = await me.opened("Arbor: Browser", (page) => page.has("button", SHIELD))
+		await at.click("button", SHIELD)
+		const says = flat(await until("what stands under it", () => at.look(".left-out", undefined, "([one]) => one?.element.innerText"), 5000))
+		return { at, says, name: (await at.names("button")).find((name) => SHIELD.test(name)) }
+	}
+	/** Lets the ads of the open page's site in, or leaves them out again. It loads the page again. */
+	me.letIn = async (is) => {
+		const { at } = await me.shield()
+		await at.click("button", is ? "Let in for this site" : "Leave out again")
+		await until("the shield", () => at.has("button", is ? /^Ads are let in/ : /^What was left out/), 20_000)
+		await wait(1500)
+	}
+	/** The settings of the browser: the sites with ads and the own rules, as they stand there. */
+	me.browserSettings = async () => {
+		const at = await me.opened("Arbor: Settings", (page) => page.has("textbox", "Find a setting"))
+		await at.click("[aria-label=Pages] .row > button", "Browser")
+		await until("its rules", () => at.has("textbox", "Another rule"), 10_000)
+		await wait(700)
+		const sites = await at.look("textbox", "Sites with ads", "([one]) => one.element.value.split('\\n').filter(Boolean)")
+		return { at, sites, rules: await at.run("[...document.querySelectorAll('[aria-label=\"Browser rules\"] .line-row code')].map((one) => one.innerText)") }
+	}
+	me.rule = async (text) => {
+		const { at } = await me.browserSettings()
+		await at.fill("Another rule", text)
+		await at.key("Enter")
+		await until("the rule", () => at.has("button", `Take away: ${text}`), 10_000)
 	}
 	/** The folder of the session that was changed last. */
 	me.folder = () => readFileSync(join(w.data, "sessions/list.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line).kept).filter(Boolean).at(-1).folder

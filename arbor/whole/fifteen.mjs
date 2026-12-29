@@ -9,7 +9,7 @@ import { join, resolve } from "node:path"
 import { run } from "./calls.mjs"
 import { Code, must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
-import { until, wait } from "./page.mjs"
+import { until } from "./page.mjs"
 import { SLOW, stepsIn } from "./steps.mjs"
 import { OUT, World } from "./world.mjs"
 
