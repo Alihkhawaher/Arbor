@@ -37,15 +37,6 @@ export function installed(): string | undefined {
 	return (places[platform] ?? [...linux, "/snap/bin/chromium"]).find((place) => existsSync(place));
 }
 
-/** Writes this with all else that is said in the same moment, at once: a page asks for hundreds of things together, and each writing takes its time. */
-export function together(to: Writable, text: string): void {
-	if (!to.writableCorked) {
-		to.cork();
-		process.nextTick(() => to.uncork());
-	}
-	to.write(text);
-}
-
 export class Connection {
 	hear: Hear = () => {};
 	ended: () => void = () => {};
@@ -132,7 +123,7 @@ export class Connection {
 			};
 			this.waiting.set(id, { session, done: over(done), fail: over(fail) });
 			const to = (this.process.stdio as unknown as Writable[])[3];
-			together(to, `${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
+			to.write(`${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
 		});
 	}
 
