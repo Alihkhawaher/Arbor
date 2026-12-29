@@ -126,6 +126,9 @@ export interface Spelling {
 /** A browser does it by itself. */
 export const noSpelling: Spelling = { misspelled: async () => null, meant: async () => [], spellsRight: async () => {} };
 
+/** The one address for mail that `openLink` opens. None that a model or a page names. */
+export const MAIL = "mailto:info@technlov.com";
+
 /** What is around a page: VS Code's window, or the program behind a browser. */
 export interface Shell extends Spelling {
 	begin(): Promise<Begun>; // A page's first question.
@@ -136,7 +139,7 @@ export interface Shell extends Spelling {
 	/** Chosen in the system's own explorer. On another computer, here and with `openFile`: VS Code asks first, a browser refuses. */
 	showFile(path: string): Promise<void>;
 	openChange(session: string, path: string): Promise<void>; // Before and after, side by side.
-	openLink(url: string): Promise<void>; // http and https only.
+	openLink(url: string): Promise<void>; // http and https only, and `MAIL`.
 	pickFolder(): Promise<string | null>;
 	pickFiles(): Promise<string[]>;
 	brought(): Promise<Message | null>; // For the message box: what the user sent here from the editor, once. "changed" tells of it.

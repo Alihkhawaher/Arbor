@@ -58,7 +58,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
   nothing to do about it any more. It makes no sound and opens no window, in VS Code neither.
 - **The version** at the end of the small icons leads to *What's new*: a short list for each version with New, Better and Fixed, which comes with
   the package and needs no internet. After an update the bell has one row that leads there, once; a new user gets none. *Arbor: What's New* in VS
-  Code and `arbor news` in the terminal show the same. A package whose version has no line there can't be made.
+  Code and `arbor news` in the terminal show the same. At the foot of the page stands Technlov, with links to its site and its mail. A package whose version has no line there can't be made.
 - **The guide** opens with *Read the guide*, on the page *Connect your model* and on *What's new*, or as *Arbor: Read the Guide* in VS Code. It comes
   with the package, so it can be read before there is a model.
 - **All notifications** (*See all*, or *Arbor: Notifications* in VS Code) stand on a page of their own, by day, with those that are settled. Words, the

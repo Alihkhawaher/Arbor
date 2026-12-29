@@ -6,7 +6,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
-import { type Begun, type Place, type Program, serve, type Shell, type Spelling, type ToProgram } from "../api";
+import { type Begun, MAIL, type Place, type Program, serve, type Shell, type Spelling, type ToProgram } from "../api";
 import { isStrange } from "../net";
 import { GUIDE, NEWS } from "../program";
 import { writeWhole } from "./moving";
@@ -130,7 +130,7 @@ export function shellOf(
 }
 
 export async function openLink(url: string): Promise<void> {
-	if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new Error("Only http and https links are opened.");
+	if (url !== MAIL && (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol))) throw new Error("Only http and https links are opened.");
 	// As text: VS Code writes the signs of a `Uri` anew, which breaks the addresses of sign-ins.
 	await vscode.commands.executeCommand("vscode.open", url);
 }

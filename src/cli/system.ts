@@ -3,6 +3,7 @@
 import { execFile, spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { dirname, extname, isAbsolute } from "node:path";
+import { MAIL } from "../api";
 
 const system = process.platform;
 
@@ -19,7 +20,7 @@ function start(program: string, args: string[], asIs = false): Promise<void> {
 
 export async function openLink(url: string): Promise<void> {
 	const { protocol, href } = new URL(url);
-	if (protocol !== "http:" && protocol !== "https:") throw new Error("Only addresses with http or https are opened.");
+	if (protocol !== "http:" && protocol !== "https:" && url !== MAIL) throw new Error("Only addresses with http or https are opened.");
 	if (system === "win32") await start("rundll32.exe", ["url.dll,FileProtocolHandler", href]);
 	else await start(system === "darwin" ? "open" : "xdg-open", [href]);
 }
