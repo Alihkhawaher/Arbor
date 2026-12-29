@@ -96,6 +96,14 @@ for (const shell of (onWindows ? ["powershell", "bash"] : ["bash"]) as ShellKind
 			if (pid("a")) await until(() => !isAlive(pid("a")));
 		},
 
+		"its time is up, and what no longer belongs to its shell holds the output open": async () => {
+			const { run, pid } = made(shell);
+			const { code, late } = await run(isPower ? "cmd /c start /b node child.cjs a; Start-Sleep 100" : "(node child.cjs a &); sleep 100", { seconds: 8 });
+			expect({ code, late }).toEqual({ code: null, late: true });
+			// In PowerShell it isn't found any more.
+			if (pid("a") && isAlive(pid("a"))) process.kill(pid("a"));
+		},
+
 		"the stop": async () => {
 			const { run, pid } = made(shell);
 			const stop = new AbortController();
