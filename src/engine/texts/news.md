@@ -1,5 +1,12 @@
 # What's new in Arbor
 
+## 5.0.16 · 29 December 2026
+
+**New**
+
+- **Sync the vault with the Windows app**, by hand: *Sync* on the vault's page shows a number, and the Windows app shows the same one with what would be updated and what would be deleted. Nothing goes over before your yes there. It needs Arbor's Windows app 0.1.26 or later.
+- **One set of ad lists for both Arbors.** With the Windows app installed, the browser leaves out and hides what its large lists name, and your own rules and the sites with ads count in both. Without it the short list counts, as before.
+
 ## 5.0.15 · 29 December 2026
 
 **Fixed**

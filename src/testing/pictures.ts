@@ -22,7 +22,7 @@ const live = (made: MadeUpLibrary, session: string) =>
 
 /** The vault's page with a sync that stands so. */
 const synced = (state: Partial<Awaited<ReturnType<VaultSync["state"]>>>): Screen => ({
-	at: { page: "vault" }, set: (made) => void (made.vaultSync = { state: async () => ({ can: true, why: "", now: null, last: null, ...state }), start: async () => {}, cancel: async () => {} }),
+	at: { page: "vault" }, set: (made) => void (made.vaultSync = { state: async () => ({ can: true, why: "", now: null, last: null, ...state }), start: async () => {}, cancel: async () => {}, seen: async () => {} }),
 });
 
 const SCREENS: Record<string, Screen> = {

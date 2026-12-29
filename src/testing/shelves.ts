@@ -20,7 +20,7 @@ export function madeUpSync(tell: Tell): VaultSync {
 		now = next;
 		tell({ type: "changed", what: "vault" });
 	};
-	return { state: async () => ({ can: true, why: "", now, last: null }), start: async () => set({ step: "asks", number: "4827" }), cancel: async () => set(null) };
+	return { state: async () => ({ can: true, why: "", now, last: null }), start: async () => set({ step: "asks", number: "4827" }), cancel: async () => set(null), seen: async () => {} };
 }
 
 export function madeUpVault(tell: Tell, now = Date.now()): Vault {

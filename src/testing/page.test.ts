@@ -3606,7 +3606,7 @@ describe("the page", () => {
 	const syncAt = (made: MadeUpLibrary, first: Partial<SyncState> = {}) => {
 		let state: SyncState = { can: true, why: "", now: null, last: null, ...first };
 		const put = (next: Partial<SyncState>) => (state = { ...state, ...next }, made.tell({ type: "changed", what: "vault" }));
-		made.vaultSync = { state: async () => state, start: async () => put({ now: { step: "starts", number: "" }, last: null }), cancel: async () => (made.calls.push(["vaultSync.cancel"]), state.now ? put({ now: null }) : put({ last: null })) };
+		made.vaultSync = { state: async () => state, start: async () => put({ now: { step: "starts", number: "" }, last: null }), cancel: async () => (made.calls.push(["vaultSync.cancel"]), void (state.now && put({ now: null }))), seen: async (says) => void (state.last?.says === says && (state = { ...state, last: null })) };
 		return put;
 	};
 	const syncSays = () => run<string>("document.querySelector('.sync > [role=status]').textContent.trim()");
@@ -3661,8 +3661,29 @@ describe("the page", () => {
 		put({ last: { says: "You said no in the Windows app.", bad: true, failed: [] } });
 		await browser.rest();
 		expect([await syncSays(), await run("document.querySelector('.sync .mark').ariaLabel")]).toEqual(["You said no in the Windows app.", "Failed"]);
+		// The program has forgotten it by now: it stands here alone, whatever else changes in the vault.
+		put({});
+		await browser.rest();
+		expect(await syncSays()).toBe("You said no in the Windows app.");
 		await to("Connectors");
 		await to("Vault");
+		expect(await syncSays()).toBe("");
+		// One that ended while the page was away is told once, also when its tab is thrown away without a word.
+		await to("Connectors");
+		put({ last: { says: "3 updated.", bad: false, failed: [] } });
+		await to("Vault");
+		expect(await syncSays()).toBe("3 updated.");
+		made.begins.place = { page: "vault" };
+		await loadAgain();
+		await browser.rest();
+		expect([await syncSays(), await run("Boolean(document.querySelector('.sync'))")]).toEqual(["", true]);
+		// A new one takes the line of the last away.
+		put({ last: { says: "Nothing to update.", bad: false, failed: [] } });
+		await browser.rest();
+		await press("Sync");
+		await browser.rest();
+		await press("Cancel");
+		await browser.rest();
 		expect(await syncSays()).toBe("");
 	});
 
