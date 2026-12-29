@@ -1123,6 +1123,30 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.float [role=option]')")).toBeNull();
 	});
 
+	inPage("Enter runs or sends what is written while the list is still of the letters before", async () => {
+		await open("done");
+		const { workspace } = made;
+		let answer = () => {};
+		const late = <T,>(found: T) => () => new Promise<T>((done) => (answer = () => done(found)));
+		await type("/re");
+		await browser.until("document.querySelector('.float [role=option]')");
+		workspace.skills = late([{ name: "rewind-all", about: "" }]);
+		await browser.type("wind");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list')");
+		answer();
+		await browser.key("Escape");
+		await browser.rest();
+		await type("Look at @");
+		await browser.until("document.querySelector('.float [role=option]')");
+		workspace.find = late(["nothing.md"]);
+		await browser.type("nothing");
+		await browser.key("Enter");
+		answer();
+		await browser.rest();
+		expect([lastCall(made, "backend.send"), await run("document.querySelector('.float [role=option]')")]).toEqual([["done", { text: "Look at @nothing", files: [] }], null]);
+	});
+
 	inPage("files after @ and skills after /: arrows and Enter are for the list, Esc for the text", async () => {
 		await open("done");
 		await type("Look at @");

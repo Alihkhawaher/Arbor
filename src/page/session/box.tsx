@@ -337,9 +337,10 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		if (goes && runs) onRun();
 	};
 	const onKeyDown = (event: Happening<KeyboardEvent>) => {
-		// The list comes a moment after the letter. Until then Enter picks nothing from the one before, and after a space it is for the message.
 		const box = field.current;
 		if (!found || !box || event.nativeEvent.isComposing || !wantedAt(box.value, box.selectionStart)) return;
+		// The list comes a moment after the letter. Until then Enter is for the message, as after a space: the list is of the letters before.
+		if (event.key === "Enter" && box.value !== found.text) return;
 		const to = event.key === "Home" || event.key === "End" ? -1 : nextIndex(event.key, on, found.list.length);
 		if (to >= 0) setOn(to);
 		else if (event.key === "Enter" || event.key === "Tab") box.value === found.text && pick(found.list[on], event.key === "Enter");
