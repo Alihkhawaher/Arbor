@@ -43,6 +43,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		sent: [], // What pages of the made-up sites sent there: their addresses.
 		signed: [], // Every sign-in that was sent to a made-up site: { host, user, word }
 		paid: [], // What came from the made-up payment form: its fields.
+		heard: [], // When somebody connected, asked and was answered: { at, what }
 		keys: new Set(), // Every key that was shown to it, right or wrong.
 		media: [], // What came to the media addresses: { path, body }
 		complaints: [], // What a real server would have refused, and what no script was there for.
@@ -132,6 +133,9 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		for await (const chunk of request) chunks.push(chunk)
 		const raw = Buffer.concat(chunks)
 		const { pathname } = new URL(request.url, "http://made.up")
+		const hear = (what) => server.heard.push({ at: Date.now(), what: `${what} ${request.method} ${pathname}` })
+		hear("asked")
+		response.on("finish", () => hear(`answered with ${response.statusCode}:`))
 		const json = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value))
 		const refuse = (status, message, type = "invalid_request_error") => json(status, { type: "error", error: { code: status, type, message } })
 		if (server.down) return void response.destroy()
@@ -247,6 +251,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "No model for video is loaded" } }))
 	}
 
+	http.on("connection", () => server.heard.push({ at: Date.now(), what: "a connection" }))
 	await new Promise((done, fail) => http.on("error", fail).listen(port, "127.0.0.1", done))
 	server.origin = `http://127.0.0.1:${http.address().port}`
 	server.url = `${server.origin}/v1`
