@@ -129,7 +129,7 @@ export interface Host {
 	providers(): Provider[];
 	server(provider: string): Promise<Server | null>; // With its secrets, for a tool that uses the same server.
 	models(provider: string): Promise<ModelInfo[]>; // What it offers, from the engine's own list.
-	/** For the vault's sync alone: every server, by the origin that requests go to. `strange`: its key was given for another one. */
+	/** For the vault's sync alone: the servers with a key and no other secret, by the origin that requests go to. `strange`: it was given for another one. */
 	keyed(): Promise<{ id: string; address: string; has: boolean; strange: boolean }[]>;
 	/** Its key comes (`has`) or goes by `write`, while nobody else changes the server. Fails without that when it isn't at this address any more. */
 	setKey(provider: string, address: string, has: boolean, write: () => void): Promise<void>;

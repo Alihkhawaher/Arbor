@@ -623,9 +623,9 @@ test("a new session has the model the user chose last, else the first that can u
 });
 
 /** Two windows, and a vault that takes its time: it looks at once and answers late (`early`), or looks only then. */
-async function slowVault(early: boolean) {
+async function slowVault(early: boolean, secretFields = ["key", "more"]) {
 	const field = { help: "", default: "", choices: [], required: false };
-	const fields = [{ ...field, key: "url", label: "Address", secret: false }, ...["key", "more"].map((key) => ({ ...field, key, label: key, secret: true }))];
+	const fields = [{ ...field, key: "url", label: "Address", secret: false }, ...secretFields.map((key) => ({ ...field, key, label: key, secret: true }))];
 	const made = madeUpModels([]);
 	const models = { ...made, known: [...made.known, { id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields }] };
 	const vault = new Map<string, string>();
@@ -844,7 +844,7 @@ test("an address without its protocol is read as the models read it: another com
 });
 
 test("a sync writes a server's key for the address it was listed with, in one step, and takes it away without the server", async () => {
-	const { here, there, vault, save, pair } = await slowVault(false);
+	const { here, there, vault, save, pair } = await slowVault(false, ["key"]);
 	const NO = "Its server was changed meanwhile. Sync again.";
 	const row = async ({ host }: Kit = here) => (await host.keyed()).find(({ id }) => id === "mine");
 	const put = (value: string | null, address = "https://one.example", { host }: Kit = here) =>
@@ -872,6 +872,22 @@ test("a sync writes a server's key for the address it was listed with, in one st
 	await here.backend.removeProvider("mine");
 	await fails(put("other", "https://three.example"), NO);
 	expect(vault.size).toBe(0);
+});
+
+test("a sync has no server whose key may be one half of two, or that has none, and writes no key to it", async () => {
+	for (const fields of [["key", "more"], ["more"], []]) {
+		const { here, vault } = await slowVault(false, fields);
+		if (!fields.includes("key")) byHand(here, (row) => ({ ...row, secrets: [] }));
+		const before = [...vault];
+		expect([fields, await here.host.keyed()]).toEqual([fields, []]);
+		for (const has of [true, false]) await fails(here.host.setKey("mine", "https://one.example", has, () => vault.clear()), "Sync again.");
+		expect([...vault]).toEqual(before);
+	}
+	// A second secret that its kind doesn't know, from the file.
+	const { here } = await slowVault(false, ["key"]);
+	expect((await here.host.keyed()).length).toBe(1);
+	byHand(here, (row) => ({ ...row, secrets: ["key", "secretKey"] }));
+	expect(await here.host.keyed()).toEqual([]);
 });
 
 test("where a field makes the address, another region or resource doesn't get the key, and another project keeps it", async () => {

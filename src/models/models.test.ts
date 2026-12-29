@@ -293,6 +293,16 @@ test("where the requests of each provider go to, as every program would write it
 	expect([at("custom"), at("custom", { url: "ftp://a" }), at("azure"), at("bedrock", { region: "a.example/" }), at("claude-plan"), at("chatgpt-plan"), at("nobody")]).toEqual(Array(7).fill(null));
 });
 
+test("a kind that one signs in to with an account has no address and no key, and every other one has both", () => {
+	const values = { url: "https://made.up/v1", resource: "made-up", project: "made-up" };
+	const { known, origin } = models();
+	const without = known.filter(({ id }) => origin({ id: "one", name: "One", known: id, values, secrets: [] }) === null).map(({ id }) => id);
+	expect(without).toEqual(["claude-plan", "chatgpt-plan"]);
+	expect(known.filter(({ fields }) => !fields.some(({ key, secret }) => secret && key === "key")).map(({ id }) => id)).toEqual(without);
+	// Only these have more than one secret: the sync leaves them out.
+	expect(known.filter(({ fields }) => fields.filter(({ secret }) => secret).length > 1).map(({ id }) => id)).toEqual(["bedrock"]);
+});
+
 test("each failure has its kind, and no message holds the key", async () => {
 	const said = (kind: string, status: number, error: Json, known = "openai", headers = {}) =>
 		({ kind, status, error, known, headers });

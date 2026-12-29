@@ -132,7 +132,8 @@ same number. There you see what would be updated and what would be deleted, unti
 yes nothing is written on either side, and no value leaves this vault. No model, tool, command or setting can start a sync.
 
 - **What takes part:** your own sign-ins, cards, notes and keys, those of connectors too, and the key of a model server that both have at the
-  same address. What Arbor keeps for itself, for MCP servers, GitHub and media, and every sign-in to an account stay out, and the Windows
+  same address. It stays out where a server can have more secrets than one, as Amazon Bedrock with an access key: half of a sign-in is of no
+  use. What Arbor keeps for itself, for MCP servers, GitHub and media, and every sign-in to an account stay out, and the Windows
   app isn't told their names.
 - **What the Windows app hears before your yes:** of each entry its name, label and kind, what stands open of it, its switch, when it was
   last changed, and a mark that tells equal from different; and the addresses of your model servers. An entry that is damaged is named as

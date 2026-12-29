@@ -216,11 +216,13 @@ export class Servers {
 		this.changed();
 	}
 
+	/** Without those that one signs in to with an account, and those whose key can be one half of two, as at AWS: it would come to stand beside the wrong half. */
 	async keyed(): ReturnType<Host["keyed"]> {
 		await this.#bind();
 		this.store.providers.fresh();
 		return (await Promise.all(this.store.providers.whole().map(async (one) => {
-			const address = this.api.origin(one);
+			const secrets = this.api.known.find(({ id }) => id === one.known)?.fields.filter(({ secret }) => secret).map(({ key }) => key) ?? [];
+			const address = [...new Set([...secrets, ...one.secrets])].join() === "key" ? this.api.origin(one) : null;
 			const strange = one.secrets.length > 0 && (await this.#keyFor(one)) !== hostOf(one);
 			return address ? [{ id: one.id, address, has: one.secrets.includes("key"), strange }] : [];
 		}))).flat();
