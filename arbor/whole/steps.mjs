@@ -136,6 +136,12 @@ export function stepsIn({ w, code, shot }) {
 		await until("it is closed", async () => !(await at.has("dialog")), 5000)
 		return value
 	}
+	/** Clicks into the message box until it has had the keyboard for a second. */
+	const kept = () => until("a message box that keeps the keyboard", async () => {
+		await me.page.click("textbox", WORDS.message)
+		for (let n = 0; n < 20; n++) if (await wait(50), !(await me.page.run("document.hasFocus() && Boolean(document.activeElement?.matches('textarea'))"))) return false
+		return true
+	})
 	let looks
 	/**
 	 * What becomes of requests for these addresses from https://example.com/, in Arbor's browser: "went" or "held back". The page is opened once, by a session in Bypass.
@@ -145,6 +151,7 @@ export function stepsIn({ w, code, shot }) {
 		const open = looks ? [] : [{ calls: [browse("https://example.com/")] }]
 		if (!looks) await me.bypass(), looks = text
 		else await code.bar(), await code.press(looks, { most: 20_000 }), me.page = await code.shows(looks)
+		if (me.patient) await kept()
 		const script = `(async () => {
 	const image = async (url) => {
 		const one = new Image(), from = \`\${url}?\${Math.random()}\`

@@ -3,6 +3,7 @@
  * other has a script of its own, and the two wait for each other by files in one folder. In a Windows VM that is made for this and thrown away, with both installed and new:
  *   node.exe whole\both.mjs sync|browser --throwaway-vm --meet <folder> --out <folder>
  * On a computer that somebody uses, with a made-up Windows app (`app.mjs`) and out of sight: node arbor/whole/both.mjs sync|browser --vsix <arbor.vsix>
+ * With --patient it types only once the message box has kept the keyboard for a second, to try the rest when VS Code takes it back.
  * All entries are made up. The browser looks at example.com; the ads that it asks for have names that nobody has.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
@@ -11,7 +12,7 @@ import { must } from "./code.mjs"
 import { fresh } from "./fresh.mjs"
 import { until, wait } from "./page.mjs"
 
-const at = fresh("both", { words: true, more: { meet: { type: "string" } }, most: () => 410_000 }), { given, inSandbox, w, needs, step, shot } = at
+const at = fresh("both", { words: true, more: { meet: { type: "string" }, patient: { type: "boolean" } }, most: () => 410_000 }), { given, inSandbox, w, needs, step, shot } = at
 const [what] = at.positionals
 if (!["sync", "browser"].includes(what) || (inSandbox && !given.meet)) {
 	console.error("Say what to try, sync or browser, and with --meet <folder> where both scripts write.")
@@ -39,6 +40,7 @@ const begun = async (ready) => {
 	await needs("The folder for both scripts is empty of this one's words, and Arbor is new here", () => must(!readdirSync(meet).some((name) => /^vscode-/.test(name)) && !existsSync(join(w.data, "sessions")), "Something is left of a run before"))
 	if (!inSandbox) made = await import("./app.mjs")
 	;({ me, code, version } = await at.begin(() => made?.install({ code, w, meet, what, extensions: at.code.extensions })))
+	me.patient = given.patient
 	const app = join(w.env().LOCALAPPDATA, "Programs/Arbor/arbor.exe")
 	await needs("The Windows app is installed", () => must(existsSync(app), `There is no ${app}`))
 	await needs("First start, and a model", async () => {
