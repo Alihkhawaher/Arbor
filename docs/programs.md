@@ -82,7 +82,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **The session in front** is brought into sight when it opens, and not again while you scroll elsewhere.
 - **Keys:** up, down, Home, End, a page and the first letters of a name go through the rows; left and right fold and open, or go to the parent; Enter
   opens, F2 renames, Delete deletes after a question. The menu key has everything else. In VS Code *Focus on Arbor View* puts the keyboard on a row,
-  the one of the session in front at first.
+  the one of the session in front at first. After a press on a session its chat has the keyboard and keeps it.
 
 ## `arbor web`
 

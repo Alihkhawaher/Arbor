@@ -2746,12 +2746,16 @@ describe("the page", () => {
 		expect([session, (await made.backend.projects()).find(({ id }) => id === change.project)?.name]).toEqual(["winter", "Winter"]);
 	});
 
-	inPage("in VS Code the window's keyboard goes to the row in front, but not when it came by a press", async () => {
+	inPage("in VS Code the window's keyboard goes to the row in front, but not when it came by a press or is elsewhere by then", async () => {
 		await openAt({ page: "sessions" }, (program) => void (program.begins = { ...program.begins, where: "vscode", front: { page: "chat", session: "winter" } }));
 		await run("document.activeElement.blur(); dispatchEvent(new Event('focus')); dispatchEvent(new Event('pointerdown'))");
 		await wait(200);
 		expect(await run("document.activeElement === document.body")).toBe(true);
-		await run("dispatchEvent(new Event('focus'))");
+		// VS Code gives it to the window only after the press on a row, and at once on to the chat that the press opens: it isn't taken back.
+		await run("document.hasFocus = () => false; dispatchEvent(new Event('pointerdown')); dispatchEvent(new Event('focus')); dispatchEvent(new Event('blur'))");
+		await wait(200);
+		expect(await run("document.activeElement === document.body")).toBe(true);
+		await run("document.hasFocus = () => true; dispatchEvent(new Event('focus'))");
 		await wait(200);
 		expect(await atRow()).toBe("Longer loans in winter");
 	});

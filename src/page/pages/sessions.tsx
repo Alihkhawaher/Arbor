@@ -136,6 +136,7 @@ export function Sessions() {
 		if (begun.where === "vscode") document.body.dataset.place = "side";
 	}, []);
 	// VS Code's "Focus on Arbor" gives the window the keyboard, and no element of it. A press gives it to what is pressed, and nothing may move before.
+	// After a press on a session the chat has it by then: taken back, what the user types there would be lost.
 	useEffect(() => {
 		if (begun.where !== "vscode") return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -143,7 +144,7 @@ export function Sessions() {
 		const came = () => {
 			pressed();
 			timer = setTimeout(() => {
-				if (document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".side-head input"))?.focus();
+				if (document.hasFocus() && document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".side-head input"))?.focus();
 			}, 100);
 		};
 		addEventListener("focus", came);
