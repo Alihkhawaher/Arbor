@@ -1,7 +1,7 @@
 /** The providers the user set up, what they offer, and which model a session gets when nobody says. */
 
 import {
-	type Message, ModelError, type ModelInfo, type ModelRef, type Models, modelsNamed, type Provider, providerSecret, type Secrets, type Server,
+	type Host, type Message, ModelError, type ModelInfo, type ModelRef, type Models, modelsNamed, type Provider, providerSecret, type Secrets, type Server,
 	type SettingValue, type Thinking, type Usage,
 } from "../api";
 import { webAddress } from "../net";
@@ -215,6 +215,37 @@ export class Servers {
 		this.#forget(id);
 		this.changed();
 	}
+
+	async keyed(): ReturnType<Host["keyed"]> {
+		await this.#bind();
+		this.store.providers.fresh();
+		return (await Promise.all(this.store.providers.whole().map(async (one) => {
+			const address = this.api.origin(one);
+			const strange = one.secrets.length > 0 && (await this.#keyFor(one)) !== hostOf(one);
+			return address ? [{ id: one.id, address, has: one.secrets.includes("key"), strange }] : [];
+		}))).flat();
+	}
+
+	/** Its address stays, so all is done in one step. Without a key that it needs it stays set up, and asks for one when it is used. */
+	setKey: Host["setKey"] = async (id, address, has, write) => {
+		await this.#bind();
+		const before = this.store.providers.fresh().find((one) => one.id === id);
+		const there = (await this.keyed()).find((one) => one.id === id);
+		const isSame = (now?: Saved) => now && there?.address === address && !there.strange && JSON.stringify(now) === JSON.stringify(before);
+		const keyFor = before && (await this.secrets.sealed(sealOf(id), hostOf(before)));
+		try {
+			this.store.providers.change((list) => {
+				const now = list.find((one) => one.id === id);
+				if (!now || !isSame(now)) throw new Error("Its server was changed meanwhile. Sync again.");
+				write();
+				const secrets = [...now.secrets.filter((one) => one !== "key"), ...(has ? ["key"] : [])];
+				return list.map((one) => (one === now ? { ...now, secrets, saved: newId(), keyFor: secrets.length ? keyFor : undefined } : one));
+			});
+		} finally {
+			this.#forget(id);
+			this.changed();
+		}
+	};
 
 	#forget(id: string) {
 		if (this.store.models.get()[id]) this.store.models.change(({ [id]: _, ...others }) => others);

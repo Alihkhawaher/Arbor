@@ -1,6 +1,6 @@
 /** One provider, ready to be asked: its line of the table, its address, its key, and everything that is sent there. */
 
-import { ModelError, type Server } from "../api";
+import { ModelError, type Provider, type Server } from "../api";
 import { type Ask as NetAsk, NetError, nearby, type Reply, request, webAddress } from "../net";
 import { sign } from "./bedrock";
 import { bodyText, type Json, parse } from "./common";
@@ -25,14 +25,12 @@ export class Target {
 		this.line = line;
 		this.name = provider.name.trim() || line.name;
 		for (const field of line.fields ?? []) {
-			if (field.required && !this.field(field.key)) throw this.missing(field.label, field.secret);
+			if (field.required && !this.field(field.key)) throw missing(this.name, field.label, field.secret);
 		}
-		const typed = provider.values.url?.trim() ?? "";
-		if (!typed && !line.base) throw this.missing("Address", false);
-		this.base = !typed || typed.replace(/\/+$/, "") === line.base ? this.filled(line.base) : addressOf(typed, line.format);
+		this.base = baseOf(line, this.name, provider.values);
 		this.near = nearby(this.base);
 		if (!this.field(KEY)) {
-			if (!line.local && !line.keyless) throw this.missing(line.keyLabel ?? "Key", true);
+			if (!line.local && !line.keyless) throw missing(this.name, line.keyLabel ?? "Key", true);
 		} else if (!line.keyLabel && !/^[\x21-\x7e]+$/.test(this.field(KEY))) {
 			throw new ModelError("key", `The key of ${this.name} has a space or a letter in it that no key has. Copy it again.`);
 		}
@@ -42,24 +40,10 @@ export class Target {
 		}
 	}
 
-	private missing(label: string, secret: boolean) {
-		return new ModelError(secret ? "key" : "refused", `${this.name} has no ${label.toLowerCase()} yet. Add it in the settings.`);
-	}
-
 	/** What the user gave in this field, or what stands there by itself. */
 	field(key: string): string {
 		const { provider, secrets } = this.server;
-		return (secrets[key] ?? provider.values[key])?.trim() || (this.line.fields?.find((field) => field.key === key)?.default ?? "");
-	}
-
-	/** The line's own address with the user's fields in it. */
-	private filled(base: string): string {
-		return (this.line.mend ?? ((made) => made))(base.replace(/\{(\w+)\}/g, (_, key) => {
-			const value = this.field(key);
-			// Anything else could make it another server's address, and the key would go there.
-			if (/^[\w-]+$/.test(value)) return value;
-			throw new ModelError("refused", `The ${key} of ${this.name} isn't right: letters, digits and "-" only.`);
-		}));
+		return (secrets[key] ?? provider.values[key])?.trim() || defaultOf(this.line, key);
 	}
 
 	get id(): string {
@@ -138,6 +122,33 @@ export class Target {
 			if (secret.length >= 6) message = message.replaceAll(secret, "…");
 		}
 		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, made.begun, made.loads);
+	}
+}
+
+const defaultOf = ({ fields }: Line, key: string) => fields?.find((field) => field.key === key)?.default ?? "";
+const missing = (name: string, label: string, secret: boolean) =>
+	new ModelError(secret ? "key" : "refused", `${name} has no ${label.toLowerCase()} yet. Add it in the settings.`);
+
+/** The address that the user typed, or the line's own with the user's fields in it. */
+function baseOf(line: Line, name: string, values: Provider["values"]): string {
+	const typed = values.url?.trim() ?? "";
+	if (!typed && !line.base) throw missing(name, "Address", false);
+	if (typed && typed.replace(/\/+$/, "") !== line.base) return addressOf(typed, line.format);
+	return (line.mend ?? ((made) => made))(line.base.replace(/\{(\w+)\}/g, (_, key) => {
+		const value = values[key]?.trim() || defaultOf(line, key);
+		// Anything else could make it another server's address, and the key would go there.
+		if (/^[\w-]+$/.test(value)) return value;
+		throw new ModelError("refused", `The ${key} of ${name} isn't right: letters, digits and "-" only.`);
+	}));
+}
+
+/** See `Models.origin`. */
+export function originOf(provider: Provider): string | null {
+	const line = lineOf(provider);
+	try {
+		return line && line.format !== "program" ? new URL(baseOf(line, provider.name, provider.values)).origin : null;
+	} catch {
+		return null;
 	}
 }
 

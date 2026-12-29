@@ -1,4 +1,5 @@
 /** Arbor's Windows app, installed beside this Arbor. */
+
 import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";

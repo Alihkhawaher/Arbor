@@ -18,6 +18,7 @@ export interface Given {
 	files: string; // `src/connect/files`, wherever it was put.
 	openLink(url: string): Promise<void>; // For signing in to MCP servers.
 	old?: OldArbor; // Its vault is copied once.
+	version?: string; // Arbor's own, for the Windows app.
 }
 
 export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; vaultSync: VaultSync; mcp: McpServers; servers(): string[]; connectors: Connectors }
@@ -48,7 +49,7 @@ const SETTINGS: Setting[] = [
 	line(FFMPEG, "ffmpeg", "Where the program is, if it isn't found by itself. Videos, most sounds and large pictures need it."),
 ];
 
-export function openConnect({ data, files, openLink, old }: Given): Connect {
+export function openConnect({ data, files, openLink, old, version }: Given): Connect {
 	const own = join(data, "connect");
 	let host: Host | null = null;
 	const oldVault = old?.vaultKey && { file: join(old.folder, "data", "arbor", "vault.db"), key: old.vaultKey };
@@ -56,16 +57,18 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 		host?.tell({ type: "changed", what: "vault" });
 		if (host) media.renew("vault");
 	});
+	const sync = new Sync(vault, version);
 	const mcp = new Servers(own, vault, openLink, old && join(old.folder, "data", "settings"));
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	const practice = new PracticeShop(data, files, vault);
 	return {
-		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), vaultSync: new Sync(), mcp, connectors, servers: () => mcp.on(),
+		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), vaultSync: sync, mcp, connectors, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {
 				host = given;
+				sync.begin(given);
 				for (const part of [mcp, connectors, media]) part.start(given);
 			},
 			ready: async (session) => void await Promise.all([media.ready(session), mcp.ready(session)]),
@@ -78,6 +81,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 				mcp.sessionGone(session);
 			},
 			async stop() {
+				await sync.close();
 				media.stop();
 				practice.stop();
 				connectors.stop();

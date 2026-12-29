@@ -115,6 +115,8 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 		providers: () => [PROVIDER],
 		server: async (provider) => (provider === PROVIDER.id ? { provider: PROVIDER, secrets: {} } : null),
 		models: async () => [MODEL],
+		keyed: async () => [],
+		setKey: async (_id, _address, _has, write) => write(),
 		tell: (event) => void host.told.push(event),
 	};
 	return host;
