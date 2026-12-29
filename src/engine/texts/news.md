@@ -11,6 +11,10 @@
 
 - **Your subscription is where you look for it.** The forms of Anthropic and OpenAI have a button for a Claude or ChatGPT subscription, over the field for a key. The two rows at the end of the list are gone.
 
+**Fixed**
+
+- **The message box keeps the keyboard.** If you pressed an open session in the side bar, clicked into its message box and typed at once, the side bar took the keyboard back and the letters were lost. A page that an agent opens, or a dialog that comes late, no longer takes it from you either.
+
 ## 5.0.15 · 29 December 2026
 
 **Fixed**
