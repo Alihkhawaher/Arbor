@@ -46,7 +46,7 @@ if (!inSandbox) setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 const out = resolve(given.out ?? join(OUT, "sandbox"))
 const report = join(out, "result.txt")
 mkdirSync(out, { recursive: true })
-for (const file of readdirSync(out)) if (/^(result\.txt|\d\d-.*\.png)$/.test(file)) rmSync(join(out, file))
+for (const file of readdirSync(out)) if (/^(result\.txt|made-up-chat\.md|\d\d-.*\.png)$/.test(file)) rmSync(join(out, file))
 writeFileSync(report, "")
 
 const w = new World("sandbox", {})
@@ -114,7 +114,7 @@ const needs = async (name, work) => { if (!(await step(name, work))) throw new E
 try {
 	await needs("VS Code is there", () => (must(exe, `in none of ${places.join(", ")}`), JSON.parse(readFileSync([join(exe, "resources/app/package.json"), ...readdirSync(exe).map((one) => join(exe, one, "resources/app/package.json"))].find((file) => existsSync(file)), "utf8")).version))
 	code = new Code(w, { exe, usual: inSandbox })
-	w.server = await startServer({ key: "made-up-key-1123" })
+	w.server = await startServer({ key: "made-up-key-1123", levels: ["low", "medium", "high"] })
 	let version
 	if (inSandbox) {
 		await needs("Arbor is installed", () => {
@@ -154,7 +154,7 @@ try {
 		await me.bypass()
 		const asked = await me.tell("Write an old list", [{ calls: [call("write_file", { file_path: "made-up-old.txt", content: "old\n" })] }, { calls: [call("delete_file", { file_path: "made-up-old.txt" })] }], "The old list is gone.")
 		w.project = me.folder()
-		const [there, binned] = [existsSync(join(w.project, "made-up-old.txt")), w.takeFromBin("made-up-old.txt")]
+		const [there, binned] = [existsSync(join(w.project, "made-up-old.txt")), await w.takeFromBin("made-up-old.txt")]
 		await shot("bypass")
 		must(!asked.length && !there && binned === 1, { asked, there, binned, said: me.result() })
 	})
@@ -198,7 +198,7 @@ try {
 		path = whole
 		await code.start()
 		await code.bar()
-		const wanted = ["Take your time", "Write an old list"]
+		const wanted = ["Tell a slow story", "Write an old list"]
 		return (await until("the sessions in the side bar", async () => { const rows = await code.rows(); return wanted.every((name) => rows.some((row) => row.includes(name))) && rows }, 30_000)).length + " rows"
 	})
 	await step("The session is still in Bypass, and its chat is whole", async () => {

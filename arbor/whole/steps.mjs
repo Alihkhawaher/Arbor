@@ -49,10 +49,21 @@ export function stepsIn({ w, code, shot }) {
 	me.checked = (name, page = me.page) => page.look("radio", name, "(all) => all.some(({ element }) => element.ariaChecked === 'true' || element.checked)")
 	/** What the last tool gave the model. */
 	me.result = () => w.server.requests.at(-1).body.messages.filter(({ role }) => role === "tool").map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content))).at(-1)
-	/** The page that this command opens. */
+	/** The page that this command opens, in whichever part of the window. */
 	me.opened = async (command, ready) => {
 		await code.command(command)
-		return until(command, async () => { const at = await code.tab(); return (await ready(at).catch(() => false)) && at }, 30_000)
+		return until(command, async () => {
+			for (const id of await code.inSight()) {
+				const at = await code.pageOf(id).catch(() => null)
+				if (at && (await ready(at).catch(() => false))) return at
+			}
+		}, 30_000)
+	}
+	/** Types a command, waits until the list has it alone, and takes it. Until then Enter would be for the list of the letters before. */
+	const give = async (command) => {
+		await me.page.fill(WORDS.message, command)
+		await until(`the list for ${command}`, async () => { const list = await me.page.names("option"); return list.length && list.every((one) => one.includes(command)) }, 10_000)
+		await me.page.key("Enter")
 	}
 	/** Sends this, waits for a question with this button, presses it, and gives the question's words. */
 	me.answered = async (text, turns, answer, button, name) => {
@@ -139,15 +150,11 @@ export function stepsIn({ w, code, shot }) {
 		await until("the list", () => me.page.has("option", "/help"), 10_000)
 		const list = await me.page.names("option")
 		await shot("slash")
-		await me.page.fill(WORDS.message, "/help")
-		await until("the list for it", () => me.page.has("option", "/help"), 10_000)
-		await me.page.key("Enter")
+		await give("/help")
 		await until("the help", async () => /What can follow a slash/.test(await dialog()), 10_000)
 		await shot("help")
 		await me.page.click("dialog button", /^Close/)
-		await me.page.fill(WORDS.message, "/models")
-		await until("the list for that", () => me.page.has("option", "/models"), 10_000)
-		await me.page.key("Enter")
+		await give("/models")
 		await until("the models", () => me.page.has("option", "birch-large"), 10_000)
 		await shot("models")
 		await me.page.key("Escape")
@@ -245,6 +252,9 @@ export function stepsIn({ w, code, shot }) {
 		await code.window.key("Enter")
 		const text = await until("the file", () => existsSync(file) && readFileSync(file, "utf8"), 15_000)
 		must(words.every((one) => text.includes(one)), text.slice(0, 400))
+		// VS Code says where it is, in a message that lies over the message box.
+		await until("the message", async () => /The chat is saved in/.test(await code.told()), 10_000)
+		await code.command("Notifications: Clear All Notifications")
 		return `${text.length} characters`
 	}
 

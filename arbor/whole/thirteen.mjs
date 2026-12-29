@@ -14,7 +14,7 @@ import { until, wait } from "./page.mjs"
 import { home } from "./scenarios/moved.mjs"
 import { WELL } from "./server.mjs"
 import { flat, stepsIn } from "./steps.mjs"
-import { build, OUT, World } from "./world.mjs"
+import { OUT, World } from "./world.mjs"
 
 const SHOTS = join(OUT, "pictures/thirteen")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
@@ -23,7 +23,7 @@ const words = process.argv.slice(2).filter((one) => one !== "--first")
 /** A new user: nothing of an older Arbor, no model. Else an update of the version before, with keys. */
 const FIRST = process.argv.includes("--first")
 const [older, vsix] = FIRST ? [null, words[0]] : words
-const w = await new World(FIRST ? "thirteen-first" : "thirteen", await build(resolve(import.meta.dirname, "../../src")), { server: { key: "made-up-key-1123", levels: ["low", "medium", "high"] } }).make({ start: false })
+const w = await new World(FIRST ? "thirteen-first" : "thirteen", {}, { server: { key: "made-up-key-1123", levels: ["low", "medium", "high"] } }).make({ start: false })
 const code = new Code(w)
 const shot = (name) => code.window?.picture(join(SHOTS, `${name}.png`)).catch((error) => console.log(error.message))
 const ONLY = new RegExp(words[FIRST ? 1 : 2] ?? "", "i")
@@ -177,7 +177,8 @@ async function first() {
 		await code.start() // No folder is open.
 		await code.bar()
 		await me.first()
-		await me.page.click("button", /guide/i)
+		// The guide's tab may lie over this one before the click is over.
+		await me.page.click("button", /guide/i).catch((error) => must(/context was destroyed|isn't there yet/.test(error.message), error.message))
 		const guide = await code.shows("The first time")
 		await shot("02-guide")
 		const text = await guide.text()
@@ -240,6 +241,7 @@ async function update() {
 	const old = home(w, ".arbor", code.storage, true)
 	// The row for the web search as 5.0.12 has it.
 	writeFileSync(join(w.data, "connect/mcp.json"), JSON.stringify({ mcpServers: { exa: EXA } }))
+	rmSync(join(w.data, "connect/mcp-kept.json"), { force: true }) // That one kept nothing of which services it brought.
 	const servers = () => JSON.parse(readFileSync(join(w.data, "connect/mcp.json"), "utf8")).mcpServers
 	if (!(await step("The made-up home", () => code.standIn(old.key.toString("hex"))))) throw new Error("Not without that.")
 	await step("The version before, with a sign-in, a card, a key and a row for Exa", async () => {
