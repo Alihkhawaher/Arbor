@@ -205,8 +205,9 @@ export class Code {
 			return id && this.pageOf(id, window).catch((error) => { if (!/gone|not found|No target|the tab's frame/.test(error.message)) throw error })
 		}, 30_000)
 	}
+	/** Not long: a frame that VS Code has just put another in the place of never comes, and who asks looks again. */
 	async pageOf(id, window = this.window) {
-		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
+		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)), 3000)
 		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
 		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
 		await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")])

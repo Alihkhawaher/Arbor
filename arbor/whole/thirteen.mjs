@@ -430,6 +430,9 @@ async function update() {
 		return result().slice(0, 200)
 	})
 	await step("An adviser is asked by /advisor and gets the question alone", me.adviser)
+	await step("A first change through a connector gives its guide, and the chat tells of no failure", me.change)
+	await step("Fast fingers: Enter at once after a command runs it, and no list is left over", me.fast)
+	await step("A tip of a session in the side bar has its name", me.tip)
 }
 
 try {

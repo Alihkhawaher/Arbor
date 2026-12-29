@@ -1,8 +1,8 @@
 /** Steps in VS Code that more than one try-out has: `thirteen.mjs` for a release, `sandbox.mjs` on a fresh Windows. Each throws when it isn't as it should be. */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { call } from "./calls.mjs"
+import { call, connector, testConnector } from "./calls.mjs"
 import { must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
@@ -179,8 +179,80 @@ export function stepsIn({ w, code, shot }) {
 		await me.page.click(".ask button", "Take this one")
 		await me.page.sees("So we take fur felt.", 60_000)
 		await shot("adviser")
+		calm(await all())
 		const asked = w.server.of(question).find(({ body }) => !body.tools?.length)
 		must(asked?.body.model === "birch-large" && !asked.raw.includes(before) && !asked.raw.includes(JSON.stringify(folder).slice(1, -1)), asked?.raw.slice(0, 400) ?? "The adviser was never asked")
+	}
+
+	/** What was only sent back to be read first is no failure in the chat. */
+	const calm = (text) => must(!/failed/i.test(text), `The chat tells of a failure: ${flat(text).slice(0, 600)}`)
+
+	/** The first change through a connector gives its guide, and the second does it: nothing in the chat looks broken. */
+	me.change = async () => {
+		const folder = join(w.data, "connectors/made-up-shelf")
+		for (const [file, text] of Object.entries({
+			"connector.json": JSON.stringify({ title: "The made-up shelf", summary: "Puts made-up hats on a made-up shelf." }),
+			"GUIDE.md": "put_hat puts one hat on the shelf.\n",
+			"actions.mjs": `export const actions = [{ name: "put_hat", description: "Puts a hat on the shelf.", kind: "write",
+	input: { type: "object", properties: { hat: { type: "string", description: "which hat" } }, required: ["hat"] },
+	guide: { when: "To put a hat away.", returns: "Which hat lies there now.", example: { hat: "bowler" } },
+	run: async ({ hat }) => ({ there: hat }) }]\n`,
+			"tests/made-up-shelf.test.mjs": `import assert from "node:assert/strict"
+import test from "node:test"
+import { actions } from "../actions.mjs"
+test("put_hat tells which hat lies there", async () => assert.equal((await actions[0].run({ hat: "bowler" })).there, "bowler"))\n`,
+		})) mkdirSync(join(folder, file, ".."), { recursive: true }), writeFileSync(join(folder, file), text)
+		const put = { calls: [connector("made-up-shelf", "put_hat", { hat: "bowler" })] }, given = []
+		const asked = await me.begin("Put the hat on the shelf", [{ calls: [testConnector("made-up-shelf")] }, put, () => (given.push(me.result()), put), () => (given.push(me.result()), { say: "It lies there." })], "It lies there.")
+		await shot("connector")
+		must(/^Nothing was done yet/.test(given[0]) && /bowler/.test(given[1]) && !/Nothing was done/.test(given[1]), given.map((one) => one.slice(0, 300)))
+		calm(await all())
+		return { asked: asked.length, chat: flat(await all()).slice(0, 300) }
+	}
+
+	/** Enter at once after the last letter: the command runs, the message goes, and no list comes after it. */
+	me.fast = async () => {
+		const list = () => me.page.run("document.querySelectorAll('.float [role=option]').length"), found = {}
+		/** All in one go, without waiting for the page in between. */
+		const typed = (text) => Promise.all([me.page.send("Input.insertText", { text }), ...["keyDown", "keyUp"].map((type) => me.page.input("Key", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined }))])
+		await me.begin("Before I go back", [], "Something to go back from.")
+		for (const [begun, rest] of [["", "/rewind"], ["/", "rewind"], ["/re", "wind"], ["/rewin", "d"]]) {
+			const name = `${begun}|${rest}`
+			await me.page.fill(WORDS.message, begun)
+			if (begun) await until("the list of the letters before", list, 10_000)
+			await typed(rest)
+			const opened = await until("the window", async () => /before/i.test(await dialog()), 3000).then(() => true, () => false)
+			await wait(1200)
+			found[name] = [opened ? "runs" : "ENTER LOST", (await list()) ? "A LIST IS LEFT" : "no list"].join(", ")
+			await shot(`fast-${rest}`)
+			for (let n = 0; n < 3 && (await me.page.has("dialog")); n++) await me.page.key("Escape"), await wait(300)
+		}
+		w.server.script("Look at @nothing", [{ say: "There is nothing." }])
+		await me.page.fill(WORDS.message, "Look at @")
+		await until("the list of files", list, 10_000)
+		await typed("nothing")
+		found.message = await me.page.sees("There is nothing.", 10_000).then(() => "goes", () => "ENTER LOST")
+		must(!/[A-Z]{4}/.test(Object.values(found).join()), found)
+		return found
+	}
+
+	/** The tip beside a session in the side bar has the name that the session has now. */
+	me.tip = async () => {
+		const found = []
+		for (const text of ["Tell me of the rain", "Tell me of the snow", "Tell me of the wind"]) {
+			await me.begin(text, [], `That was ${text.split(" ").at(-1)}.`)
+			await wait(1500)
+			const side = await code.side()
+			const at = await side.run(`(() => { const one = [...document.querySelectorAll(".tree .title")].find((each) => each.textContent === ${JSON.stringify(text)})?.getBoundingClientRect(); return one && { x: one.left + 20, y: one.top + one.height / 2, tip: document.querySelector(".tip")?.innerText.split("\\n")[0] ?? null } })()`)
+			must(at, `No row for ${text}`)
+			if (at.tip) found.push([text, at.tip])
+			await shot(`tip-${text.split(" ").at(-1)}`)
+			await side.input("Mouse", { type: "mouseMoved", ...(await side.shift(at)), button: "none" })
+			await until("the tip", () => side.run("!!document.querySelector('.tip')"), 5000)
+			found.push([text, await side.run("document.querySelector('.tip').innerText.split('\\n')[0]")])
+		}
+		must(found.every(([text, tip]) => text === tip), found)
+		return `${found.length} tips`
 	}
 
 	/** What waits for the next step goes in at once. */
