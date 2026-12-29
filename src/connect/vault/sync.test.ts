@@ -19,15 +19,16 @@ afterEach(async () => {
 	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
 });
 const until = async (isSo: () => unknown) => {
-	for (let tries = 0; !(await isSo()); tries++) {
-		if (tries > 1000) throw new Error("It never came.");
+	for (const start = Date.now(); !(await isSo());) {
+		if (Date.now() - start > 15_000) throw new Error("It never came.");
 		await new Promise((done) => setTimeout(done, 5));
 	}
 };
 
 /**
  * A made-up Windows app: a program that writes down what it hears, with its arguments and environment, and says what the test puts into a
- * file for it, line by line: `wait` holds a line back until so many lines were heard. The installed one is never started.
+ * file for it, line by line: `after` holds a line back until so many lines were heard. A file counts once its end is there, as the app may
+ * look while it is being written. The installed one is never started.
  */
 const PROGRAM = `
 const fs = require("fs"), [, , folder] = process.argv, at = (name) => folder + "/" + name;
@@ -38,7 +39,9 @@ process.stdin.on("end", () => process.exit(0));
 setInterval(() => {
 	for (;;) {
 		if (!fs.existsSync(at("say-" + said + ".json"))) return;
-		const { after, raw, exit } = JSON.parse(fs.readFileSync(at("say-" + said + ".json"), "utf8"));
+		const text = fs.readFileSync(at("say-" + said + ".json"), "utf8");
+		if (!text.endsWith("\\n")) return;
+		const { after, raw, exit } = JSON.parse(text);
 		if (heard < after) return;
 		said++;
 		if (raw !== undefined) process.stdout.write(Buffer.from(raw, "base64"));
@@ -58,7 +61,7 @@ async function open({ patience, app, host: more }: Given = {}) {
 	sync.begin(host);
 	ending.push(async () => (await sync.close(), await vault.close()));
 	let [says, after] = [0, 0];
-	const say = (what: object) => writeFileSync(join(folder, `say-${says++}.json`), JSON.stringify(what));
+	const say = (what: object) => writeFileSync(join(folder, `say-${says++}.json`), `${JSON.stringify(what)}\n`);
 	const heard = (): Fields[] => existsSync(join(folder, "heard")) ? readFileSync(join(folder, "heard"), "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
 	return {
 		vault, sync, host, did, heard, data,
