@@ -3898,6 +3898,30 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.folders .row.on .title').textContent")).toBe("src");
 	});
 
+	inPage("a page that begins in a field takes the keyboard when its window has it, and from no other window", async () => {
+		const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: "document.hasFocus = () => false" })) as { identifier: string };
+		const comes = async () => (await run("document.hasFocus = () => true; dispatchEvent(new Event('focus'))"), await browser.rest());
+		try {
+			// The user has gone on to an editor before the page was there. Back here the field has the keyboard, and only this once.
+			await openAt({ page: "memory" });
+			expect(await hasNone()).toBe(true);
+			await comes();
+			expect(await focused()).toBe("Search in all sessions");
+			await run("document.activeElement.blur()");
+			await comes();
+			expect(await hasNone()).toBe(true);
+			// What the user has pressed here by then keeps it.
+			await openAt({ page: "memory" });
+			await run("document.querySelector('.sheet button').focus()");
+			await comes();
+			expect(await run("document.activeElement.tagName")).toBe("BUTTON");
+		} finally {
+			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+		}
+		await openAt({ page: "memory" });
+		expect(await focused()).toBe("Search in all sessions");
+	});
+
 	inPage("files: a folder that opens slowly takes the keyboard from no other window", async () => {
 		await filesAt();
 		const src = await made.files.list("/made-up/seed-library/src");

@@ -84,7 +84,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
   opens, F2 renames, Delete deletes after a question. The menu key has everything else. In VS Code *Focus on Arbor View* puts the keyboard on a row,
   the one of the session in front at first. After a press on a session its chat has the keyboard and keeps it.
 - **What comes late takes the keyboard from no other window or tab:** a dialog that opens or closes after an answer, a slow folder, the list of
-  sessions, or a page that an agent opens while you type in the chat.
+  sessions, a page that begins in its search and is there only when you have gone on, or one that an agent opens while you type in the chat.
 
 ## `arbor web`
 

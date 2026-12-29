@@ -15,7 +15,7 @@ import {
 	sameProps,
 	type ViewElement,
 } from "./element";
-import { applyProps, createHost, finishHost, forgetHost } from "./host";
+import { applyProps, createHost, finishHost, forgetHost, takeKeys } from "./host";
 
 export enum Kind {
 	Root,
@@ -638,12 +638,7 @@ function draw(node: Node, next: any, fresh: boolean): void {
 			drawChildren(node, next.props.children);
 			placeChildren(node, node.dom, null);
 			applyProps(node.dom, node.type, fresh ? null : before.props, next.props, node.svg);
-			if (fresh) {
-				const focuses = finishHost(node.dom, next.props);
-				if (focuses) {
-					layouts.push([node, () => node.dom.focus()]);
-				}
-			}
+			if (fresh && finishHost(node.dom, next.props)) layouts.push([node, () => takeKeys(node.dom)]);
 			changeRef(node, fresh ? null : before.ref, next.ref, () => node.dom);
 			return;
 		}
