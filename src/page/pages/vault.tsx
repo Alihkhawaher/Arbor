@@ -1,7 +1,7 @@
 /** The vault: sign-ins, cards, keys and notes, and who used them. A value is seen only when one asks for it here. */
 
 import { SECRET_FIELDS, type SecretKind, type VaultEntry } from "../../api";
-import { Copy, CreditCard, Eye, EyeOff, FileText, Globe, type Icon, Key, Pencil, Plus, Search, Trash2 } from "../../view/icons";
+import { Copy, CreditCard, Eye, EyeOff, FileText, Globe, type Icon, Key, Pencil, Plus, RefreshCw, Search, Trash2 } from "../../view/icons";
 import { Button, IconButton } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field, Segments, Switch } from "../parts/field";
@@ -11,6 +11,7 @@ import { arbor, notice, run, say, useAsked } from "../program";
 import { ago, isSafe, since, siteOf } from "../say";
 import { SessionLink } from "../session/items";
 import { useEffect, useId, useState } from "../view";
+import { Sync } from "./sync";
 
 type Used = Awaited<ReturnType<typeof arbor.vault.log>>;
 
@@ -61,6 +62,7 @@ export function VaultScreen() {
 	const [open, setOpen] = useState<{ what: "see" | "write" | "remove"; entry?: VaultEntry; seen?: Fields } | null>(null);
 	const [looked, setLooked] = useState(0);
 	const [lies] = useAsked(() => arbor.vault.openKey());
+	const [sync] = useAsked(() => arbor.vaultSync.state(), [], "vault");
 	const close = () => setOpen(null);
 	const reveal: Reveal = async ({ name }, field) => {
 		const value = await arbor.vault.reveal(name, field);
@@ -76,7 +78,14 @@ export function VaultScreen() {
 		return (!kind || entry.kind === kind) && searched.every((word) => all.includes(word));
 	});
 	return (
-		<Sheet title="Vault" about={`Sign-ins, cards, keys and notes${lies ? "" : ", locked to your user on this computer"}. A model sees their names, never what is in them.`} end={<Button icon={<Plus size={16} />} onPress={() => setOpen({ what: "write" })}>New</Button>}>
+		<Sheet
+			title="Vault" about={`Sign-ins, cards, keys and notes${lies ? "" : ", locked to your user on this computer"}. A model sees their names, never what is in them.`}
+			end={<>
+				{sync?.can && <Button icon={<RefreshCw size={16} />} disabled={Boolean(sync.now)} onPress={() => void run(arbor.vaultSync.start())}>Sync</Button>}
+				<Button icon={<Plus size={16} />} onPress={() => setOpen({ what: "write" })}>New</Button>
+			</>}
+		>
+			{sync && <Sync {...sync} />}
 			{lies && (
 				<p className="careful" role="note">
 					This system keeps no keys, so the vault's own key lies open in <span className="mono">{lies}</span>. Whoever can read that file can read the secrets.

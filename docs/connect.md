@@ -123,6 +123,10 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
   the wrong address.
 - Before something becomes public, and before a question goes to an adviser, Arbor looks whether a value of the vault is in it
   ([tools.md](tools.md#before-something-becomes-public)). That happens inside Arbor alone, and what is told is the entry's label and the place.
+- **Sync** on the vault's page, beside *New*, brings it together with the vault of Arbor's Windows app. The page shows a number to compare
+  with the one there, and *Cancel*: nothing goes over until you say yes in the Windows app. Afterwards a line says what came of it, and what
+  failed with its reason behind a press. A sync goes on when you leave the page; the line about the last one goes then. Without the Windows app there
+  is no button, and a line says what it would need.
 - To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video
