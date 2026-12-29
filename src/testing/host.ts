@@ -55,6 +55,7 @@ export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
 	hide: async (text) => [...vault.values()].reduce((left, value) => left.replaceAll(value, "[secret]"), text),
 	standsIn: async (text) => [...vault].flatMap(([name, value]) => (value && text.includes(value) ? [{ from: text.indexOf(value), to: text.indexOf(value) + value.length, what: `the key “${name}”` }] : [])),
 	...madeUpSeals(),
+	whenOpen: () => {},
 	fits: async () => [],
 	signIn: async () => "new",
 	take: async (_context, { name, fields }) =>

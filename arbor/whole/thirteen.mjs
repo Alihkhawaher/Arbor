@@ -402,7 +402,7 @@ async function update() {
 		must(found.waited > 1500 && found.told && found.sound[0] === "false" && !found.other.length, found)
 		return found
 	})
-	await step("The bell: the new version, what finished elsewhere, its page, and What's new by the version", () => me.bell("5.0.13", false))
+	await step("The bell: the new version, what finished elsewhere, its page, and What's new by the version", () => me.bell(/(\d+\.\d+\.\d+)\.vsix$/.exec(vsix)[1], false))
 	await step("Before a push to a public place: the window names what is private, nothing is sent, and it can be taken out", async () => {
 		const found = {}
 		await add(await vault(), "Key", { Name: "The loom's key", Value: LOOM, "Name for connectors and files": "loom/key" })

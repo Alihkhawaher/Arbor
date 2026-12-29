@@ -1,5 +1,5 @@
 /** The short round in VS Code for a small release, installed over the one before: node arbor/whole/short.mjs <before.vsix> <new.vsix>. */
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { join, resolve } from "node:path"
 import { act, browse, edit, run } from "./calls.mjs"
@@ -69,7 +69,8 @@ try {
 	if (!(await step("None of its places is one of the user's", () => code.apart()))) throw new Error("Not without that.")
 	const old = home(w, ".arbor", code.storage, true)
 	if (!(await step("The made-up home", () => code.standIn(old.key.toString("hex"))))) throw new Error("Not without that.")
-	let before, providers
+	let before, providers, bell
+	const notices = () => { const file = join(w.data, "extras/notices.jsonl"); return existsSync(file) ? readFileSync(file, "utf8") : "" }
 	await step(`${older.split("/").at(-1)} uses the home`, async () => {
 		code.install(older)
 		await code.start(w.project)
@@ -82,6 +83,7 @@ try {
 		await wait(1500)
 		await code.quit()
 		before = tree(w.data)
+		bell = notices()
 		providers = readFileSync(join(w.data, "providers.json"), "utf8")
 	})
 	await step("The package is installed and starts", async () => {
@@ -90,7 +92,10 @@ try {
 		await mark()
 		await until("the session", async () => (await code.rows()).some((row) => row.includes("Change the greeting")), 30_000)
 		await wait(2500)
-		const now = tree(w.data), other = before.filter((line) => !now.includes(line) && !/\blogs?\b/.test(line))
+		const now = tree(w.data), other = before.filter((line) => !now.includes(line) && !/\blogs?\b|^extras.notices/.test(line))
+		// The bell gets a row about the new version, and keeps what it had.
+		const more = notices().slice(bell.length).trim().split(/\n+/)
+		must(notices().startsWith(bell) && more.length === 1 && /"title":"Arbor is now /.test(more[0]), more)
 		must(!other.some((line) => /^(sessions|vault|checkpoints|memory|extras)\b/.test(line) || /project/.test(line)), other)
 		// Since 5.0.10 it stands beside a provider for which address its key is. All else in it stays.
 		const plain = (text) => JSON.stringify(JSON.parse(text).map(({ keyFor, ...rest }) => rest))

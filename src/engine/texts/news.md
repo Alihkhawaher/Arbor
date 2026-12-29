@@ -1,5 +1,12 @@
 # What's new in Arbor
 
+## 5.0.15 · 29 December 2026
+
+**Fixed**
+
+- **Bypass after a restart** no longer falls back to Auto on a slow computer. What would ask waits until Arbor has read your choice, and asks nothing.
+- **What you called fine** before something becomes public stays so, also in a new Arbor and after the vault once failed to open.
+
 ## 5.0.14 · 29 December 2026
 
 **Better**

@@ -1,8 +1,8 @@
 /** One scenario's world: a made-up home, project and model server, the built program in it, and a connection to it as a page has one. */
 
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { dirname, join, parse, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { Hand, PageHand } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
@@ -59,6 +59,43 @@ const PROJECT = {
 	"AGENTS.md": "Words in this project are British English.\n",
 	".gitignore": "private/\n",
 	"private/notes.txt": "Kept nowhere else.\n",
+}
+
+/** Where the thing beside this record of the recycle bin was. Null: it is none, or not whole. */
+function placeIn(record) {
+	const version = record.length >= 28 ? record.readBigUInt64LE(0) : 0n
+	// 2 tells how many letters the path has, its end among them; 1, of older Windows, has always room for 260.
+	const [from, letters] = version === 2n ? [28, record.readUInt32LE(24)] : version === 1n ? [24, 260] : [0, 0]
+	if (!letters || record.length < from + 2 * letters) return null
+	const text = record.toString("utf16le", from, from + 2 * letters), end = text.indexOf("\0")
+	return end > 0 && /^[a-z]:\\/i.test(text) ? text.slice(0, end) : null
+}
+/** The user's recycle bin on this path's drive. */
+function binOf(path) {
+	const user = /"(S-1-[\d-]+)"\s*$/.exec(execFileSync(join(process.env.SystemRoot ?? "C:/Windows", "System32/whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8", timeout: 60_000, windowsHide: true }))?.[1]
+	if (!user) throw new Error("Windows doesn't say whose recycle bin it is.")
+	return join(parse(path).root, "$Recycle.Bin", user)
+}
+/**
+ * Takes this one file out of the bin for good, with its record, and answers with how often it was there. It goes by the whole path in the records,
+ * as Explorer's names depend on its settings. The bin is the user's: all else in it stays, and so does what can't be read. `bin`: for tests.
+ */
+export function takeFromBin(path, bin = binOf(resolve(path))) {
+	const same = (one) => one !== null && resolve(one).toLowerCase() === resolve(path).toLowerCase()
+	let taken = 0
+	for (const name of existsSync(bin) ? readdirSync(bin).filter((one) => one.startsWith("$I")) : []) {
+		const record = join(bin, name), thing = join(bin, `$R${name.slice(2)}`)
+		try {
+			if (!same(placeIn(readFileSync(record)))) continue
+		} catch {
+			continue
+		}
+		if (!lstatSync(thing, { throwIfNoEntry: false })?.isFile()) continue
+		rmSync(thing)
+		rmSync(record)
+		taken++
+	}
+	return taken
 }
 
 export class World {
@@ -213,11 +250,8 @@ export class World {
 	}
 
 	/** Takes what this scenario deleted out of the user's recycle bin again; answers with how much there was. */
-	async takeFromBin(file) {
-		const path = join(this.project, file)
-		const script = `$bin = (New-Object -ComObject Shell.Application).NameSpace(10); $n = 0
-			foreach ($one in @($bin.Items())) { if ((Join-Path $one.ExtendedProperty('System.Recycle.DeletedFrom') $one.Name) -eq '${path}') { Remove-Item -LiteralPath $one.Path -Force; $n++ } }; $n`
-		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 60_000, windowsHide: true }))
+	takeFromBin(file) {
+		return takeFromBin(join(this.project, file))
 	}
 
 	/** What is wrong with the list of MCP servers, if anything: each has to be one of ours, or an address that leads nowhere. */

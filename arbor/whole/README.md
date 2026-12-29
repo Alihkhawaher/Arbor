@@ -12,12 +12,13 @@ node arbor/whole/whole.mjs --bare          # the parts without `src/cli` and wit
 node arbor/whole/vscode.mjs <new.vsix> [--moved]   # on a desktop that nobody sees
 node arbor/whole/short.mjs <before.vsix> <new.vsix> # what a small release needs, about four minutes
 node arbor/whole/browser.mjs <new.vsix> [starts]   # for every release: Arbor's browser started afresh 60 times, and no page may stay black
+node arbor/whole/welcome.mjs <new.vsix> [tries]    # for every release: the walkthrough comes once to a new user, and over no page that is open
 node arbor/whole/new.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.6 to 5.0.8 brought: MCP servers that wait, replies, a page that hangs, many files, copying, tabs
 node arbor/whole/ten.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.10 brought: the vault's kinds, Files, History, spelling, Claude by subscription
 node arbor/whole/eleven.mjs <new.vsix> [steps]     # what 5.0.11 brought: Slide, and own skills and rules in Bypass
 node arbor/whole/thirteen.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.13 brought, as an update with keys; `--first <new.vsix>`: for a new user, up to a real search
 node arbor/whole/sandbox.mjs --vsix <new.vsix>     # a new user's first minutes, at most five (seven in Windows' sandbox or a VM); `--pack <folder>` lays together what Windows' sandbox needs for it
-node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work
+node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, and what is taken out of the recycle bin
 node arbor/whole/twelve.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.12 brought: the vault asks each time, a card on a payment page, ChatGPT by subscription
 node arbor/whole/side.mjs <new.vsix> [steps]       # the side bar as it is used all day, with a thousand sessions, a limit, a file's menu
 node arbor/whole/pictures.mjs <new.vsix>           # the same: takes the pictures of the main README (`--size 1582x991 --larger 1.4 --light` for another shape and look)
@@ -46,6 +47,7 @@ each scenario left behind, in `run/<name>` (home and project), until it runs aga
 | `twelve.mjs` | *Ask me each time* for a sign-in and for a key that a connector reads, in Bypass: Enter is no yes, a yes counts once. A made-up card on a made-up payment page: nothing is sent, and its number is in no chat, history, picture or file. ChatGPT without Codex, Claude with the made-up program |
 | `short.mjs` | The short round in VS Code: over the release before a chat that goes on, a restore, *Try again*, the browser, two commands that must ask, the message box letter by letter, the switch *Thinking* |
 | `browser.mjs` | Arbor's browser from its start to the first picture, again and again, about five minutes. A page that stays black comes in bunches, so beside a clean run one of a version that had it (5.0.13 before its release) tells whether it could have come at all |
+| `welcome.mjs` | A new user who chooses *New Session* before Arbor has started, three times, and one who opens nothing, each with a restart |
 | `code.mjs` | Drives the installed VS Code for these: windows, commands, the side bar, Arbor's page in a tab. `desktop.ps1` starts it on a desktop that nobody sees, and ends what it left running, such as gits of VS Code's that hang |
 | `pictures.mjs` | The main README's pictures, of a made-up hat shop, into `.tools/whole/readme`. It refuses one with a path or a name of this computer in sight; somebody looks at each all the same, and copies it to `docs/pictures` |
 

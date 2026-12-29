@@ -96,6 +96,8 @@ describe("the rows of the side bar", () => {
 	test("a row says in words what its marks say", () => {
 		const now = { asks: "approval", title: "npm test", since: NOW } as SessionInfo["now"];
 		expect(rowsOf([some("a", "waitsForYou", 4, { now, asking: "bypass" })], [], { now: NOW })[1].words).toBe("a, waits for you, Allow, bypass, 4 min");
+		// Its Bypass from before a start isn't read yet.
+		expect(rowsOf([some("a", "idle", 4, { asking: "auto", keptBypass: "reading" })], [], { now: NOW })[1]).toMatchObject({ words: "a, bypass, 4 min", bypass: true, tip: `a\n/work/shop\nBypass: not read from the vault yet\nLast used ${new Date(NOW - 240_000).toLocaleString()}` });
 	});
 	test("a provider's icon is there only when there are several", () => {
 		const icons = new Map([["x", "claude"], ["y", "local"]]);

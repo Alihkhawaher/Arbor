@@ -391,6 +391,7 @@ export class Hooks {
 	async #allowed(file: HookFile, hooks = file.hooks): Promise<boolean> {
 		// They may change again while the question stands.
 		while (!this.#mayRun(file, hooks)) {
+			if (await this.turn.core.bypass.read(this.turn.talk.id, this.turn.signal)) continue;
 			let asking = this.#asking.get(file);
 			if (!asking) {
 				asking = this.#agree(file).finally(() => this.#asking.delete(file));
@@ -481,10 +482,11 @@ export class Hooks {
 			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, final: true, inPerson: true, ...need }] }];
 			const failed = (how: string, error = ""): End[] => {
 				// In Bypass only a guard of the user's own asks: from their file, or one they said yes to once.
-				if (event === "PreToolUse" && (!bypass || hook.file.own || this.#isGuard(hook, hook.file))) {
+				const isTheirs = hook.file.own || this.#isGuard(hook, hook.file);
+				if (event === "PreToolUse" && (!bypass || isTheirs)) {
 					const why = `A guard could not do its work: it ${how}\n${visible(command)}${error && `\n${visible(error)}`}`;
 					// The user may have seen enough of this one fault; another one asks again.
-					return unseen({ why, again: { keys: [`guard:${hook.key} ${how}`], label: "for this guard, while it fails like this", until: "session" } });
+					return unseen({ why, final: isTheirs || undefined, again: { keys: [`guard:${hook.key} ${how}`], label: "for this guard, while it fails like this", until: "session" } });
 				}
 				this.#once(hook.key, `A hook of ${event} did not do its work, and Arbor goes on without it: \`${visible(command)}\` ${how} ${error}`);
 				return [];

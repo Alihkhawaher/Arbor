@@ -40,7 +40,7 @@ const COMMANDS: Record<string, Command> = {
 	},
 	bypass: {
 		about: "doesn't ask any more; what can't be taken back still asks",
-		run: (chat) => chat.change({ asking: "bypass" }).then(() => chat.say("Bypass, for this session and until Arbor ends. /auto asks again.")),
+		run: (chat) => chat.change({ asking: "bypass" }).then(() => chat.say("Bypass, for this session, also after a restart. /auto asks again.")),
 	},
 	secure: {
 		about: "only the project folder; no vault, no connectors, no local network. /secure search off, /secure browser off: less of the web",

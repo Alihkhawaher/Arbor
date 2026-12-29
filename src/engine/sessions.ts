@@ -239,10 +239,10 @@ export class SessionTools implements ToolSource {
 					{ session: "Its id, from list_sessions.", message: "All it needs to know: it doesn't see your chat." },
 					["session", "message"],
 				),
-				check: (args, { session }) => {
+				check: async (args, { session, signal }) => {
 					const adviser = this.#adviser(args, session);
 					if (adviser) return this.advisers.look(session, text(args, "message"));
-					const to = this.#find(text(args, "session"), session);
+					let to = this.#find(text(args, "session"), session);
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");
 					if (!message) throw new Error("The message is empty.");
@@ -250,6 +250,8 @@ export class SessionTools implements ToolSource {
 						throw new Error(
 							`The message has ${message.length} characters, ${LONGEST_MESSAGE} is the most. Put the rest into a file and name it.`,
 						);
+					if (await core.bypass.read(to.id, signal)) to = core.info(to.id); // Either one's Bypass from before a start may be on its way.
+					if (this.#isAbove(to, session) && (await core.bypass.read(session.id, signal))) session = core.info(session.id);
 					// Else a plan could have its changes made by a session that acts.
 					const inPlan =
 						to.mode === "plan" ||
@@ -287,7 +289,8 @@ export class SessionTools implements ToolSource {
 					},
 					["message"],
 				),
-				check: async (args, { session }) => {
+				check: async (args, { session: { id }, signal }) => {
+					const session = (await core.bypass.read(id, signal), core.info(id));
 					const message = text(args, "message");
 					if (!message) throw new Error("The message is empty.");
 					if (this.#depth(session.id) >= DEEPEST)
