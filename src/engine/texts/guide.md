@@ -128,7 +128,7 @@ An agent can begin others. A **sub session** has a task, a chat and, if you like
 
 ## Passwords and keys
 
-The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of the entries, never what is in them. Arbor fills them in where they belong, and the vault lists who used what.
+The **vault** keeps sign-ins, keys, cards and notes. A model reads the names of the entries, never what is in them. Arbor fills them in where they belong, and the vault lists who used what. If you have Arbor's Windows app too, *Sync* on the vault's page brings the two together; nothing goes over until you say yes in that app.
 
 - For what matters most, switch on *Ask me each time* in the entry.
 - Never type a password into a chat. When one is missing, Arbor asks for it in a field of its own.

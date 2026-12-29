@@ -16,11 +16,13 @@ import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
-import { type BrowserInput, type BrowserPage, type Item, ModelError, type ModelInfo, type Place, type Rewind } from "../api";
+import { type BrowserInput, type BrowserPage, type Item, ModelError, type ModelInfo, type Place, type Rewind, type VaultSync } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
 
 delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
+
+type SyncState = Awaited<ReturnType<VaultSync["state"]>>;
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
 const inPage = (name: string, run: () => unknown, longest = 20_000) => test.skipIf(!browserPath)(name, run, longest);
@@ -3586,6 +3588,75 @@ describe("the page", () => {
 		await choose(inForm("When"), "Each day");
 		await choose(inForm("When"), "By the five");
 		expect(await run(`${fields}.value`)).toBe("7 3 1 * *");
+	});
+
+	/** A sync that stands where the test puts it, as the Windows app would. */
+	const syncAt = (made: MadeUpLibrary, first: Partial<SyncState> = {}) => {
+		let state: SyncState = { can: true, why: "", now: null, last: null, ...first };
+		const put = (next: Partial<SyncState>) => (state = { ...state, ...next }, made.tell({ type: "changed", what: "vault" }));
+		made.vaultSync = { state: async () => state, start: async () => put({ now: { step: "starts", number: "" }, last: null }), cancel: async () => (made.calls.push(["vaultSync.cancel"]), state.now ? put({ now: null }) : put({ last: null })) };
+		return put;
+	};
+	const syncSays = () => run<string>("document.querySelector('.sync > [role=status]').textContent.trim()");
+
+	inPage("Sync says what it does until the Windows app has its yes, then what came of it, with what failed behind a press", async () => {
+		let put!: ReturnType<typeof syncAt>;
+		await openAt({ page: "vault" }, (program) => (put = syncAt(program)));
+		const button = "[...document.querySelectorAll('.title-line .button')].find((each) => each.textContent === 'Sync')";
+		expect([await syncSays(), await run("document.querySelector('.sync').getBoundingClientRect().height")]).toEqual(["", 0]);
+		await run(`${button}.focus()`);
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.sync.runs')");
+		expect([await syncSays(), await run(`${button}.disabled`), await focused()]).toEqual(["The Windows app is being started. That can take some seconds.", true, "Cancel"]);
+		// The number is read out once, digit by digit: nothing in that place is written again while it stands.
+		await run("window.written = 0, new MutationObserver((all) => window.written += all.length).observe(document.querySelector('.sync > [role=status]'), { childList: true, subtree: true, characterData: true })");
+		put({ now: { step: "asks", number: "4827" } });
+		await browser.until("document.querySelector('.sync b')");
+		expect([await syncSays(), await run("[...document.querySelector('.sync b').children].map((each) => [each.textContent, each.ariaHidden])")]).toEqual([
+			"Look at the Windows app:48274 8 2 7Nothing goes over until you say yes there, to the same number.", [["4827", "true"], ["4 8 2 7", null]],
+		]);
+		const written = await run("window.written");
+		put({});
+		await browser.rest();
+		expect([await run("window.written"), await focused()]).toEqual([written, "Cancel"]);
+		put({ now: { step: "works", number: "4827" } });
+		await browser.rest();
+		expect(await syncSays()).toBe("Doing what you said yes to.");
+		// What came in is in the list, without a word from the page.
+		await made.vault.add({ label: "From the other side", kind: "note", fields: { text: "made up" } });
+		put({ now: null, last: { says: "5 updated, 2 deleted.", bad: false, failed: [{ label: "An old key", why: "It changed meanwhile. Sync again." }, { label: "Weather", why: "It can't be opened." }] } });
+		await browser.rest();
+		expect([await syncSays(), await focused(), (await named()).includes("From the other side"), await run("document.querySelector('.sync dl')")]).toEqual(["5 updated, 2 deleted.", "Sync", true, null]);
+		await press("2 failed");
+		await browser.rest();
+		expect(await run("[...document.querySelectorAll('.sync dl > *')].map((each) => each.textContent)")).toEqual(["An old key", "It changed meanwhile. Sync again.", "Weather", "It can't be opened."]);
+	});
+
+	inPage("a sync outlives its page, and what came of the last one doesn't", async () => {
+		let put!: ReturnType<typeof syncAt>;
+		await openAt({ page: "vault" }, (program) => (program.begins.where = "browser", put = syncAt(program)));
+		const to = async (label: string) => (await browser.click(`.icons [aria-label^=${label}]`), await browser.rest());
+		await press("Sync");
+		await browser.rest();
+		put({ now: { step: "asks", number: "0391" } });
+		await to("Connectors");
+		expect(lastCall(made, "vaultSync.cancel")).toBeUndefined();
+		await to("Vault");
+		expect(await run("document.querySelector('.sync b > span').textContent")).toBe("0391");
+		await press("Cancel");
+		await browser.rest();
+		expect([lastCall(made, "vaultSync.cancel"), await syncSays()]).toEqual([[], ""]);
+		put({ last: { says: "You said no in the Windows app.", bad: true, failed: [] } });
+		await browser.rest();
+		expect([await syncSays(), await run("document.querySelector('.sync .mark').ariaLabel")]).toEqual(["You said no in the Windows app.", "Failed"]);
+		await to("Connectors");
+		await to("Vault");
+		expect(await syncSays()).toBe("");
+	});
+
+	inPage("without the Windows app there is no Sync, and a line says what it would need", async () => {
+		await openAt({ page: "vault" }, (program) => void syncAt(program, { can: false, why: "To sync the vault with Arbor for Windows, install it first." }));
+		expect(await run("[[...document.querySelectorAll('.title-line .button')].map((each) => each.textContent), document.querySelector('.title-line ~ .quiet + .quiet').textContent]")).toEqual([["New"], "To sync the vault with Arbor for Windows, install it first."]);
 	});
 
 	inPage("the vault's log says in a sentence what was looked for and isn't there", async () => {
