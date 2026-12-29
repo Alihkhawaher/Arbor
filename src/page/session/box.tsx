@@ -184,6 +184,7 @@ export function MessageBox(p: BoxProps) {
 	const isCommand = !message.files.length && !message.pieces.length && Boolean(ofPage(message.text));
 	const send = async () => {
 		if (busy.current) return;
+		close();
 		const { text, files, pieces } = latest.current;
 		if (!files.length && !pieces.length && ofPage(text)) {
 			if (commands.does(text)) change(NOTHING);
@@ -215,7 +216,7 @@ export function MessageBox(p: BoxProps) {
 		addEventListener("drop", listen);
 		return () => removeEventListener("drop", listen);
 	}, []);
-	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }), () => void send());
+	const { suggested, onKeyDown, close } = useSuggestions(p.folder, field, (text) => change({ text }), () => void send());
 	const { pieces } = message;
 	return (
 		<div className={names("composer", p.chosen.asking === "bypass" && "free")} ref={box}>
@@ -310,14 +311,20 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		setOn(0);
 		setFound(list.length ? { text, from: wanted.from, to, list } : null);
 	};
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	/** Also what is still on its way doesn't come any more. */
+	const close = () => {
+		clearTimeout(timer.current);
+		asked.current++;
+		setFound(null);
+	};
 	useEffect(() => {
 		const box = field.current;
 		// Only when the page has heard of the letter, too: drawn before that, the text without it is put back into the field.
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const soon = () => (clearTimeout(timer), (timer = setTimeout(look)));
+		const soon = () => (clearTimeout(timer.current), (timer.current = setTimeout(look)));
 		box?.addEventListener("input", soon);
 		box?.addEventListener("click", soon);
-		return () => (clearTimeout(timer), box?.removeEventListener("input", soon), box?.removeEventListener("click", soon));
+		return () => (clearTimeout(timer.current), box?.removeEventListener("input", soon), box?.removeEventListener("click", soon));
 	}, [folder]);
 	const pick = ({ value, runs }: Suggested, goes = false) => {
 		const box = field.current;
@@ -352,7 +359,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 			</div>
 		</Float>
 	);
-	return { suggested, onKeyDown };
+	return { suggested, onKeyDown, close };
 }
 
 /** The folder a session works in. */

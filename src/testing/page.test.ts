@@ -134,6 +134,17 @@ describe("the page", () => {
 		await browser.until("!document.querySelector('.tip')");
 	});
 
+	inPage("the tip of a session says its new name as soon as it has one", async () => {
+		await openAt({ page: "sessions" }, (program) => program.update("done", { title: "" }));
+		await run("[...document.querySelectorAll('.tree .title')].find((each) => each.textContent === 'New session').id = 'fresh'");
+		// Else the list takes the keyboard a moment after the window has it, and a tip that is about to come goes with that.
+		await run("document.querySelector('.tree > [tabindex=\"0\"]').focus()");
+		await browser.hover("#fresh");
+		await browser.until("document.querySelector('.tip')?.textContent.startsWith('New session')");
+		made.update("done", { title: "Seeds for spring" });
+		await browser.until("document.querySelector('.tip')?.textContent.startsWith('Seeds for spring')");
+	});
+
 	inPage("arrows go from row to row, a branch and a folded group included", async () => {
 		await parts();
 		await run("document.querySelector('.row.on > button').focus()");
@@ -1099,6 +1110,17 @@ describe("the page", () => {
 		await run("document.querySelector('.composer textarea').select()");
 		await browser.type("/re");
 		await browser.until("document.querySelector('.float [role=option]')");
+	});
+
+	inPage("a command that is sent before its list has come leaves no list behind", async () => {
+		let answer = () => {};
+		await open("done", (program) => (program.workspace.skills = () => new Promise((done) => (answer = () => done([{ name: "rewind-all", about: "" }])))));
+		await type("/rewind");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list')");
+		answer();
+		await browser.rest();
+		expect(await run("document.querySelector('.float [role=option]')")).toBeNull();
 	});
 
 	inPage("files after @ and skills after /: arrows and Enter are for the list, Esc for the text", async () => {

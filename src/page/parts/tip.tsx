@@ -25,7 +25,7 @@ export function Tips() {
 			setOn(null);
 			const text = at?.getAttribute("data-tip");
 			if (at && text && isNeeded(at, text)) {
-				timer = setTimeout(() => at.isConnected && setOn({ at, text }), wait);
+				timer = setTimeout(() => at.isConnected && setOn({ at, text: at.getAttribute("data-tip") ?? text }), wait);
 			}
 		};
 		const over = (event: Event) => show(event.target, WAIT);
@@ -58,6 +58,16 @@ export function Tips() {
 			}
 		};
 	}, []);
+	// What it is about can change while it is there, as the name of a session does.
+	useEffect(() => {
+		if (!on) return;
+		const watch = new MutationObserver(() => {
+			const text = on.at.getAttribute("data-tip");
+			setOn(text ? { at: on.at, text } : null);
+		});
+		watch.observe(on.at, { attributeFilter: ["data-tip"] });
+		return () => watch.disconnect();
+	}, [on]);
 	return (
 		on && (
 			<Float at={on.at} className="tip" role="tooltip">
