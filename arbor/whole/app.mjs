@@ -109,10 +109,12 @@ async function lists({ kept, keep }) {
 	const DOES = {
 		hello: () => ({ version: 1, script: "0", sites: kept().sites, rules: kept().rules }),
 		look: () => ({ sites: kept().sites, rules: kept().rules }),
-		judge: ({ page, url }) => {
+		judge: ({ page, url, kind }) => {
 			const { sites, rules } = kept(), rule = rules.find(({ rule }) => url.includes(rule.slice(2)))?.rule
 			if (sites.includes(of(page))) return { goes: true }
-			return rule || /doubleclick|criteo|\/banner_468\./.test(url) ? { goes: false, network: of(url), ...(rule && { rule }) } : { goes: true }
+			// As the real lists do, so that a page that waits for this one's answer goes on.
+			const instead = !rule && /doubleclick/.test(url) && /^(Fetch|XHR)$/.test(kind) && { type: "text/plain", body: "" }
+			return rule || /doubleclick|taboola|criteo|\/banner_468\./.test(url) ? { goes: false, network: of(url), ...(rule && { rule }), ...(instead && { instead }) } : { goes: true }
 		},
 		hide: () => ({ css: null }),
 		site: ({ page }) => ({ site: of(page), on: !kept().sites.includes(of(page)) }),

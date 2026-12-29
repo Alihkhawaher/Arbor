@@ -163,8 +163,8 @@ async function sync() {
 	})
 }
 
-/** On the shared short list, on the Windows app's lists only, and on none. */
-const SHORT = "https://made-up-hats.doubleclick.net/one.gif", LONG = "https://example.com/made-up/banner_468.gif", FELT = "https://example.com/made-up-felt.gif"
+/** On the shared short list, on the Windows app's lists only, and on none. STAND is on both, and the real app's lists give a `fetch` of it an empty answer in its place. */
+const SHORT = "https://made-up-hats.taboola.com/one.gif", STAND = "https://made-up-hats.doubleclick.net/one.gif", LONG = "https://example.com/made-up/banner_468.gif", FELT = "https://example.com/made-up-felt.gif"
 async function browser() {
 	await begun(() => {})
 	await needs("1. The Windows app's lists count beside the short one", async () => {
@@ -176,12 +176,19 @@ async function browser() {
 			if (left[LONG] === "held back" || Date.now() - from > 60_000) break
 			await wait(2000)
 		}
-		const { says, at: page } = await me.shield()
-		await shot("shield")
-		await page.key("Escape")
+		const shield = async () => { const { says, name, at: page } = await me.shield(); await shot("shield"); await page.key("Escape"); return { says, count: Number(/\d+$/.exec(name)?.[0] ?? 0) } }
+		// A host that isn't there looks the same to the page as one that was held back: the shield must count it.
+		const counts = [(await shield()).count]
+		let says
+		for (const url of [SHORT, STAND]) {
+			left[url] = (await me.asks(`Look at it for ${new URL(url).hostname}`, [url]))[url]
+			const now = await shield()
+			counts.push(now.count), says = now.says
+		}
 		tell("1", { left })
-		must(left[SHORT] === "held back" && left[LONG] === "held back" && left[FELT] === "went", left)
-		return `after ${Math.round((Date.now() - from) / 1000)} s; ${says}`
+		must(left[SHORT] === "held back" && left[LONG] === "held back" && left[FELT] === "went" && ["held back", "stand-in"].includes(left[STAND]) && counts[0] < counts[1] && counts[1] < counts[2], { left, counts, says })
+		if (made) must(left[STAND] === "stand-in", { left })
+		return `after ${Math.round((Date.now() - from) / 1000)} s; doubleclick.net: ${left[STAND]}; the shield ${counts.join(", ")}; ${says}`
 	}, 160_000)
 	await needs("2. A site that is let in here is let in there", async () => {
 		await me.letIn(true)

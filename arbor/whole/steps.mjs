@@ -144,7 +144,8 @@ export function stepsIn({ w, code, shot }) {
 	})
 	let looks
 	/**
-	 * What becomes of requests for these addresses from https://example.com/, in Arbor's browser: "went" or "held back". The page is opened once, by a session in Bypass.
+	 * What becomes of requests for these addresses from https://example.com/, in Arbor's browser: "went", "held back", or "stand-in" for an empty answer, which the Windows app's lists
+	 * give some of them so that the page works all the same. "held back" is also what has no such host: the shield tells which. The page is opened once, by a session in Bypass.
 	 * A .gif of that site is asked for as an image, as some rules hold for those alone. It isn't there: a 404 says that the site was asked.
 	 */
 	me.asks = async (text, urls) => {
@@ -159,11 +160,16 @@ export function stepsIn({ w, code, shot }) {
 		await new Promise((done) => setTimeout(done, 200))
 		return performance.getEntriesByName(from).some((entry) => entry.responseStatus === 404)
 	}
-	return Object.fromEntries(await Promise.all(${JSON.stringify(urls)}.map(async (url) => [url, (/^https:..example.com.*gif$/.test(url) ? await image(url) : await fetch(url, { mode: "no-cors", cache: "no-store" }).then(() => true, () => false)) ? "went" : "held back"])))
+	const other = async (url) => {
+		if (!(await fetch(url, { mode: "no-cors", cache: "no-store" }).then(() => true, () => false))) return "held back"
+		// What another host says can't be read here, but Arbor's own answer can.
+		return (await fetch(url, { cache: "no-store" }).then(async (one) => one.status === 200 && !(await one.text()), () => false)) ? "stand-in" : "went"
+	}
+	return Object.fromEntries(await Promise.all(${JSON.stringify(urls)}.map(async (url) => [url, /^https:..example.com.*gif$/.test(url) ? ((await image(url)) ? "went" : "held back") : await other(url)])))
 })()`
 		await me.tell(text, [...open, { calls: [call("browser_run", { script })] }], `That was: ${text}.`)
 		const said = me.result()
-		return Object.fromEntries(urls.map((url) => [url, ["went", "held back"].find((what) => said.includes(`"${url}": "${what}"`) || said.includes(`"${url}":"${what}"`)) ?? said.slice(0, 300)]))
+		return Object.fromEntries(urls.map((url) => [url, ["went", "held back", "stand-in"].find((what) => said.includes(`"${url}": "${what}"`) || said.includes(`"${url}":"${what}"`)) ?? said.slice(0, 300)]))
 	}
 	const SHIELD = /^(What was left out|Ads are let in)/
 	/** The browser's page with its shield: its name, and what opens under it. */
