@@ -7,6 +7,7 @@ import { formOf, keepForm } from "../kept";
 import { titlesOf } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Field } from "../parts/field";
+import { giveKeys } from "../parts/keys";
 import { Mark } from "../parts/mark";
 import { Menu, MenuButton, type MenuItems } from "../parts/menu";
 import { ProviderIcon } from "../parts/provider-icon";
@@ -136,24 +137,17 @@ export function Sessions() {
 		if (begun.where === "vscode") document.body.dataset.place = "side";
 	}, []);
 	// VS Code's "Focus on Arbor" gives the window the keyboard, and no element of it. A press gives it to what is pressed, and nothing may move before.
-	// After a press on a session the chat has it by then: taken back, what the user types there would be lost.
+	// The window has it only after that press, by which a chat may open that has it at once.
 	useEffect(() => {
 		if (begun.where !== "vscode") return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const pressed = () => clearTimeout(timer);
-		const came = () => {
-			pressed();
-			timer = setTimeout(() => {
-				if (document.hasFocus() && document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".side-head input"))?.focus();
-			}, 100);
-		};
-		addEventListener("focus", came);
-		addEventListener("pointerdown", pressed, true);
-		return () => {
-			pressed();
-			removeEventListener("focus", came);
-			removeEventListener("pointerdown", pressed, true);
-		};
+		const leaves = new AbortController(), { signal } = leaves;
+		let timer: ReturnType<typeof setTimeout> | undefined, pressed = -Infinity;
+		const ends = () => clearTimeout(timer);
+		const lands = () => document.activeElement === document.body && giveKeys(document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".side-head input"));
+		addEventListener("focus", ({ timeStamp }) => (ends(), timeStamp - pressed > 500 && (timer = setTimeout(lands, 100))), { signal });
+		addEventListener("blur", ends, { signal });
+		addEventListener("pointerdown", ({ timeStamp }) => (ends(), (pressed = timeStamp)), { signal, capture: true });
+		return () => (ends(), leaves.abort());
 	}, []);
 	const latest = useRef(items);
 	latest.current = items;

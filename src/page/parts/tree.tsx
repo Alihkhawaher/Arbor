@@ -1,5 +1,5 @@
 import { type Child, flushSync, type Happening, memo, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
-import { held, typing } from "./keys";
+import { giveKeys, held, typing } from "./keys";
 
 /** A row of a tree, which is a flat list here: `at` of `of` in its own level. */
 export interface Twig {
@@ -95,7 +95,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 		if (top < 0) area().scrollTop += top;
 		else if (under > 0) area().scrollTop += under;
 	};
-	const take = () => (box.current!.querySelector(':scope > [tabindex="0"]') as HTMLElement | null)?.focus({ preventScroll: true });
+	const take = () => giveKeys(box.current!.querySelector<HTMLElement>(':scope > [tabindex="0"]'), { preventScroll: true });
 	const goTo = (index: number) => {
 		if (index < 0 || index >= rows.length) return;
 		show(index);
