@@ -8,6 +8,7 @@ import { ProviderDialog } from "../pages/providers";
 import { Button, IconButton, Link } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
+import { giveKeys } from "../parts/keys";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
@@ -355,7 +356,7 @@ function Again({ session, note }: { session: string; note: NoteItem }) {
 		setPressed(true);
 		if (!(await run(arbor.backend.again(session)))) setPressed(false);
 		// The button goes, and the keyboard was on it.
-		else if ([button, document.body].includes(document.activeElement as Element)) list?.focus({ preventScroll: true });
+		else if ([button, document.body].includes(document.activeElement as Element)) giveKeys(list, { preventScroll: true });
 	};
 	return failed && (
 		<div className="buttons">

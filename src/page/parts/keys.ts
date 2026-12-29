@@ -7,6 +7,12 @@ import { type Happening, useLayoutEffect, useRef } from "../view";
 export const isEscOurs = ({ target }: KeyboardEvent): boolean =>
 	!document.querySelector("dialog[open], :popover-open") && (target === document.body || (target as Element).matches(".composer textarea, .ask *, .long-list > [tabindex]"));
 
+/**
+ * Gives the keyboard to an element when that comes later than the user's press: after an answer, by a timer, as something is drawn. The user may
+ * be in another window by then, a chat beside this one or VS Code's editor, and `focus` would take it from there in the middle of a word.
+ */
+export const giveKeys = (to: HTMLElement | null | undefined, how?: FocusOptions): void => void (document.hasFocus() && to?.focus(how));
+
 /** Where a key leads in a row or a column of `count` things. -1: this key leads nowhere. */
 export function nextIndex(key: string, at: number, count: number, across = false, page = 10): number {
 	if (count === 0) {

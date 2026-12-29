@@ -89,6 +89,8 @@ export class Browser {
 		const browser = new Browser(child, socket, folder);
 		await browser.send("Page.enable");
 		await browser.send("Runtime.enable");
+		// A hidden browser's window has no keyboard else, until something is clicked, and the page gives none to its elements then.
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 		return browser;
 	}
 

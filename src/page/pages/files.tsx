@@ -8,6 +8,7 @@ import { Button, IconButton } from "../parts/button";
 import { Field } from "../parts/field";
 import { FileIcon, kindOf } from "../parts/file-icon";
 import type { Place as Spot } from "../parts/float";
+import { giveKeys } from "../parts/keys";
 import { Mark } from "../parts/mark";
 import { Menu, MenuButton, type MenuItems } from "../parts/menu";
 import { Tree } from "../parts/tree";
@@ -81,7 +82,7 @@ export function FilesScreen({ folder: asked }: { folder: string | null }) {
 		setOn(there?.length ? { id: there[0] } : null);
 	}, [shown, isNow]);
 	useEffect(() => {
-		if (on && !document.querySelector("dialog, :popover-open")) list.current?.querySelector<HTMLElement>('.tree > [tabindex="0"]')?.focus();
+		if (on && !document.querySelector("dialog, :popover-open")) giveKeys(list.current?.querySelector<HTMLElement>('.tree > [tabindex="0"]'));
 	}, [on]);
 
 	// Nobody watches a folder: it is looked at again when a turn ends, and when the user comes back.
