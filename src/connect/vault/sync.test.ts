@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Host, SecretKind, Told, VaultUse } from "../../api";
 import { madeUpHost, tempFolder } from "../../testing";
-import type { Fields } from "../util";
+import { clip, type Fields } from "../util";
 import { vaultKey } from "./key";
 import { VaultStore } from "./store";
 import { type App, markOf, Sync } from "./sync";
@@ -62,7 +62,11 @@ async function open({ patience, app, host: more }: Given = {}) {
 	ending.push(async () => (await sync.close(), await vault.close()));
 	let [says, after] = [0, 0];
 	const say = (what: object) => writeFileSync(join(folder, `say-${says++}.json`), `${JSON.stringify(what)}\n`);
-	const heard = (): Fields[] => existsSync(join(folder, "heard")) ? readFileSync(join(folder, "heard"), "utf8").split("\n").slice(0, -1).map((line) => JSON.parse(line)) : [];
+	const heard = (): Fields[] => {
+		const text = existsSync(join(folder, "heard")) ? readFileSync(join(folder, "heard"), "utf8") : "";
+		if (/\\ud[89a-f]/.test(text)) throw new Error("Half an emoji: the Windows app can't read this line.");
+		return text.split("\n").slice(0, -1).map((line) => JSON.parse(line));
+	};
 	return {
 		vault, sync, host, did, heard, data,
 		screen: vault.screen(),
@@ -283,6 +287,44 @@ test("one entry that is too large for a line fails by its name, and the others g
 	const { entries, failed } = await took(it, { give: ["a", "b", "c"] });
 	expect([entries.map(({ name }) => name), failed]).toEqual([["a", "c"], { b: "It is too large for a sync." }]);
 }, 20_000);
+
+const HALF = "🔑"[0];
+
+test("half an emoji in a label or a reason is mended on the way, and the mark doesn't change with the label", async () => {
+	const [reason, moved] = [clip(`${"x".repeat(299)}🔑`, 300), { id: "one", address: "https://one.example", has: true, strange: false }];
+	expect(reason).toBe(`${"x".repeat(299)}${HALF}…`);
+	const it = await open({ host: { keyed: async () => [moved], setKey: async () => Promise.reject(new Error(reason)) } });
+	await it.vault.set("provider/one/key", "made-up-1", "a test");
+	await it.screen.add({ name: "shop", ...login("made-up-1"), label: `Shop ${HALF}` });
+	const { entries, unreadable } = await listed(it);
+	const shop = entries.find(({ name }) => name === "shop");
+	// The first of the three fixed marks.
+	expect([shop?.label, shop?.mark, unreadable]).toEqual(["Shop \ufffd", "16a97f771bdf13800c3c646b8029d9e2a44594e7d5e804d78ba41a07333376a9", []]);
+	const { entries: [given], failed } = await took(it, { give: ["shop"], put: [{ name: "provider/one/key", label: "K", kind: "key", fields: { value: "made-up-2" } }] });
+	expect(given).toMatchObject({ label: "Shop \ufffd", fields: { site: "https://shop.example", user: "mira", password: "made-up-1" } });
+	expect(failed).toEqual({ "provider/one/key": `${"x".repeat(299)}\ufffd…` });
+	expect((await it.screen.list()).find(({ name }) => name === "shop")?.label).toBe(`Shop ${HALF}`); // Here nothing was changed.
+});
+
+test("an entry with half an emoji in a field is left alone on both sides, and the others go", async () => {
+	const it = await open();
+	const secret = `made-up-${HALF}`;
+	await it.screen.add({ name: "half", ...login(secret) });
+	await it.screen.add({ name: "open", ...login("made-up-1"), fields: { site: "shop.example", user: `mira${HALF}`, password: "made-up-1" } });
+	await it.screen.add({ name: "shop", ...login("made-up-🔑") });
+	await it.screen.add({ name: "turns", ...login("made-up-1") });
+	const list = await listed(it);
+	expect([list.entries.map(({ name }) => name), list.unreadable]).toEqual([["shop", "turns"], ["half", "open"]]);
+	await it.screen.change("turns", { fields: { password: secret } });
+	const no = "It didn't stand in the list of this sync.";
+	const given = await took(it, { give: ["half", "open", "turns", "shop"], remove: ["half"], put: [{ name: "open", ...login("made-up-2") }] });
+	expect(given.entries).toMatchObject([{ name: "shop", fields: { password: "made-up-🔑" } }]);
+	expect(given.failed).toEqual({ half: no, open: "There is one of this name that can't be opened.", turns: CHANGED });
+	expect([await it.screen.reveal("half", "password"), await it.screen.reveal("open", "password")]).toEqual([secret, "made-up-1"]);
+	it.line({ do: "end", says: "1 updated." });
+	await it.over();
+	expect(await it.last()).toMatchObject({ says: "1 updated.", bad: false });
+});
 
 const ODD = "The Windows app said something that this Arbor doesn't understand. Are both up to date?";
 const LOST = "The Windows app was gone before the sync was done.";

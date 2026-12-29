@@ -11,6 +11,7 @@ import { openConnect } from "../connect";
 import { SERVICES } from "../connect/mcp/search";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
+import { models as allModels } from "../models";
 import { openArbor } from "../program";
 import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
@@ -1752,10 +1753,12 @@ describe("the page", () => {
 		const typed = () => run("document.querySelector('.composer textarea').value");
 		expect(await typed()).toBe("`src/due.ts:4`");
 		await type(" is wrong");
+		// VS Code brings the chat to the front with it. The words may be here before the keyboard is, and the user types on right away: the box asks nothing.
+		await run("document.hasFocus = () => false; document.activeElement.blur()");
 		made.brought.push({ text: "Error: no such day", files: ["/made-up/notes.txt"] });
 		made.tell({ type: "changed", what: "brought" });
 		await browser.rest();
-		expect(await typed()).toBe("`src/due.ts:4` is wrong\n\nError: no such day");
+		expect([await typed(), await focused()]).toEqual(["`src/due.ts:4` is wrong\n\nError: no such day", "Message"]);
 		expect(await run("document.querySelectorAll('.composer .file-chip').length")).toBe(1);
 	});
 
@@ -2067,6 +2070,62 @@ describe("the page", () => {
 		expect(await row()).toContain("3 models");
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
+
+	inPage("a subscription is a button in the form of Anthropic and OpenAI: tried at once, with a way back to the key, and Enter goes with the key", async () => {
+		const none = "Claude Code isn't on this computer.";
+		let models = () => Promise.reject<ModelInfo[]>(new ModelError("key", none));
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			program.providersNow = [];
+			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: () => models() };
+		});
+		const said = () => run<string>("document.querySelector('dialog form').textContent");
+		const chosen = () => run<string>("document.querySelector('dialog .choice').textContent");
+		const saved = () => made.calls.filter(([call]) => call === "backend.saveProvider").length;
+		const found = async (words: string) => {
+			await browser.click("dialog .choice");
+			await browser.until("document.querySelector('.float [role=option]')");
+			await browser.type(words);
+			await browser.rest();
+			return run<string[]>("[...document.querySelectorAll('.float [role=option]')].map((each) => each.textContent)");
+		};
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		expect(await said()).not.toContain("subscription");
+		expect((await found("subscription")).map((each) => each.split(/ (?:Claude|GPT|The)\b/)[0]).sort()).toEqual(["Anthropic", "OpenAI", "Z.ai Coding Plan"]);
+		await browser.key("Escape");
+		expect((await found("chatgpt")).some((each) => each.startsWith("OpenAI"))).toBe(true);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await said()).toContain("Use your ChatGPT subscriptionNeeds OpenAI's Codex on this computer, with you signed in thereOr use a key:");
+		expect((await found("claude")).some((each) => each.startsWith("Anthropic"))).toBe(true);
+		await run("[...document.querySelectorAll('.float [role=option]')].find((each) => each.textContent.startsWith('Anthropic')).click()");
+		await browser.rest();
+		expect(await said()).toContain("Use your Claude subscriptionNeeds Claude Code on this computer, with you signed in thereOr use a key:");
+		expect(saved()).toBe(0);
+		await browser.click("dialog input[type=password]");
+		await browser.type("made-up");
+
+		await press("Use your Claude subscription", "document.querySelector('dialog')");
+		await browser.until("document.querySelector('dialog .field-wrong')");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([{ id: "", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] }, {}]);
+		expect([await run("document.querySelector('dialog .field-wrong').textContent"), (await chosen()).startsWith("Anthropic"), await run("document.querySelector('dialog input[type=password]')"), saved()]).toEqual([none, true, null, 1]);
+
+		expect(await said()).not.toContain("Needs Claude Code"); // It would look as if the key needed it.
+		// Back at the key nothing is left of it, and what was typed is there.
+		await press("Use a key instead", "document.querySelector('dialog')");
+		await browser.rest();
+		expect([made.providersNow, await run("document.querySelector('dialog .field-wrong')"), await run("document.querySelector('dialog input[type=password]').value"), saved()]).toEqual([[], null, "made-up", 1]);
+		models = async () => [MODEL];
+		await browser.click("dialog input[type=password]");
+		await browser.key("Enter");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")).toMatchObject([{ id: "", name: "Anthropic", known: "anthropic" }, { key: "made-up" }]);
+
+		// One that is there keeps its own form.
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		expect(await said()).not.toContain("subscription");
+	});
 
 	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {
 		const why = "The key of Workshop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again.";
@@ -2570,8 +2629,6 @@ describe("the page", () => {
 
 	inPage("the keyboard stays on its session wherever that goes, and none draws again that says the same", async () => {
 		await openAt({ page: "sessions" }, inBrowser);
-		// A hidden browser has no window with the keyboard, so it tells of no focus by itself.
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 		await run(`${row("Smaller pictures for the app")}.focus()`);
 		await run("changes = 0; new MutationObserver((list) => changes += list.length).observe(document.querySelector('.tree'), { subtree: true, childList: true, attributes: true, characterData: true })");
 		for (let index = 0; index < 5; index++) made.update("spring", { queued: [{ id: `q${index}`, text: "Said to it" }] });
@@ -2586,7 +2643,6 @@ describe("the page", () => {
 		made.tell({ type: "sessionGone", session: "done" });
 		await browser.rest();
 		expect(await atRow()).toBe("Why the search is slow with umlauts");
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
 	inPage("after a session was deleted by the keyboard alone, the keyboard is on the one that took its place", async () => {
@@ -2600,7 +2656,6 @@ describe("the page", () => {
 					program.tell({ type: "sessionGone", session: id });
 				};
 			});
-			await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 			await run(`${row("Smaller pictures for the app")}.focus()`);
 			await browser.key("Delete");
 			await browser.until("document.querySelector('dialog')");
@@ -2611,7 +2666,6 @@ describe("the page", () => {
 			await wait(pause + 200);
 			await browser.rest();
 			seen.push([where, pause, made.list.some(({ id }) => id === "done"), await atRow()]);
-			await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 		}
 		expect(seen).toEqual((["browser", "vscode"] as const).flatMap((where) => [0, 300].map((pause) => [where, pause, false, "Why the search is slow with umlauts"])));
 	});
@@ -2623,7 +2677,6 @@ describe("the page", () => {
 			await browser.rest();
 		};
 		await openAt({ page: "sessions" }, inBrowser);
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 		await run(`${row("Smaller pictures for the app")}.focus()`);
 		await browser.key("Delete");
 		await browser.until("document.querySelector('dialog')");
@@ -2635,7 +2688,6 @@ describe("the page", () => {
 		await run("document.querySelector('.side-head input').focus()");
 		await gone("slow");
 		expect(await run("document.activeElement.tagName")).toBe("INPUT");
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
 	inPage("a thousand sessions: only those in sight are drawn, and the one in front is brought into sight once", async () => {
@@ -2746,14 +2798,88 @@ describe("the page", () => {
 		expect([session, (await made.backend.projects()).find(({ id }) => id === change.project)?.name]).toEqual(["winter", "Winter"]);
 	});
 
-	inPage("in VS Code the window's keyboard goes to the row in front, but not when it came by a press", async () => {
-		await openAt({ page: "sessions" }, (program) => void (program.begins = { ...program.begins, where: "vscode", front: { page: "chat", session: "winter" } }));
-		await run("document.activeElement.blur(); dispatchEvent(new Event('focus')); dispatchEvent(new Event('pointerdown'))");
+	/** The user goes to another window: a frame that loses the keyboard has its body as the active element. */
+	const leaves = () => run("document.hasFocus = () => false; document.activeElement.blur(); dispatchEvent(new Event('blur'))");
+	const hasNone = () => run<boolean>("document.activeElement === document.body");
+
+	inPage("in VS Code the window's keyboard goes to the row in front, but not when it came by a press or is elsewhere by then", async () => {
+		const inCode = (program: MadeUpLibrary) => void (program.begins = { ...program.begins, where: "vscode", front: { page: "chat", session: "winter" } });
+		const events = (...names: string[]) => run(names.map((name) => `dispatchEvent(new Event('${name}'))`).join(";"));
+		await openAt({ page: "sessions" }, inCode);
+		await wait(600);
+		await run("document.activeElement.blur()");
+		// As VS Code does it: the window has the keyboard only after the press, and the chat that the press opens has it at once.
+		await events("pointerdown", "focus");
+		await leaves();
 		await wait(200);
-		expect(await run("document.activeElement === document.body")).toBe(true);
-		await run("dispatchEvent(new Event('focus'))");
+		expect(await hasNone()).toBe(true);
+		// The window keeps it, and what is pressed hasn't it: a row would move under the mouse.
+		await run("document.hasFocus = () => true");
+		await events("pointerdown", "focus");
+		await wait(200);
+		expect(await hasNone()).toBe(true);
+		// It is gone again without a press.
+		await wait(500);
+		await events("focus", "blur");
+		await wait(200);
+		expect(await hasNone()).toBe(true);
+		// "Focus on Arbor".
+		await events("focus");
 		await wait(200);
 		expect(await atRow()).toBe("Longer loans in winter");
+		await openAt({ page: "sessions" }, (program) => (inCode(program), (program.list = []), (program.backend.projects = async () => [])));
+		await run("document.activeElement.blur()");
+		await events("focus");
+		await wait(200);
+		expect(await focused()).toBe("Find a session");
+	});
+
+	inPage("what comes late takes the keyboard from no other window", async () => {
+		// The list, whose menu closes as the user goes.
+		await openAt({ page: "sessions" });
+		await run(`${row("Smaller pictures for the app")}.id = 'pressed'`);
+		await browser.click("#pressed", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await leaves();
+		await browser.until("!document.querySelector('[role=menu]')");
+		made.update("done", { state: "working" });
+		await browser.rest();
+		expect(await hasNone()).toBe(true);
+		// A window that closes after an answer, and one that opens after it.
+		let give = () => {};
+		const answer = () => new Promise<void>((done) => (give = done));
+		await openAt({ page: "sessions" }, (program) => void (program.backend.change = answer));
+		await run(`${row("Smaller pictures for the app")}.focus()`);
+		await browser.key("F2");
+		await browser.type("Pictures");
+		await browser.key("Enter");
+		await leaves();
+		give();
+		await browser.until("!document.querySelector('dialog')");
+		expect(await hasNone()).toBe(true);
+		await parts();
+		await leaves();
+		await run("document.querySelector('.button.risky').click()");
+		await browser.until("document.querySelector('dialog[open]')");
+		expect([await hasNone(), await run("document.querySelector('dialog').inert")]).toEqual([true, false]);
+		// "Commands allowed", taken back.
+		await open("done", (program) => (program.update("done", { commands: true, state: "working" }), void (program.backend.change = answer)));
+		await run("document.querySelector('.allowed').click()");
+		await leaves();
+		give();
+		await browser.rest();
+		expect(await hasNone()).toBe(true);
+		// "Try again".
+		await open("done", (program) => {
+			program.chats.done = [...numbered([ask("One")]), { type: "note", level: "error", id: 5, at: Date.now(), text: "Nothing answers." }];
+			program.update("done", { state: "failed" });
+			program.backend.again = answer;
+		});
+		await run("[...document.querySelectorAll('.long-row .button')].find((each) => each.textContent === 'Try again').click()");
+		await leaves();
+		give();
+		await browser.rest();
+		expect(await hasNone()).toBe(true);
 	});
 
 	inPage("the list that VS Code writes into the page is drawn before the program has answered, and what that says then counts", async () => {
@@ -3723,7 +3849,6 @@ describe("the page", () => {
 	const filesAt = async (folder = "/made-up/seed-library", set?: (program: MadeUpLibrary) => void) => {
 		await openAt({ page: "files", folder }, set);
 		await browser.until(`${inFiles}.querySelector('.row')`);
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 		await browser.rest();
 	};
 	const pressFile = async (name: string, more = "") => {
@@ -3771,6 +3896,44 @@ describe("the page", () => {
 		// The tree beside it shows where one is.
 		expect(await run("[...document.querySelectorAll('.folders .row')].map((each) => each.querySelector('.title').textContent)")).toEqual(["Seed library", ".arbor", "assets", "dist", "docs", "node_modules", "src", "reminders", "test", "Home", "Documents", "This computer"]);
 		expect(await run("document.querySelector('.folders .row.on .title').textContent")).toBe("src");
+	});
+
+	inPage("a page that begins in a field takes the keyboard when its window has it, and from no other window", async () => {
+		const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: "document.hasFocus = () => false" })) as { identifier: string };
+		const comes = async () => (await run("document.hasFocus = () => true; dispatchEvent(new Event('focus'))"), await browser.rest());
+		try {
+			// The user has gone on to an editor before the page was there. Back here the field has the keyboard, and only this once.
+			await openAt({ page: "memory" });
+			expect(await hasNone()).toBe(true);
+			await comes();
+			expect(await focused()).toBe("Search in all sessions");
+			await run("document.activeElement.blur()");
+			await comes();
+			expect(await hasNone()).toBe(true);
+			// What the user has pressed here by then keeps it.
+			await openAt({ page: "memory" });
+			await run("document.querySelector('.sheet button').focus()");
+			await comes();
+			expect(await run("document.activeElement.tagName")).toBe("BUTTON");
+		} finally {
+			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+		}
+		await openAt({ page: "memory" });
+		expect(await focused()).toBe("Search in all sessions");
+	});
+
+	inPage("files: a folder that opens slowly takes the keyboard from no other window", async () => {
+		await filesAt();
+		const src = await made.files.list("/made-up/seed-library/src");
+		let give = () => {};
+		made.files.list = () => new Promise((done) => (give = () => done(src)));
+		await run(`${theFile("src")}.focus()`);
+		await browser.key("Enter");
+		await leaves();
+		give();
+		await browser.until(theFile("due.ts"));
+		await browser.rest();
+		expect([await isChosen(), await hasNone()]).toEqual([["reminders"], true]);
 	});
 
 	inPage("files: several are chosen with Ctrl and Shift, copied, cut and pasted, and what couldn't go says why", async () => {
@@ -3964,7 +4127,6 @@ describe("the page", () => {
 		await browser.rest();
 		expect(await isChosen()).toEqual(["part 9999.ts"]);
 		console.log(`The end of 10,000 files after ${took.toFixed(0)} ms`);
-		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
 	inPage("private things: each is fine by itself, and all are taken out only after a question that names the remote", async () => {
@@ -4258,12 +4420,19 @@ describe("the page", () => {
 			await browser.rest();
 			// The page of another session isn't shown here.
 			expect([await screens(), await run("document.querySelector('.empty b').textContent")]).toEqual([2, "No page is open"]);
+			// The agent opens one while the user types: the letters are for the chat, not for that page. One's own has the keyboard at once.
+			await browser.click(".composer textarea");
+			const others = await made.browser.pages();
+			const comes = async (all: typeof others) => (made.browser.pages = async () => all, made.tell({ type: "changed", what: "browser" }), await browser.rest());
+			await comes([...others, { ...others[0], id: "p9", session: "winter" }]);
+			expect([await run("Boolean(document.querySelector('.stage'))"), await focused()]).toEqual([true, "Message"]);
+			await comes(others);
 			await browser.click("[aria-label=Address]");
 			await browser.type("tides.example");
 			await browser.key("Enter");
 			await browser.rest();
 			expect(lastCall(made, "browser.open")).toEqual(["tides.example", "winter"]);
-			expect([await run("Boolean(document.querySelector('.stage'))"), await run("Boolean(document.querySelector('.composer'))")]).toEqual([true, true]);
+			expect([await run("document.activeElement.matches('.stage *')"), await run("Boolean(document.querySelector('.composer'))")]).toEqual([true, true]);
 			await press("Done");
 			await browser.rest();
 			expect(await screens()).toBe(1);

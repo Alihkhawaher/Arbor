@@ -141,7 +141,8 @@ yes nothing is written on either side, and no value leaves this vault. No model,
   app isn't told their names.
 - **What the Windows app hears before your yes:** of each entry its name, label and kind, what stands open of it, its switch, when it was
   last changed, and a mark that tells equal from different; and the addresses of your model servers. An entry that is damaged is named as
-  such, so that nobody takes it for deleted. If the vault can't be opened, no sync begins.
+  such, so that nobody takes it for deleted. So is one with half an emoji in a field, as a cut text can have: the Windows app couldn't read it,
+  and Arbor doesn't change a password on the way. In a label that half becomes "�". If the vault can't be opened, no sync begins.
 - **What it asks for goes by that list.** A name that didn't stand in it is neither given nor removed. An entry that was changed since then
   stays as it is ("It changed meanwhile. Sync again."). What comes goes through the same checks as what you type in.
 - **"Ask me each time"** comes along with an entry, and a sync never switches it off.

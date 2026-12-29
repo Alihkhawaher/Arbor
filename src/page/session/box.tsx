@@ -7,7 +7,7 @@ import { IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Segments, Switch } from "../parts/field";
 import { Float } from "../parts/float";
-import { nextIndex } from "../parts/keys";
+import { giveKeys, nextIndex } from "../parts/keys";
 import { draftOf, isKept, keepDraft } from "../kept";
 import { arbor, run } from "../program";
 import { kindOf } from "../files";
@@ -130,7 +130,7 @@ export function MessageBox(p: BoxProps) {
 		comes.current = false;
 		// A piece that was just marked waits for its reply.
 		const last = latest.current.pieces.at(-1)?.says === "" && [...box.current!.querySelectorAll<HTMLElement>(".piece textarea")].at(-1);
-		(last || field.current)?.focus();
+		giveKeys(last || field.current);
 	}, [message]);
 
 	useEffect(() => {
@@ -173,7 +173,7 @@ export function MessageBox(p: BoxProps) {
 		const swapped = (files: string[]) => [...new Set(files.map((each) => (each === path ? picture : each)))];
 		if (draft !== shown.current) return keepDraft(draft, { ...draftOf(draft), files: swapped(draftOf(draft).files) });
 		change({ files: swapped(latest.current.files) });
-		field.current?.focus();
+		giveKeys(field.current);
 	};
 	const take = (event: { preventDefault(): void }, data: DataTransfer | null) => {
 		const paths = (data?.getData("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line.startsWith("file:")).map(pathOf);

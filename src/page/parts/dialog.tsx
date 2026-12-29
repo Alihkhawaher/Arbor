@@ -21,7 +21,8 @@ export function Dialog(p: {
 	useLayoutEffect(() => {
 		const before = document.activeElement as HTMLElement | null;
 		const dialog = box.current;
-		dialog?.showModal();
+		// One that comes or goes late, after an answer, takes the keyboard from no other window: here it does so by itself.
+		if (dialog) dialog.inert = !document.hasFocus(), dialog.showModal(), dialog.inert = false;
 		// Not left to the browser: at the second Esc in a row it closes all windows at once, and asks nobody.
 		const keys = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || [...document.querySelectorAll("dialog[open]")].at(-1) !== dialog) return;
@@ -32,8 +33,7 @@ export function Dialog(p: {
 		return () => {
 			removeEventListener("keydown", keys);
 			// While it is open, nothing beside it can have the keyboard.
-			dialog?.close();
-			before?.isConnected && before.focus();
+			if (document.hasFocus()) dialog?.close(), before?.isConnected && before.focus();
 		};
 	}, []);
 	return (

@@ -86,7 +86,8 @@ class Work {
 			if (!mayGo(name) && !server?.has) continue;
 			try {
 				const entry = server?.strange ? null : this.raw.read(name);
-				if (!entry) throw new Error();
+				// Half an emoji: the other side can't read it, and mending it would change a password.
+				if (!entry || !Object.values(entry.fields).every((value) => value.isWellFormed())) throw new Error();
 				const { label, kind, ask, changed } = entry;
 				this.listed.set(name, { state: this.state(entry), label });
 				entries.push({ name, label, kind, open: openOf(entry), ask, changed, mark: markOf(this.salt, entry) });
@@ -261,7 +262,8 @@ export class Sync implements VaultSync {
 			const next = async (): Promise<Fields> => (await Promise.race([over, lines.next()])).value
 				?? Promise.reject(new Error("The Windows app was gone before the sync was done."));
 			const send = (what: object) => {
-				const line = Buffer.from(`${JSON.stringify(what)}\n`);
+				// In a label or a reason half an emoji may be mended. A field never has one: see `list`.
+				const line = Buffer.from(`${JSON.stringify(what, (_, value) => (isText(value) ? value.toWellFormed() : value))}\n`);
 				if (line.length > 4_000_000) throw new Error("There is too much in the vault for a sync.");
 				child.stdin.write(line);
 			};

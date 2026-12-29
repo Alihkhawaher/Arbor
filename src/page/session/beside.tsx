@@ -6,6 +6,7 @@ import { Button, IconButton, Link } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
+import { giveKeys } from "../parts/keys";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
 import { Waiting } from "../parts/waiting";
@@ -225,7 +226,7 @@ const Allowed = ({ id }: { id: string }) => (
 	<button
 		type="button" className="allowed" aria-label="Commands allowed. Ask again"
 		data-tip="Commands run here without asking, but for what can't be undone or leaves this computer. Press to be asked again."
-		onClick={() => void run(arbor.backend.change(id, { commands: false }).then(() => document.querySelector<HTMLElement>(".composer textarea")?.focus()))}
+		onClick={() => void run(arbor.backend.change(id, { commands: false }).then(() => giveKeys(document.querySelector<HTMLElement>(".composer textarea"))))}
 	>
 		Commands allowed<X size={12} />
 	</button>

@@ -4,6 +4,7 @@
  */
 import { join } from "node:path";
 import type { Place, VaultSync } from "../api";
+import { models } from "../models";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
 import { ask, command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
@@ -23,6 +24,25 @@ const live = (made: MadeUpLibrary, session: string) =>
 /** The vault's page with a sync that stands so. */
 const synced = (state: Partial<Awaited<ReturnType<VaultSync["state"]>>>): Screen => ({
 	at: { page: "vault" }, set: (made) => void (made.vaultSync = { state: async () => ({ can: true, why: "", now: null, last: null, ...state }), start: async () => {}, cancel: async () => {}, seen: async () => {} }),
+});
+
+/** The form of a new provider, found by these words. `fails`: its subscription is tried, and this comes of it. */
+const newProvider = (words: string, fails?: string): Screen => ({
+	at: { page: "settings", at: "Models" },
+	set: (made) => void (made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known], ...(fails && { models: () => Promise.reject(new Error(fails)) }) }),
+	then: async (browser) => {
+		const press = (what: string) => browser.run(`[...document.querySelectorAll('button')].find((each) => each.textContent.trim().startsWith('${what}')).click()`);
+		await press("Add one");
+		await browser.until("document.querySelector('dialog .choice')");
+		await browser.click("dialog .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await browser.type(words);
+		if (fails === "") return void (await browser.rest());
+		await browser.rest();
+		await browser.key("Enter");
+		await browser.until("document.querySelector('dialog form').textContent.includes('Use your')");
+		if (fails) await press("Use your"), await browser.until("document.querySelector('dialog .field-wrong')");
+	},
 });
 
 const SCREENS: Record<string, Screen> = {
@@ -80,6 +100,10 @@ const SCREENS: Record<string, Screen> = {
 			await browser.until("document.querySelector('dialog [role=status]')");
 		},
 	},
+	planlist: newProvider("subscription", ""),
+	plankey: newProvider("anthropic"),
+	planopenai: newProvider("chatgpt"),
+	planfails: newProvider("anthropic", "Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here."),
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
 	thinking: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.thinking": true }), then: async (browser) => void (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0")) },

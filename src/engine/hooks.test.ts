@@ -23,10 +23,12 @@ function runner() {
 	const ran: string[] = [];
 	/** The one that is set, null where there is none, and those that the hooks were given. */
 	const shells = { now: "powershell" as ShellKind | null, given: [] as ShellKind[] };
-	const kill = ({ pid }: ChildProcess) => {
+	const kill = (child: ChildProcess) => {
+		const { pid } = child;
 		if (!pid) return;
-		if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore" });
-		else process.kill(-pid, "SIGKILL");
+		if (process.platform !== "win32") return void process.kill(-pid, "SIGKILL");
+		const killer = spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore" });
+		for (const how of ["exit", "error"]) killer.on(how, () => child.kill());
 	};
 	const commands: CommandRunner = {
 		shell: async () => shells.now ?? Promise.reject(new Error("there is no shell here")),
@@ -46,12 +48,15 @@ function runner() {
 				child.stdin.on("error", () => {});
 				child.stdin.end(input);
 				child.on("error", fail);
-				child.on("close", (code) => {
+				const over = (code: number | null) => {
 					clearTimeout(timer);
 					signal.removeEventListener("abort", stop);
 					running.delete(child);
 					finish({ code: late || signal.aborted ? null : code, late, out, error });
-				});
+				};
+				child.on("close", over);
+				// What the shell began in the moment of its end isn't found by `taskkill`, and holds the output open.
+				child.on("exit", (code) => (late || signal.aborted) && over(code));
 			}),
 	};
 	return { commands, running, ran, shells };
@@ -67,7 +72,8 @@ if (what === "print") console.log(text);
 if (what === "decide") console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: text, permissionDecisionReason: "Because." } }));
 if (what === "fail") { console.error(text); process.exitCode = 1; }
 if (what === "flood") process.stdout.write("x".repeat(3_000_000));
-if (what === "hang") setInterval(() => {}, 1_000);
+// It may outlive its shell: then it ends by itself, and holds no folder that the tests clear away.
+if (what === "hang") { process.chdir(require("node:os").tmpdir()); setTimeout(() => {}, 50_000); }
 `;
 const place = tempFolder();
 writeFileSync(join(place, "hook.cjs"), PROGRAM);

@@ -5,9 +5,8 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import type { Writable } from "node:stream";
 import { linesOf } from "../../net";
-import { type Told, together } from "./connection";
+import type { Told } from "./connection";
 
 /** So long a request of a page waits for an answer, in ms. The app needs less than one. */
 const SOON = 250;
@@ -91,7 +90,7 @@ export class App {
 				}));
 			}, most);
 			this.waiting.set(id, { what, done: (answer) => (clearTimeout(late), done(answer)) });
-			together(this.child.stdin as Writable, `${JSON.stringify({ id, do: what, ...more })}\n`);
+			this.child.stdin?.write(`${JSON.stringify({ id, do: what, ...more })}\n`);
 		});
 	}
 
