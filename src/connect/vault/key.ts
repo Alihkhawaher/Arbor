@@ -37,37 +37,53 @@ const run: Run = (program, args, input) => new Promise((done) => {
 	child.stdin.end(input);
 });
 
-async function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string): Promise<{ code: number | null; out: string }> {
-	const ask = (code: string, input: string) => run(
-		ofWindows("WindowsPowerShell", "v1.0", "powershell.exe"),
-		["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';${code}`], `${input}\n`,
-	);
-	const first = await ask("Add-Type -AssemblyName System.Security;$b=[Convert]::FromBase64String([Console]::In.ReadLine());"
-		+ `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${what}($b,$null,'CurrentUser'))`, base64);
-	if (first.code === 0 && first.out) return first;
-	// On a company's computer PowerShell may be held to its own commands. These make and open the very same seal, but of a text:
-	// each two bytes are a letter of it, and travel as its number.
-	const bytes = Buffer.from(base64, "base64");
-	if (what === "Protect") {
+/** What a script ends with whose seal doesn't open to what went in. */
+const OTHER = 3;
+const powershell = (run: Run, code: string, input: string) => run(
+	ofWindows("WindowsPowerShell", "v1.0", "powershell.exe"),
+	["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop';${code}`], `${input}\n`,
+);
+/** Gives the seal `$s` only when it opens to `$k` again. Its start takes seconds on some computers, so the same one looks. */
+const looked = (open: string) => `$o='';try{$o=${open}}catch{};if($o -cne $k){exit ${OTHER}};$s`;
+
+const DOTNET = "Add-Type -AssemblyName System.Security;$d=[Security.Cryptography.ProtectedData];$k=[Console]::In.ReadLine();";
+const byDotnet = (sealed: string) => `[Convert]::ToBase64String($d::Unprotect([Convert]::FromBase64String(${sealed}),$null,'CurrentUser'))`;
+// On a company's computer PowerShell may be held to its own commands. These make and open the very same seal, but of a text:
+// each two bytes are a letter of it, and travel as its number.
+const COMMANDS = "$k=@($input)[0];";
+const byCommands = (sealed: string) => `(New-Object System.Management.Automation.PSCredential('k',(ConvertTo-SecureString ${sealed})))`
+	+ ".GetNetworkCredential().Password.ToCharArray()";
+const numbers = (letters: string) => `((${letters}|%{[int]$_}) -join ' ')`;
+
+/** Seals the key and opens it again. Null as its seal: `why`. */
+async function sealFor(key: string, run: Run): Promise<{ sealed: string | null; why: string }> {
+	let { code, out } = await powershell(run, `${DOTNET}$s=[Convert]::ToBase64String($d::Protect([Convert]::FromBase64String($k),$null,'CurrentUser'));`
+		+ looked(byDotnet("$s")), key);
+	if (code !== OTHER && !(code === 0 && out)) {
+		const bytes = Buffer.from(key, "base64");
 		const letters = Array.from({ length: bytes.length / 2 }, (_, at) => bytes.readUInt16LE(at * 2)).join(" ");
-		const { code, out } = await ask("$t=-join(@($input)[0].Split(' ')|%{[char][int]$_});"
-			+ "ConvertTo-SecureString $t -AsPlainText -Force|ConvertFrom-SecureString", letters);
-		return { code, out: Buffer.from(out, "hex").toString("base64") };
+		({ code, out } = await powershell(run, `${COMMANDS}$t=-join($k.Split(' ')|%{[char][int]$_});`
+			+ `$s=ConvertTo-SecureString $t -AsPlainText -Force|ConvertFrom-SecureString;${looked(numbers(byCommands("$s")))}`, letters));
+		out = Buffer.from(out, "hex").toString("base64");
 	}
-	const { code, out } = await ask("$s=ConvertTo-SecureString @($input)[0];"
-		+ "$c=New-Object System.Management.Automation.PSCredential('k',$s);"
-		+ "($c.GetNetworkCredential().Password.ToCharArray()|%{[int]$_}) -join ' '", bytes.toString("hex"));
-	return { code, out: Buffer.from(new Uint16Array(out.split(" ").map(Number)).buffer).toString("base64") };
+	if (code === 0 && out) return { sealed: out, why: "" };
+	return { sealed: null, why: code === OTHER ? "doesn't open it again" : code === null ? "couldn't be started" : `ended with ${code}` };
 }
 
+async function unseal(sealed: string, run: Run): Promise<string> {
+	const first = await powershell(run, DOTNET + byDotnet("$k"), sealed);
+	if (first.code === 0 && first.out) return first.out;
+	const { out } = await powershell(run, COMMANDS + numbers(byCommands("$k")), Buffer.from(sealed, "base64").toString("hex"));
+	return Buffer.from(new Uint16Array(out.split(" ").map(Number)).buffer).toString("base64");
+}
+
+/** Where it lies from now on. It was read back from there. */
 async function keep(key: string, system: string, run: Run): Promise<Place> {
 	const id = randomBytes(6).toString("hex");
 	if (system === "win32") {
-		const { code, out: sealed } = await dpapi("Protect", run, key);
-		const isSealed = code === 0 && !!sealed;
-		if (isSealed && (await find({ in: "windows", sealed }, run)) === key) return { in: "windows", sealed };
+		const { sealed, why } = await sealFor(key, run);
+		if (sealed) return { in: "windows", sealed };
 		// Never in the open instead: it would stay so, and most often this passes.
-		const why = isSealed ? "doesn't open it again" : code === null ? "couldn't be started" : `ended with ${code}`;
 		throw new Error(
 			`Windows didn't seal the vault's key, and nothing was kept: its PowerShell ${why}. Try again. If that doesn't help, a `
 				+ `policy of this computer forbids it: whoever looks after the computer has to allow powershell.exe for you.`
@@ -84,7 +100,7 @@ async function keep(key: string, system: string, run: Run): Promise<Place> {
 
 async function find(place: Place, run: Run): Promise<string> {
 	if (place.in === "file") return place.key;
-	if (place.in === "windows") return (await dpapi("Unprotect", run, place.sealed)).out;
+	if (place.in === "windows") return unseal(place.sealed, run);
 	if (place.in === "keychain")
 		return (await run("security", ["find-generic-password", "-s", SERVICE, "-a", place.id, "-w"], "")).out;
 	return (await run("secret-tool", ["lookup", "service", SERVICE, "account", place.id], "")).out;
@@ -148,9 +164,11 @@ export async function vaultKey(
 					+ `back.`
 			);
 		mkdirSync(dirname(file), { recursive: true });
-		const made = await keep(randomBytes(32).toString("base64"), system, runner);
+		const key = randomBytes(32);
+		const made = await keep(key.toString("base64"), system, runner);
 		writeOnce(file, made);
 		place = read(file) ?? made;
+		if (JSON.stringify(place) === JSON.stringify(made)) return key; // Else another program was first, and its key counts.
 	}
 	const key = Buffer.from((await find(place, runner)) ?? "", "base64");
 	if (key.length === 32) return key;

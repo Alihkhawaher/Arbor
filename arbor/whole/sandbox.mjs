@@ -1,6 +1,7 @@
 /**
  * An Arbor that was just installed, in a real VS Code, as a new user has it on a fresh Windows, with Git when that is on the PATH. In Windows' sandbox:
  *   node.exe whole\sandbox.mjs --out <folder> [--code <VS Code's folder>]
+ * A Windows VM that is made for this and thrown away does as well: with --throwaway-vm, and an empty file C:\arbor-test-vm.txt that somebody put there.
  * On a computer that somebody uses it takes a made-up home, a desktop that nobody sees, and hides Git from the first start: node arbor/whole/sandbox.mjs --vsix <arbor.vsix> [--out <folder>]
  * What the sandbox needs: node arbor/whole/sandbox.mjs --pack <folder>
  * The model server is a made-up one on 127.0.0.1. A line for each check stands in result.txt, "ok" or "WRONG", the pictures beside it, and "DONE" at its end.
@@ -16,11 +17,11 @@ import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { startServer } from "./server.mjs"
 import { flat, stepsIn } from "./steps.mjs"
-import { OUT, World } from "./world.mjs"
+import { nobodysHome, OUT, VM_SIGN, World } from "./world.mjs"
 
 /** After so long it ends, whatever it is at. */
 const MOST = 290_000
-const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" } } })
+const { values: given } = parseArgs({ options: { out: { type: "string" }, code: { type: "string" }, vsix: { type: "string" }, pack: { type: "string" }, "throwaway-vm": { type: "boolean" } } })
 const here = import.meta.dirname
 
 if (given.pack) {
@@ -32,10 +33,10 @@ if (given.pack) {
 	process.exit(0)
 }
 
-/** In the sandbox the home and VS Code's profile are the real ones, as nobody else has them. */
+/** In the sandbox, or in a VM that is thrown away, the home and VS Code's profile are the real ones, as nobody else has them. */
 const inSandbox = !given.vsix
-if (inSandbox && userInfo().username !== "WDAGUtilityAccount") {
-	console.error("Without --vsix it works in the home of whoever is signed in, so only in Windows' sandbox.")
+if (inSandbox && !nobodysHome(userInfo().username, given["throwaway-vm"], existsSync(VM_SIGN))) {
+	console.error(`Without --vsix it works in the home of whoever is signed in, so only in Windows' sandbox, or in a VM that is thrown away: that takes both --throwaway-vm and the file ${VM_SIGN}.`)
 	process.exit(2)
 }
 if (inSandbox && !given.out) {
