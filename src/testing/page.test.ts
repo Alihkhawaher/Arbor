@@ -1752,10 +1752,12 @@ describe("the page", () => {
 		const typed = () => run("document.querySelector('.composer textarea').value");
 		expect(await typed()).toBe("`src/due.ts:4`");
 		await type(" is wrong");
+		// VS Code brings the chat to the front with it. The words may be here before the keyboard is, and the user types on right away: the box asks nothing.
+		await run("document.hasFocus = () => false; document.activeElement.blur()");
 		made.brought.push({ text: "Error: no such day", files: ["/made-up/notes.txt"] });
 		made.tell({ type: "changed", what: "brought" });
 		await browser.rest();
-		expect(await typed()).toBe("`src/due.ts:4` is wrong\n\nError: no such day");
+		expect([await typed(), await focused()]).toEqual(["`src/due.ts:4` is wrong\n\nError: no such day", "Message"]);
 		expect(await run("document.querySelectorAll('.composer .file-chip').length")).toBe(1);
 	});
 
