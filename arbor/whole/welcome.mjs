@@ -16,7 +16,7 @@ setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 mkdirSync(SHOTS, { recursive: true })
 
 /** One new user, from an empty home. `does` is given VS Code just started, and after it closed and started again `later` is. */
-async function user(name, does, later) {
+async function user(name, does, later, tries = 3) {
 	const w = await new World("welcome", {}, {}).make({ start: false }), code = new Code(w)
 	/** The tabs, the one in front marked, and whether the walkthrough is among them. */
 	const seen = async () => {
@@ -25,7 +25,7 @@ async function user(name, does, later) {
 		return { tabs, walkthrough: /Try Arbor's example/.test(words) || tabs.some((tab) => /walkthrough|get started|^(> )?welcome/i.test(tab)) }
 	}
 	const shot = (at) => code.window.picture(join(SHOTS, `${name}-${at}.png`))
-	let ok = true, told
+	let ok = true, told, late = false
 	try {
 		code.apart()
 		await code.standIn()
@@ -40,11 +40,14 @@ async function user(name, does, later) {
 		told = JSON.stringify({ first, again })
 	} catch (error) {
 		[ok, told] = [false, error.message]
+		// Nothing was open yet, so the walkthrough may come: it closes the list of commands, where the user was still typing. That says nothing about a page that is open.
+		late = /the command "/.test(told) && await seen().then(({ tabs, walkthrough }) => walkthrough && tabs.length === 1, () => false)
 		await shot("wrong").catch(() => {})
 	}
 	await code.quit().catch(() => {})
 	await w.server?.close?.().catch(() => {})
 	if (code.front) [ok, told] = [false, `${told}; a window came in front`]
+	if (late && !code.front && tries > 1) return console.log(`again ${name}: the walkthrough came before the command was chosen`), user(name, does, later, tries - 1)
 	console.log(`${ok ? "ok   " : "WRONG"} ${name}: ${told}`)
 	return ok
 }

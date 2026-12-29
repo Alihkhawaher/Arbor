@@ -196,7 +196,8 @@ export class Code {
 			await window.key("Escape")
 		}
 		await window.send("Input.insertText", { text: title })
-		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
+		// A list that was closed keeps its rows, unseen.
+		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.checkVisibility() && row.ariaLabel?.includes(${JSON.stringify(title)}))`))
 		await window.key("Enter")
 	}
 
