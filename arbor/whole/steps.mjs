@@ -6,6 +6,7 @@ import { call, connector, testConnector } from "./calls.mjs"
 import { must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
+import { timesSince } from "./times.mjs"
 
 export const flat = (text) => text.replace(/\s+/g, " ").trim()
 
@@ -82,6 +83,7 @@ export function stepsIn({ w, code, shot }) {
 
 	/** The first page, as a new user finds it. */
 	me.first = async () => {
+		me.from = Date.now()
 		await code.command("Arbor: New Session")
 		me.page = await code.shows("Connect your model")
 		await shot("first-page")
@@ -89,15 +91,22 @@ export function stepsIn({ w, code, shot }) {
 		must(found.full && found.folder, found)
 		return "Web search is on Full, and the folder for new sessions stands there"
 	}
-	/** The made-up server by its address and key, its model, and without another click the first message. */
-	me.connect = async () => {
-		const { page } = me
+	/** The made-up server by its address and key, its model, and without another click the first message. `most`: how long the models may take; `took` hears their seconds at once, null when they never came, and over 5 s where the time went. */
+	me.connect = async (most = 20_000, took = () => {}) => {
+		const { page, from = Date.now() } = me
 		await page.fill(/address/i, w.server.url)
 		await page.key("Enter")
 		await until("it wants a key", () => page.has("textbox", /key/i), 15_000)
 		await page.fill(/key/i, w.server.key)
+		const begun = Date.now()
 		await page.key("Enter")
-		await until("the models", () => page.has("choice", "Model"), 20_000)
+		await until("the models", () => page.has("choice", "Model"), most).catch(async (error) => {
+			const shown = await page.run(`[...document.querySelectorAll("[role=alert], [role=status]"), document.body].map((one) => one.innerText).filter(Boolean).join(" | ")`).catch((gone) => gone.message)
+			took(null, timesSince(begun, from, { w, code }))
+			throw new Error(`${error.message}. The page shows: ${flat(shown)}`)
+		})
+		const seconds = Math.round((Date.now() - begun) / 100) / 10
+		took(seconds, seconds > 5 ? timesSince(begun, from, { w, code }) : [])
 		await page.choose("Model", "birch-small")
 		await until("the message box", () => page.has("textbox", WORDS.message), 20_000)
 		await shot("ready")
@@ -106,6 +115,7 @@ export function stepsIn({ w, code, shot }) {
 		me.page = await code.shows("Hello from the made-up model.")
 		await shot("first-answer")
 		must(!(await me.page.has(".ask")), "Something was asked")
+		return `the models after ${seconds} s`
 	}
 
 	/** Back by the window: only the chat, chat and files, and Undo of both. */
@@ -350,7 +360,10 @@ test("put_hat tells which hat lies there", async () => assert.equal((await actio
 		found.page = wants(flat(await (await code.shows("Mark all as seen")).text()))
 		await shot("notifications")
 		await side.click("button", /what's new$/)
-		const told = flat(await (await code.shows(`This is Arbor ${version}.`)).text())
+		const news = await code.shows(`This is Arbor ${version}.`)
+		// Its list comes a moment after its head.
+		await until("what is new", async () => (await news.text()).includes("Start here: learn Arbor"), 10_000).catch(() => {})
+		const told = flat(await news.text())
 		found.news = ["Start here: learn Arbor", "5.0.12", "Read the guide"].map((words) => told.includes(words))
 		await shot("news")
 		must(Object.values(found).flat().every(Boolean), found)

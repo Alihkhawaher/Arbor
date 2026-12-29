@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join, relative, resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { PageHand } from "./hand.mjs"
 import { Devtools, Page, until, wait } from "./page.mjs"
 import { OUT } from "./world.mjs"
@@ -66,6 +67,8 @@ export class Code {
 	/** How often one of its windows was found in front of the user's, and what had to be ended because it didn't end by itself. */
 	front = 0
 	ended = []
+	/** What ran under it, by process id: { name, parent, at, ended }. One that is over within a tenth of a second may be missing. */
+	programs = new Map()
 	sides = new Map()
 
 	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {}, usual = false } = {}) {
@@ -134,9 +137,13 @@ export class Code {
 	run(...words) {
 		const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", DESKTOP, "arbor-try-out", join(this.exe, "Code.exe"), ...this.place, ...QUIET, ...words],
 			{ env: this.world.env(), stdio: ["ignore", "pipe", "inherit"], windowsHide: true })
-		child.stdout.on("data", (text) => {
-			this.front += Number(/In front: (\d+)/.exec(text)?.[1] ?? 0)
-			this.ended.push(...[...String(text).matchAll(/^Left: (.*)$/gm)].map(([, what]) => what.slice(0, 200).trim()))
+		createInterface({ input: child.stdout }).on("line", (text) => {
+			const [, at, id, parent, name] = /^Began: (\d+) (\d+) (\d+) (.*)/.exec(text) ?? [], [, end, gone] = /^Ended: (\d+) (\d+)/.exec(text) ?? []
+			if (id) this.programs.set(Number(id), { name, parent: Number(parent), at: Number(at) })
+			if (gone && this.programs.has(Number(gone))) this.programs.get(Number(gone)).ended = Number(end)
+			this.front += Number(/^In front: (\d+)/.exec(text)?.[1] ?? 0)
+			const left = /^Left: (.*)/.exec(text)?.[1]
+			if (left) this.ended.push(left.slice(0, 200).trim())
 		})
 		return child
 	}
