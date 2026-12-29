@@ -4,6 +4,9 @@ Every part of `src/` has tests of its own. Here all of them run together, as a u
 and a made-up model server. Nothing outside `.tools/whole/` is read or written, except that `bypass` puts one made-up file into the recycle
 bin and takes it out again.
 
+Arbor starts its Windows app when that is installed, and looks for it in `LOCALAPPDATA`. No try-out may find the one of whoever works at the computer, with
+their real vault: every script gives a made-up folder, and `world.mjs` starts nothing, neither Arbor nor VS Code, when that isn't in `.tools/whole/`.
+
 ```sh
 source arbor/env.sh
 node arbor/whole/whole.mjs                 # every scenario, four side by side, those that take times alone at the end
@@ -19,7 +22,7 @@ node arbor/whole/eleven.mjs <new.vsix> [steps]     # what 5.0.11 brought: Slide,
 node arbor/whole/thirteen.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.13 brought, as an update with keys; `--first <new.vsix>`: for a new user, up to a real search
 node arbor/whole/fifteen.mjs <before.vsix> <new.vsix> [--slow]  # what 5.0.15 mended: Bypass and Secure over an update, and what was called fine before a push
 node arbor/whole/sandbox.mjs --vsix <new.vsix>     # a new user's first minutes, at most five (seven in Windows' sandbox or a VM); `--pack <folder>` lays together what Windows' sandbox needs for it
-node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, and what is taken out of the recycle bin
+node --test arbor/whole/world.test.mjs             # in whose home `sandbox.mjs` may work, that no Windows app of the user's is found, and what is taken out of the recycle bin
 node arbor/whole/twelve.mjs <before.vsix> <new.vsix> [steps]  # what 5.0.12 brought: the vault asks each time, a card on a payment page, ChatGPT by subscription
 node arbor/whole/side.mjs <new.vsix> [steps]       # the side bar as it is used all day, with a thousand sessions, a limit, a file's menu
 node arbor/whole/pictures.mjs <new.vsix>           # the same: takes the pictures of the main README (`--size 1582x991 --larger 1.4 --light` for another shape and look)

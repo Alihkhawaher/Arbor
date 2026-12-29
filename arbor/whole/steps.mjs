@@ -11,6 +11,9 @@ import { timesSince } from "./times.mjs"
 /** With this in its environment PowerShell needs about 8 seconds to start: .NET cleans its memory at each call into it, a switch of its own for finding faults. */
 export const SLOW = { COMPLUS_MDA: "gcUnmanagedToManaged" }
 
+/** The vault's entries on its page. */
+const ROWS = '[aria-label="Secrets"] .row > button'
+
 export const flat = (text) => text.replace(/\s+/g, " ").trim()
 
 /** `shot` takes a picture of the window by its name. `me.page` is the tab that is worked in. */
@@ -97,6 +100,41 @@ export function stepsIn({ w, code, shot }) {
 		await me.page.click(".ask button", button)
 		await me.page.sees(answer, 60_000)
 		return words
+	}
+	/** The vault's page, and what its rows say, in the order of their letters. */
+	me.vault = () => me.opened("Arbor: Vault", (at) => at.has("heading", "Vault"))
+	me.keys = async (at) => (await wait(1000), at.run(`[...document.querySelectorAll('${ROWS}')].map((one) => one.innerText.replace(/\\s+/g, " ").trim()).sort()`))
+	const saved = async (at, fields) => {
+		for (const [field, text] of Object.entries(fields)) await at.fill(field, text)
+		await at.click("dialog button", "Save")
+		await until("it is saved", async () => !(await at.has("dialog")), 10_000)
+		return me.keys(at)
+	}
+	/** Presses the button of this row, which is there when one points at it. */
+	const inRow = async (at, name, label) => must(await at.look(ROWS, new RegExp(name), `([one]) => { const button = one?.element.closest(".row").querySelector('[aria-label="${label}"]'); button?.click(); return !!button }`), `${label}: no row ${name}`)
+	/** Puts something of this kind into the vault, by its form: "Sign-in", "Card", "Key" or "Note". */
+	me.keep = async (kind, fields) => {
+		const at = await me.vault()
+		await at.click("button", "New")
+		await at.click("dialog [role=radio]", kind)
+		return saved(at, fields)
+	}
+	me.change = async (name, fields) => { const at = await me.vault(); return await inRow(at, name, "Change it"), await until("its form", () => at.has("dialog button", "Save")), saved(at, fields) }
+	me.remove = async (name) => {
+		const at = await me.vault()
+		await inRow(at, name, "Remove it")
+		await at.click("dialog button", "Remove")
+		await until("it is gone", async () => !(await at.has(ROWS, new RegExp(name))), 10_000)
+	}
+	/** What a hidden field has, as the user looks at it. */
+	me.secret = async (name, field) => {
+		const at = await me.vault()
+		await at.click(ROWS, new RegExp(name))
+		await at.click("dialog button", `Show: ${field}`)
+		const value = await until("its value", () => at.run(`(() => { const row = [...document.querySelectorAll("dialog[open] tr")].find((one) => one.querySelector("th").innerText === ${JSON.stringify(field)}), text = row?.querySelector("code").innerText; return /••••/.test(text) ? "" : text })()`), 10_000)
+		await at.click("dialog button", /^Close/)
+		await until("it is closed", async () => !(await at.has("dialog")), 5000)
+		return value
 	}
 	/** The folder of the session that was changed last. */
 	me.folder = () => readFileSync(join(w.data, "sessions/list.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line).kept).filter(Boolean).at(-1).folder

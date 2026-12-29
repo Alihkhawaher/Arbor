@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
-import { nobodysHome, OUT, takeFromBin } from "./world.mjs"
+import { Code } from "./code.mjs"
+import { nobodysHome, OUT, takeFromBin, withoutTheirApp, World } from "./world.mjs"
 
 for (const [user, asked, sign, may] of [
 	["WDAGUtilityAccount", undefined, false, true],
@@ -16,6 +18,21 @@ for (const [user, asked, sign, may] of [
 ])
 	test(`${user}, ${asked ? "with" : "without"} --throwaway-vm, ${sign ? "with" : "without"} the file: ${may ? "starts" : "refused"}`, () =>
 		assert.equal(nobodysHome(user, asked, sign), may))
+
+test("no try-out can find the Windows app that is installed: its folder is a made-up one, or nothing starts", async () => {
+	const made = join(OUT, "run/hats/home/AppData/Local"), w = new World("hats", {})
+	assert.equal(w.env().LOCALAPPDATA, made)
+	for (const good of [made, made.toUpperCase(), made.replaceAll("\\", "/")]) assert.ok(withoutTheirApp({ LocalAppData: good }))
+	const bad = [process.env.LOCALAPPDATA, join(homedir(), "AppData/Local"), "", undefined, "AppData/Local", join(made, "../../../../../../../.."), `${OUT}-other`]
+	for (const place of bad) assert.throws(() => withoutTheirApp({ LOCALAPPDATA: place }), /LOCALAPPDATA/)
+	assert.throws(() => withoutTheirApp({}), /LOCALAPPDATA is nothing/)
+	assert.throws(() => withoutTheirApp({ LOCALAPPDATA: made, LocalAppData: bad[1] }), /LOCALAPPDATA/)
+	// By the ways that all scripts take.
+	await assert.rejects(new World("hats", { command: ["-e", ""] }).start({ LOCALAPPDATA: bad[1] }), /LOCALAPPDATA/)
+	const code = new Code(Object.assign(w, { env: () => ({ ...process.env, LOCALAPPDATA: bad[1] }) }))
+	for (const begins of [() => code.run(), () => code.ask("--version"), () => code.install("made-up.vsix")]) assert.throws(begins, /LOCALAPPDATA/)
+	rmSync(w.folder, { recursive: true })
+})
 
 test("takeFromBin takes out one file by the whole path in its record, and leaves all else", () => {
 	const bin = join(OUT, "a-made-up-bin"), shop = "C:\\Made-up shop"

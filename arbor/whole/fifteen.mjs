@@ -29,17 +29,6 @@ async function user(name, first, does) {
 		console.log(`${ok ? "ok   " : "WRONG"} ${what}${note ? `: ${typeof note === "string" ? note : JSON.stringify(note)}` : ""}`)
 		return ok
 	}
-	me.vault = () => me.opened("Arbor: Vault", (at) => at.has("heading", "Vault"))
-	me.keys = async (at) => (await wait(1000), at.run(`[...document.querySelectorAll('[aria-label="Secrets"] .row > button')].map((one) => one.innerText.replace(/\\s+/g, " ").trim()).sort()`))
-	me.key = async (label, value, path) => {
-		const at = await me.vault()
-		await at.click("button", "New")
-		await at.click("dialog [role=radio]", "Key")
-		for (const [field, text] of Object.entries({ Name: label, Value: value, "Name for connectors and files": path })) await at.fill(field, text)
-		await at.click("dialog button", "Save")
-		await until("it is saved", async () => !(await at.has("dialog")), 10_000)
-		return me.keys(at)
-	}
 	const restart = async (version) => {
 		await code.quit()
 		if (version) code.install(resolve(version))
@@ -75,7 +64,7 @@ await user("update", older, async ({ w, me, step, restart, back }) => {
 	let keys
 	const later = (n) => run(`echo later > made-up-later-${n}.txt`)
 	if (!(await step("The version before: a session in Bypass, one in Secure, a key in the vault", async () => {
-		keys = await me.key("The till's key", "made-up-till-4417", "till/key")
+		keys = await me.keep("Key", { Name: "The till's key", Value: "made-up-till-4417", "Name for connectors and files": "till/key" })
 		await me.bypass()
 		await me.tell("Stay in Bypass", [], "I stay so.")
 		await me.begin("Stay in Secure", [], "I stay safe.")
@@ -109,7 +98,7 @@ await user("private", vsix, async ({ w, me, step, restart, back }) => {
 	/** The push began, and Git found nobody of that name. */
 	const went = () => must(/resolve host/i.test(me.result()), me.result())
 	await step("A new Arbor: \"All of it is fine, send it\" sends it", async () => {
-		await me.key("The loom's key", LOOM, "loom/key")
+		await me.keep("Key", { Name: "The loom's key", Value: LOOM, "Name for connectors and files": "loom/key" })
 		w.write("src/loom.js", `exports.key = "${LOOM}"\n`)
 		w.git("add", "src/loom.js")
 		w.git("-c", "user.name=Nora", "-c", "user.email=nora@example.invalid", "commit", "-qm", "The loom")
