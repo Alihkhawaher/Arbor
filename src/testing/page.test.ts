@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openConnect } from "../connect";
+import { SERVICES } from "../connect/mcp/search";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { openArbor } from "../program";
@@ -15,9 +16,11 @@ import { openTools } from "../tools";
 import { Hand } from "../tools/hand";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
-import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
+import { type BrowserInput, type BrowserPage, type Item, ModelError, type ModelInfo, type Place, type Rewind } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
+
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
 const inPage = (name: string, run: () => unknown, longest = 20_000) => test.skipIf(!browserPath)(name, run, longest);
@@ -35,6 +38,12 @@ describe("the page", () => {
 		await browser.rest();
 	};
 	const run = <T,>(code: string) => browser.run<T>(code);
+	/** Presses one of the buttons under what going back would do, once it is known. */
+	const goBack = async (words: string) => {
+		const button = `[...document.querySelectorAll('dialog:has(.rewind) .foot .button:not([disabled])')].find((each) => each.querySelector('.cut').textContent === ${JSON.stringify(words)})`;
+		await browser.until(button);
+		await run(`${button}.click()`);
+	};
 	/** The name of what has the keyboard. */
 	const focused = () => run<string>("(document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent).trim().slice(0, 60)");
 
@@ -123,6 +132,17 @@ describe("the page", () => {
 		await browser.until("document.querySelector('.tip')?.textContent === 'Settings  Ctrl ,'");
 		await browser.key("Escape");
 		await browser.until("!document.querySelector('.tip')");
+	});
+
+	inPage("the tip of a session says its new name as soon as it has one", async () => {
+		await openAt({ page: "sessions" }, (program) => program.update("done", { title: "" }));
+		await run("[...document.querySelectorAll('.tree .title')].find((each) => each.textContent === 'New session').id = 'fresh'");
+		// Else the list takes the keyboard a moment after the window has it, and a tip that is about to come goes with that.
+		await run("document.querySelector('.tree > [tabindex=\"0\"]').focus()");
+		await browser.hover("#fresh");
+		await browser.until("document.querySelector('.tip')?.textContent.startsWith('New session')");
+		made.update("done", { title: "Seeds for spring" });
+		await browser.until("document.querySelector('.tip')?.textContent.startsWith('Seeds for spring')");
 	});
 
 	inPage("arrows go from row to row, a branch and a folded group included", async () => {
@@ -526,7 +546,9 @@ describe("the page", () => {
 		await type("Then the notes");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("Goes in at the next stepThen the notesEditRemove");
+		expect(await run("document.querySelector('.beside .line-row').textContent")).toBe("Goes in at the next stepThen the notesSend nowEditRemove");
+		await press("Send now", "document.querySelector('.queued')");
+		expect(lastCall(made, "backend.sendNow")).toEqual(["done"]);
 		await press("Edit", "document.querySelector('.queued')");
 		await browser.rest();
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Then the notes");
@@ -791,6 +813,46 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.marking')")).toBeNull();
 	});
 
+	inPage("a reply to a picture and to a sound: small over the box, the file goes along, and it leads back to its row", async () => {
+		await open("spring", (program) => (program.chats.spring = numbered([
+			tool("media", "Made a picture", { files: ["/made-up/assets/shelf.png"] }), tool("media", "Made a sound", { files: ["/made-up/assets/knock.wav"] }), ...longChat(30),
+		])));
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.until("document.querySelector('.medium .sound')");
+		await run("document.querySelector('[aria-label=\"Reply to shelf.png\"]').click()");
+		await browser.until("document.querySelector('.piece .file-chip.seen img')");
+		await browser.type("Darker.");
+		await run("document.querySelector('[aria-label=\"Reply to knock.wav\"]').click()");
+		await browser.until("document.querySelectorAll('.piece').length === 2");
+		await browser.type("Shorter.");
+		await browser.click(".send");
+		await browser.rest();
+		const text = "> /made-up/assets/shelf.png\n\nDarker.\n\n> /made-up/assets/knock.wav\n\nShorter.";
+		const files = ["/made-up/assets/shelf.png", "/made-up/assets/knock.wav"];
+		expect(lastCall(made, "backend.send")).toEqual(["spring", { text, files }]);
+		made.change("spring", { type: "add", item: { type: "message", id: 900, at: Date.now(), from: { by: "user" }, files, text } });
+		await browser.until("document.querySelector('.quoted')");
+		expect(await run("[...document.querySelectorAll('.quoted')].map((each) => each.textContent)")).toEqual(["shelf.png", "knock.wav"]);
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("document.querySelector('.medium .picture')");
+	});
+
+	inPage("what the agent shows stands large under its caption; the picture of a page opens the page", async () => {
+		await open("done", (program) => (program.chats.done = numbered([
+			tool("media", "Show the opening hours", { files: ["/made-up/shown/page.png"], show: { caption: "The opening hours", url: "https://seeds.example.org/hours" } }),
+			tool("media", "Show the shelf", { files: ["/made-up/assets/shelf.png"], show: { caption: "The shelf in May" } }),
+		])));
+		await browser.until("document.querySelectorAll('.media.large img').length === 2");
+		expect(await run("[...document.querySelectorAll('.media > p')].map((each) => each.textContent)")).toEqual(["The opening hours", "The shelf in May"]);
+		await run("document.querySelectorAll('.media .picture')[1].click()");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
+		await run("document.querySelector('.media .picture').click()");
+		await browser.rest();
+		expect(lastCall(made, "browser.open")).toEqual(["https://seeds.example.org/hours"]);
+		// In VS Code it is a tab of its own, beside the chat.
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "p1" }]);
+	});
+
 	inPage("replies to code, a table and Arabic keep their lines; a message with them is changed in its pieces", async () => {
 		const arabic = "\u0633\u0637\u0631 \u0623\u0648\u0644\n\n\u0633\u0637\u0631 \u062b\u0627\u0646";
 		const code = "if (a) {\n    go(\"x > y\");\n}";
@@ -826,6 +888,7 @@ describe("the page", () => {
 		await run("[...document.querySelectorAll('.mine')].at(-1).querySelector('[aria-label=\"This message\"]').click()");
 		await browser.until("document.querySelector('[role=menu]')");
 		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
+		await goBack("Chat and files");
 		await browser.rest();
 		expect(await drafted()).toEqual(quotes.map((quote) => [quote, "So?"]));
 	});
@@ -951,6 +1014,62 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openFile")).toEqual([far[0], null]);
 	});
 
+	inPage("an opened command is there whole, to mark and to copy, also a refused one", async () => {
+		const line = `cat <<'END' > notes.txt\n${"word ".repeat(60)}\nEND`;
+		for (const [state, own] of [["done", "ls -la"], ["refused", line]] as const) {
+			await open("done", (program) => (program.chats.done = numbered([command(own, { state, title: own.split("\n")[0] })])));
+			await run("document.querySelector('.step-line[aria-expanded=false]').click()");
+			await browser.until("document.querySelector('.step-inside .code')");
+			expect(await run("[...document.querySelectorAll('.step-inside .code > pre > div')].map((each) => each.textContent).join('\\n')")).toBe(own);
+			expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.step-inside .code > pre'))")).toBe(0);
+			await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (words) => { window.copied = words; } } })");
+			await run("document.querySelector('.step-inside .code [aria-label^=Copy]').click()");
+			await browser.until("window.copied");
+			expect(await run("window.copied")).toBe(own);
+		}
+	});
+
+	inPage("the user's own message is drawn formatted and keeps its lines; code in a line stands out, light and dark", async () => {
+		await open("done", (program) => (program.chats.done = numbered([ask("Two things:\n1. **First** `npm test`\n2. then this\nand\nthat"), say("It is `here`.")])));
+		expect(await run("['strong', 'code', 'ol > li'].map((each) => document.querySelectorAll(`.mine ${each}`).length)")).toEqual([1, 1, 2]);
+		expect(await run("document.querySelectorAll('.mine br').length")).toBe(2);
+		for (const code of [".mine .text code", ".said .text code"]) {
+			const [ink, ground, around] = await run<string[]>(`(() => { const code = document.querySelector("${code}"), { color, backgroundColor } = getComputedStyle(code); return [color, backgroundColor, getComputedStyle(code.closest(".text")).color]; })()`);
+			expect(ink).not.toBe(around);
+			expect(ground).not.toBe("rgba(0, 0, 0, 0)");
+		}
+	});
+
+	inPage("a timer and a command that ended have a head: what it is, when, its note", async () => {
+		const woke = (text: string): Item => ({ type: "message", id: 0, at: Date.now(), from: { by: "itself" }, text, files: [] });
+		await open("done", (program) => (program.chats.done = [
+			woke("The timer you set at 2026-03-02 08:05 went off: Look at the **seeds**"),
+			woke("The command `npm run due` that was left running failed with exit code 1, after 12 seconds. All its output is in /made-up/due.log; it ends so:\nno such day"),
+		].map((item, index) => ({ ...item, id: index + 1 }))));
+		expect(await run("[...document.querySelectorAll('.woken > .from')].map((each) => [Boolean(each.querySelector('svg')), ...[...each.querySelectorAll('b, span')].map((one) => one.textContent)])"))
+			.toEqual([[true, "Timer", "set 2026-03-02 08:05"], [true, "Command", "failed with exit code 1, after 12 seconds"]]);
+		expect(await run("document.querySelector('.woken strong').textContent")).toBe("seeds");
+		expect(await run("[document.querySelector('.woken .code > pre').textContent, document.querySelector('.woken .output').textContent]")).toEqual(["npm run due", "no such day"]);
+		await run("document.querySelectorAll('.woken')[1].querySelector('.link').click()");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/due.log");
+	});
+
+	inPage("a question for one of the user's models shows their list, and the answer is its whole name", async () => {
+		await open("winter", (program) => (program.chats.winter = numbered([
+			tool("question", "Ask which model gives advice", { state: "waits", ask: { type: "question", question: "Which model shall give advice?", options: ["workshop/birch-coder-30b"], models: true } }),
+		])));
+		await browser.until("document.querySelector('.ask .choice')");
+		expect(await run("[document.querySelectorAll('.ask .answers').length, document.querySelector('.ask .button.go').disabled]")).toEqual([0, true]);
+		await browser.click(".ask .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await run("[...document.querySelectorAll('.float [role=option]')].find((each) => !each.textContent.includes(' more')).click()");
+		await browser.rest();
+		await run("document.querySelector('.ask .button.go').click()");
+		await browser.rest();
+		const [, , given] = lastCall(made, "backend.answer") as [string, number, { type: string; text: string }];
+		expect([given.type, /^\w+\/\S+$/.test(given.text)]).toEqual(["question", true]);
+	});
+
 	inPage("a refused change says how much it was, and that it was refused", async () => {
 		await open("done", (program) => (program.chats.done = numbered([tool("edit", "Edit src/due.ts", { state: "refused", detail: EDIT, detailKind: "diff" })])));
 		expect(await run("document.querySelector('.step-line .end').textContent")).toBe("+2 −1 Refused");
@@ -973,6 +1092,61 @@ describe("the page", () => {
 		await browser.until("document.querySelector('dialog input')?.value === 'Smaller pictures for the app'");
 	});
 
+	inPage("an adviser is called so, and its folder in Arbor's own isn't shown as one of the user's", async () => {
+		await open("done", (program) => (program.list = program.list.map((info) => (info.id === "done" ? { ...info, folder: "/made-up/data/advisers", adviser: true } : info))));
+		expect(await run("document.querySelector('.composer .folder').textContent")).toBe("Adviser");
+		expect(await run("document.documentElement.outerHTML.includes('/data/advisers')")).toBe(false);
+	});
+
+	inPage("without a folder nothing is looked for after @: it would be in the program's own", async () => {
+		await open("done", (program) => {
+			program.list = program.list.map((info) => (info.id === "done" ? { ...info, folder: "" } : info));
+			program.workspace.find = async (...asked) => (program.calls.push(["workspace.find", ...asked]), ["src/due.ts"]);
+		});
+		await type("Look at @");
+		await browser.rest();
+		expect([lastCall(made, "workspace.find"), await run("document.querySelector('.float [role=option]')")]).toEqual([undefined, null]);
+		// The commands are there all the same.
+		await run("document.querySelector('.composer textarea').select()");
+		await browser.type("/re");
+		await browser.until("document.querySelector('.float [role=option]')");
+	});
+
+	inPage("a command that is sent before its list has come leaves no list behind", async () => {
+		let answer = () => {};
+		await open("done", (program) => (program.workspace.skills = () => new Promise((done) => (answer = () => done([{ name: "rewind-all", about: "" }])))));
+		await type("/rewind");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list')");
+		answer();
+		await browser.rest();
+		expect(await run("document.querySelector('.float [role=option]')")).toBeNull();
+	});
+
+	inPage("Enter runs or sends what is written while the list is still of the letters before", async () => {
+		await open("done");
+		const { workspace } = made;
+		let answer = () => {};
+		const late = <T,>(found: T) => () => new Promise<T>((done) => (answer = () => done(found)));
+		await type("/re");
+		await browser.until("document.querySelector('.float [role=option]')");
+		workspace.skills = late([{ name: "rewind-all", about: "" }]);
+		await browser.type("wind");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list')");
+		answer();
+		await browser.key("Escape");
+		await browser.rest();
+		await type("Look at @");
+		await browser.until("document.querySelector('.float [role=option]')");
+		workspace.find = late(["nothing.md"]);
+		await browser.type("nothing");
+		await browser.key("Enter");
+		answer();
+		await browser.rest();
+		expect([lastCall(made, "backend.send"), await run("document.querySelector('.float [role=option]')")]).toEqual([["done", { text: "Look at @nothing", files: [] }], null]);
+	});
+
 	inPage("files after @ and skills after /: arrows and Enter are for the list, Esc for the text", async () => {
 		await open("done");
 		await type("Look at @");
@@ -987,9 +1161,65 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.composer textarea').value")).toBe('Look at @src/loan.ts @"notes for spring.md" ');
 		await run("document.querySelector('.composer textarea').select()");
 		await browser.type("/re");
-		await browser.until("document.querySelectorAll('.float [role=option]').length === 2");
+		await browser.until("document.querySelectorAll('.float [role=option]').length === 3");
 		await browser.key("Escape");
 		expect(await run("document.querySelector('.float [role=option]')")).toBeNull();
+	});
+
+	inPage("commands after a slash: arrows, Tab fills in, Enter runs; within a sentence only what the agent can give", async () => {
+		await open("done");
+		const typed = () => run("document.querySelector('.composer textarea').value");
+		const names = () => run("[...document.querySelectorAll('.float [role=option] > :first-child')].map((each) => each.textContent)");
+		const listed = (count: number) => browser.until(`document.querySelectorAll('.float [role=option]').length === ${count}`);
+		const anew = async (words: string) => {
+			await run("document.querySelector('.composer textarea').focus(), document.querySelector('.composer textarea').select()");
+			await browser.type(words);
+		};
+		await anew("/mo");
+		await listed(2);
+		expect(await names()).toEqual(["/models", "/model"]);
+		await browser.key("ArrowDown");
+		await browser.key("Tab");
+		expect(await typed()).toBe("/model ");
+		// Nothing has to follow it: Enter in the list does it at once.
+		await anew("/pl");
+		await listed(1);
+		await browser.key("Enter");
+		await browser.rest();
+		expect([lastCall(made, "backend.change"), await typed()]).toEqual([["done", { mode: "plan" }], ""]);
+		await anew("/permission secure");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { asking: "secure" }]);
+		// What is wrong stays to be put right.
+		await anew("/permission all");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([await typed(), await run("document.body.textContent.includes('It is /permission auto')")]).toEqual(["/permission all", true]);
+		await anew("/compact");
+		await browser.key("Escape");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.compact")).toEqual(["done"]);
+		await anew("/help ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.dialog .slashes')");
+		expect(await run("[...document.querySelectorAll('.slashes caption')].map((each) => each.textContent)")).toEqual(["You and the agent", "Only you", "Skills"]);
+		await browser.key("Escape");
+		await anew("/models ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.composer .choice[aria-label^=Model][aria-expanded=true]')");
+		await browser.key("Escape");
+		await anew("Show me /");
+		await listed(3);
+		expect(await names()).toEqual(["/help", "/models", "/advisor"]);
+		await browser.key("Escape");
+		// The engine asks the stronger model: it gets this as it is.
+		expect(lastCall(made, "backend.send")).toBeUndefined();
+		await anew("/advisor Is it so?");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.send")).toEqual(["done", { text: "/advisor Is it so?", files: [] }]);
 	});
 
 	inPage("what is pasted or picked goes along as files", async () => {
@@ -1003,6 +1233,73 @@ describe("the page", () => {
 		await browser.click(".send");
 		await browser.rest();
 		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "", files: ["/made-up/assets/shelf.png", "/made-up/kept/photo.png"] });
+	});
+
+	inPage("a picture in the box is seen large and drawn on; the message takes a new one, and the lines can be taken back", async () => {
+		await open("done");
+		await browser.click("[aria-label='Add files or pictures']");
+		const chips = () => run("[...document.querySelectorAll('.composer .file-chip')].map((each) => [each.dataset.file, Boolean(each.querySelector('img'))])");
+		await browser.until("document.querySelector('.composer .file-chip.seen img')");
+		expect(await chips()).toEqual([["/made-up/assets/shelf.png", true], ["/made-up/notes.txt", false]]);
+		const stroke = async (from: number, to: number) => {
+			await browser.until("document.querySelector('.sight svg')");
+			const { left, top, width, height } = await run<Record<string, number>>("document.querySelector('.sight svg').getBoundingClientRect().toJSON()");
+			const mouse = (type: string, part: number) => browser.send("Input.dispatchMouseEvent", { type, x: left + width * part, y: top + height / 2, button: "left", buttons: 1, clickCount: 1 });
+			await mouse("mousePressed", from);
+			await mouse("mouseMoved", to);
+			await mouse("mouseReleased", to);
+			await browser.rest();
+		};
+		const lines = () => run("document.querySelectorAll('.sight path').length");
+		const kept = () => made.calls.filter(([call]) => call === "backend.keepFile");
+
+		// Seen and closed, nothing is new.
+		await browser.click(".composer .file-chip.seen button");
+		await browser.until("document.querySelector('.sight svg')");
+		expect(await run("(({ bottom, right }) => bottom <= innerHeight && right <= innerWidth)(document.querySelector('.sight svg').getBoundingClientRect())")).toBe(true);
+		await browser.key("Escape");
+		await browser.rest();
+		expect(kept()).toEqual([]);
+
+		await browser.click(".composer .file-chip.seen button");
+		await stroke(0.2, 0.6);
+		await stroke(0.3, 0.8);
+		expect(await lines()).toBe(2);
+		await browser.key("Escape");
+		await browser.until("document.querySelector('.composer .file-chip').dataset.file.includes('/kept/')");
+		expect(kept()).toHaveLength(1);
+		const [, name, bytes] = kept()[0] as string[];
+		expect([name, bytes.startsWith("iVBOR")]).toEqual(["shelf.png", true]); // A PNG.
+		expect(await chips()).toEqual([["/made-up/kept/shelf.png", true], ["/made-up/notes.txt", false]]);
+
+		// All taken back, it is the first one again.
+		await browser.click(".composer .file-chip.seen button");
+		await browser.until("document.querySelectorAll('.sight path').length === 2");
+		for (let time = 0; time < 2; time++) await run("[...document.querySelectorAll('.dialog .foot .button')].find((each) => each.querySelector('.cut').textContent === 'Take back').click()");
+		expect(await lines()).toBe(0);
+		await press("Done", "document.querySelector('.dialog')");
+		await browser.until("document.querySelector('.composer .file-chip').dataset.file === '/made-up/assets/shelf.png'");
+		expect(kept()).toHaveLength(1);
+	});
+
+	inPage("a picture that was sent is shown in the chat, any other file by its name", async () => {
+		await open("done", (program) => {
+			program.chats.done = numbered([ask("Look", ["/made-up/assets/shelf.png", "/made-up/notes.txt"])]);
+			program.workspace.exist = async (_folder, paths) => paths;
+		});
+		await browser.until("document.querySelector('.mine .file-chip.seen img')");
+		expect(await run("[...document.querySelectorAll('.mine .file-chip')].map((each) => each.textContent)")).toEqual(["", "notes.txt"]);
+		await browser.click(".mine .file-chip.seen button");
+		expect(lastCall(made, "shell.openFile")?.[0]).toBe("/made-up/assets/shelf.png");
+		// A picture is answered from its menu, too; a file with text isn't, as a piece of it can be marked.
+		const answered = async (name: string) => {
+			await run(`document.querySelector('.mine [data-file$="${name}"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`);
+			await browser.until("document.querySelector('[role=menu]')");
+			const found = await run("[...document.querySelectorAll('[role=menu] .item')].some((each) => each.textContent === 'Reply')");
+			await browser.key("Escape");
+			return found;
+		};
+		expect([await answered("shelf.png"), await answered("notes.txt")]).toEqual([true, false]);
 	});
 
 	inPage("Bypass is seen, Plan to Act carries the plan out", async () => {
@@ -1054,8 +1351,9 @@ describe("the page", () => {
 		await browser.click(".mine", "right");
 		await browser.until("document.querySelector('[role=menu]')");
 		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
+		await goBack("Chat and files");
 		await browser.rest();
-		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: true, chat: true }]);
+		expect(lastCall(made, "backend.restore")?.slice(0, 3)).toEqual(["done", 1, { files: true, chat: true }]);
 		expect(await run("document.querySelector('.composer textarea').value")).toMatch(/^Packets borrowed on 31 January/);
 		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelector('.notice')]")).toEqual([1, null]);
 		await loadAgain();
@@ -1066,17 +1364,63 @@ describe("the page", () => {
 		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelectorAll('.long-row .button').length]")).toEqual([1, 0]);
 	});
 
-	inPage("after a restore of the files alone the end of the chat is shown, where its Undo is", async () => {
-		await open("done", (program) => {
-			program.backend.restore = async (id) => (program.change(id, { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The files are as they were.", undo: true } }), []);
+	inPage("Rewind says first what goes back, what stays and why, and what no copy takes back; the user chooses each time, and nothing has changed before", async () => {
+		const found: Rewind = {
+			back: [
+				{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true },
+				{ kind: "file", name: "notes.md", path: "notes.md", state: "gone", added: 0, removed: 9, kept: true },
+			],
+			stays: [{ path: "src/loan.ts", why: "changed" }, { path: "shelf.psd", why: "noCopy" }], beyond: ["Pushed to code.example/seeds"], why: "",
+		};
+		const start = (look: Rewind) => open("done", (program) => {
+			program.backend.rewind = async (...asked) => (program.calls.push(["backend.rewind", ...asked]), look);
+			program.backend.restore = async (...how) => (program.calls.push(["backend.restore", ...how]), program.change("done", { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The chat is as it was.", undo: true } }), []);
+			program.backend.undoRestore = async (...how) => (program.calls.push(["backend.undoRestore", ...how]), []);
 		});
+		const sheet = () => run<string>("document.querySelector('.rewind').textContent");
+		const buttons = () => run("[...document.querySelectorAll('.dialog .foot .button > .cut')].map((each) => each.textContent)");
+		await start(found);
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.until("document.querySelector('.mine')");
+		await run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+		await browser.until("document.querySelector('.rewind [role=list]')");
+		for (const words of ["Packets borrowed", "2 files can go back", "src/due.ts", "goes away", "2 files will stay as now", "something else changed it", "there is no copy of it", "Pushed to code.example/seeds"]) expect(await sheet()).toContain(words);
+		expect([await buttons(), lastCall(made, "backend.restore")]).toEqual([["Cancel", "Only the chat", "Chat and files"], undefined]);
+		await goBack("Only the chat");
 		await browser.rest();
-		await browser.click(".mine", "right");
-		await browser.until("document.querySelector('[role=menu]')");
-		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Restore the files').click()");
-		await browser.rest();
+		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: false, chat: true }, found]);
+		// At the end of the chat, where its Undo is. That one names what stays, too, and then waits for a yes.
 		expect(await run("(() => { const button = [...document.querySelectorAll('.long-row .button')].at(-1)?.getBoundingClientRect(); return Boolean(button) && button.top > 0 && button.bottom < document.querySelector('.composer').getBoundingClientRect().top; })()")).toBe(true);
+		await press("Undo", "document.querySelector('.long-list')");
+		await browser.until("document.querySelector('.rewind [role=list]')");
+		expect([lastCall(made, "backend.rewind"), lastCall(made, "backend.undoRestore"), await buttons()]).toEqual([["done", null], undefined, ["Cancel", "Undo"]]);
+		await goBack("Undo");
+		await browser.rest();
+		expect(lastCall(made, "backend.undoRestore")).toEqual(["done"]);
+
+		// No file can go back: why, and only the chat is left to choose.
+		await start({ back: [], stays: [], beyond: [], why: "Git isn't there, so there are no copies." });
+		await type("/rewind ");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.rewind-list .line-row')");
+		await run("document.querySelector('.rewind-list .line-row').click()");
+		await browser.until("document.querySelector('.rewind')?.innerText.includes('Git isn')");
+		expect(await buttons()).toEqual(["Cancel", "Only the chat"]);
+		await browser.key("Escape");
+		await browser.rest();
+		expect(lastCall(made, "backend.restore")).toBeUndefined();
+
+		// While it works it doesn't go back.
+		made.update("done", { state: "working" });
+		await browser.rest();
+		await run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+		await browser.until("document.body.textContent.includes('Stop it first')");
+		made.change("done", { type: "add", item: { type: "note", level: "info", id: 901, at: Date.now(), text: "The chat is as it was.", undo: true } });
+		await browser.until("document.querySelector('.long-row .button')?.disabled");
+		made.update("done", { state: "idle" });
+		await browser.until("document.querySelector('.long-row .button')?.disabled === false");
+		made.update("done", { state: "working" });
+		expect(await run("document.querySelector('.rewind')")).toBeNull();
 	});
 
 	/** A clipboard of the page's own: a test never touches the user's. */
@@ -1251,7 +1595,7 @@ describe("the page", () => {
 		await run(`${more}.focus()`);
 		await browser.key("Enter");
 		await browser.until("document.querySelector('[role=menu]')");
-		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(4);
+		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(2);
 	});
 
 	inPage("a turn that failed can be tried again from its failure, once at a press, for as long as nothing else has begun", async () => {
@@ -1413,9 +1757,18 @@ describe("the page", () => {
 		expect(await run("document.querySelectorAll('.composer .file-chip').length")).toBe(1);
 	});
 
-	inPage("the first start: server, model and folder, then the message box", async () => {
+	inPage("the first start: a server and a model, the rest is chosen already, then a session in a folder of its own", async () => {
 		await open(null, (program) => ((program.providersNow = []), (program.values = {}), (program.begins.folders = [])));
 		expect(await run("document.querySelector('.composer')")).toBeNull();
+		expect(await run("[...document.querySelectorAll('.start .count.done')].length")).toBe(2);
+		expect(await run("document.querySelector('.start [aria-checked=true]').textContent")).toBe("Full");
+		await run("[...document.querySelectorAll('.start [role=radio]')].find((each) => each.textContent === 'Basic').click()");
+		await browser.rest();
+		expect(made.values["search.level"]).toBe("basic");
+		expect(await run("document.querySelector('.start .step.last').textContent")).toContain("Arbor, in your own folder");
+		await browser.click(".start .step.last .button");
+		await browser.rest();
+		expect(made.values["sessions.folder"]).toBe("/made-up/seed-library");
 		await browser.click("button[type=submit]");
 		await browser.until("document.querySelector('.start .choice')?.textContent === 'Choose a model'");
 		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ known: "custom", values: { url: "http://127.0.0.1:8080/v1" } });
@@ -1423,8 +1776,160 @@ describe("the page", () => {
 		await browser.key("Enter");
 		await browser.rest();
 		expect(made.values["models.default"]).toBe("workshop/birch-coder-30b");
-		await browser.click(".start .step.last .button");
 		await browser.until("document.querySelector('.composer')");
+		expect(await run("document.querySelector('.column .quiet').textContent")).toBe("In a new folder, named after your first words, in /made-up/seed-library");
+		await type("Sort the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		const [sent] = lastCall(made, "backend.create") as [Record<string, unknown>];
+		expect([sent.first, sent.folder ?? null, sent.project]).toEqual(["Sort the packets", null, null]);
+	});
+
+	inPage("the bell has the number of what is new, its list is seen once it was opened, and a press leads there", async () => {
+		const sign = () => run<string | null>("document.querySelector('.bell > i')?.textContent ?? null");
+		const titles = (fresh = "") => run<string[]>(`[...document.querySelectorAll('.bell-list .told${fresh} .title')].map((each) => each.textContent)`);
+		await openAt({ page: "sessions" });
+		expect(await sign()).toBe("3");
+		await browser.click(".bell button");
+		await browser.rest();
+		expect(await titles()).toEqual(["Longer loans in winter", "Read the old catalogue", "Read the old catalogue", "Smaller pictures for the app"]);
+		// What was new still looks so as long as the list is open.
+		expect([(await titles(".fresh")).length, await sign()]).toEqual([3, null]);
+		expect(made.calls.filter(([call]) => call === "notices.seen").map(([, about]) => about)).toEqual([{ ids: ["n6", "n5", "n4"] }]);
+		expect(await run("document.querySelectorAll('.bell-list .told')[1].textContent")).toContain("5 times, first ");
+		await browser.key("Escape");
+		await browser.rest();
+		expect([await run("document.querySelector('.bell-list')"), await focused()]).toEqual([null, "Notifications"]);
+		for (const [index, place] of [{ page: "chat", session: "winter" }, { page: "schedules" }, { page: "chat", session: "catalogue" }].entries()) {
+			await browser.click(".bell button");
+			await browser.rest();
+			await run(`document.querySelectorAll('.bell-list .row > button')[${index}].click()`);
+			await browser.rest();
+			expect(lastCall(made, "shell.openPlace")).toEqual([place]);
+		}
+		await browser.click(".bell button");
+		await browser.rest();
+		await run("document.querySelector('.bell-list .button.plain').click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "notices" }]);
+	});
+
+	inPage("a session that is in front is seen, also when its state changes", async () => {
+		const count = () => made.calls.filter(([call]) => call === "notices.seen").length;
+		await open("winter");
+		// Without the keyboard, as while the user is at another program, it is only open: the bell keeps what happens there.
+		await run("document.hasFocus = () => false");
+		const before = count();
+		made.update("winter", { state: "idle" });
+		await wait(500);
+		expect(count()).toBe(before);
+		await run("{ document.hasFocus = () => true; dispatchEvent(new Event('focus')); }");
+		await browser.rest();
+		expect([count(), lastCall(made, "notices.seen")]).toEqual([before + 1, [{ session: "winter" }]]);
+		made.update("winter", { state: "working" });
+		await wait(500);
+		expect(count()).toBe(before + 2);
+	});
+
+	inPage("all notifications by day: words, kind, project, time and what is new; older ones by a press", async () => {
+		await openAt({ page: "notices" });
+		const titles = () => run<string[]>("[...document.querySelectorAll('.sheet .told .title')].map((each) => each.textContent)");
+		const pick = async (label: string, option: string) => {
+			await browser.click(`[role=combobox][aria-label^='${label}: ']`);
+			await browser.rest();
+			await run(`[...document.querySelectorAll('[role=option]')].find((each) => each.textContent.includes('${option}')).click()`);
+			await browser.rest();
+		};
+		expect((await run<string[]>("[...document.querySelectorAll('.sheet h2')].map((each) => each.textContent)")).length).toBeGreaterThan(100);
+		expect((await titles()).length).toBe(200);
+		await run("[...document.querySelectorAll('.sheet .button')].find((each) => each.textContent === 'Older ones').click()");
+		await browser.rest();
+		expect((await titles()).length).toBe(255);
+		// A row that changed far down is asked for again, and none is lost.
+		made.tell({ type: "changed", what: "notices" });
+		await browser.rest();
+		expect((await titles()).length).toBe(255);
+		await run("[...document.querySelectorAll('.sheet [role=radio]')].find((each) => each.textContent === 'New').click()");
+		await browser.rest();
+		expect(await titles()).toEqual(["Longer loans in winter", "Read the old catalogue", "Read the old catalogue"]);
+		await pick("Kind", "Schedules that failed");
+		expect(await titles()).toEqual(["Read the old catalogue"]);
+		await pick("Kind", "Every kind");
+		await pick("Project", "Seed library");
+		expect(await titles()).toEqual(["Longer loans in winter"]);
+		await pick("Project", "Every project");
+		await run("[...document.querySelectorAll('.sheet .button')].find((each) => each.textContent === 'Mark all as seen').click()");
+		await browser.rest();
+		expect([await titles(), await run("document.querySelector('.sheet > .quiet:last-child').textContent")]).toEqual([[], "Nothing here fits this."]);
+		await run("[...document.querySelectorAll('.sheet [role=radio]')].find((each) => each.textContent === 'All').click()");
+		await pick("Time", "Last 30 days");
+		// By the clock of the page: the tests themselves run in UTC. Today is one of the 30 days, and one of them may have 23 or 25 hours.
+		const [{ since }] = lastCall(made, "notices.list") as [{ since: number }];
+		expect(await run(`{ const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - 29); [day.getTime(), new Date(${since}).getHours()]; }`)).toEqual([since, 0]);
+		await browser.click("[aria-label='Search in the notifications']");
+		await browser.type("arbor is now");
+		await wait(300);
+		await browser.rest();
+		expect(await titles()).toEqual(["Arbor is now 5.0.12"]);
+		await run("document.querySelector('.sheet .told button').click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "news" }]);
+	});
+
+	inPage("what is new, by a click on the version: a part for each, without those that are empty; the row at the bell goes", async () => {
+		await openAt({ page: "sessions" });
+		expect(await run("document.querySelector('.version-link').textContent")).toBe("5.0.0");
+		await browser.click(".version-link");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "news" }]);
+		await openAt({ page: "news" });
+		expect(await run("[...document.querySelectorAll('.version')].map((each) => [each.querySelector('h2').textContent, ...[...each.querySelectorAll('h3, li')].map((one) => one.textContent)])")).toEqual([
+			["5.0.0 31 December 2026", "New", "A bell for what finished.", "Rules of the browser's own.", "Better", "The page is quicker."],
+			["4.9.0 1 December 2026", "Fixed", "Dates at the end of a month."],
+		]);
+		expect(lastCall(made, "notices.settle")).toEqual(["news"]);
+	});
+
+	inPage("the guide can be read before there is a model", async () => {
+		await open(null, (program) => ((program.providersNow = []), (program.values = {})));
+		await press("Read the guide");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "guide" }]);
+		await openAt({ page: "guide" });
+		expect(await run("[...document.querySelectorAll('.sheet :is(h1, h2, h3, li)')].map((each) => each.textContent)")).toEqual(["The guide", "The first time", "Connect a model."]);
+	});
+
+	inPage("where a folder is open, a new session works in it, or in a new one of its own", async () => {
+		await open(null, (program) => void (program.begins.folders = ["/made-up/mail"]));
+		const where = () => run<string>("document.querySelector('.column .title-line + .quiet').textContent");
+		expect(await where()).toBe("/made-up/mail");
+		await browser.click("[aria-label='A new folder for it']");
+		await browser.rest();
+		expect([await where(), await run("document.querySelector('h1').textContent")]).toEqual(["In a new folder, named after your first words, in Arbor, in your own folder", "New session"]);
+		await browser.click("[aria-label='Another folder']");
+		await browser.rest();
+		await type("Sort the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		const [sent] = lastCall(made, "backend.create") as [Record<string, unknown>];
+		expect([sent.first ?? null, sent.folder]).toEqual([null, "/made-up/seed-library"]);
+	});
+
+	inPage("the browser's rules: whose each is, one more, one that can't be read, and one taken away", async () => {
+		await openAt({ page: "settings", at: "Browser" });
+		const rules = () => run<string[]>("[...document.querySelectorAll('[aria-label=\"Browser rules\"] .line-row')].map((each) => each.textContent)");
+		expect(await rules()).toEqual(["tides.example##.bannerAn agent, on tides.example", "||ads.tides.example^You"]);
+		await browser.click("[aria-label='Another rule']");
+		await browser.type("two words");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("document.querySelector('.field-wrong').textContent")).toBe("A rule has no space in it.");
+		await run("document.querySelector('[aria-label=\"Another rule\"]').select()");
+		await browser.type("||more.example^");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([await rules(), await run("document.querySelector('[aria-label=\"Another rule\"]').value"), await run("document.querySelector('.field-wrong')")]).toEqual([
+			["||more.example^You", "tides.example##.bannerAn agent, on tides.example", "||ads.tides.example^You"], "", null,
+		]);
+		await browser.click("[aria-label='Take away: tides.example##.banner']");
+		await browser.rest();
+		expect((await rules()).length).toBe(2);
 	});
 
 	inPage("a session that broke off its line of changes is fetched again", async () => {
@@ -1928,7 +2433,7 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.save")).toEqual(["stars", { command: "npx", args: ["-y", "star maps"], env: { API_KEY: "made-up" }, timeout: 60 }, null]);
 		await run("document.querySelector('.settings .scrolls .row > button').click()");
 		await browser.rest();
-		await browser.click("[aria-label='forget: asks before']");
+		await browser.click("[aria-label='forget: runs without asking']");
 		await browser.rest();
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
@@ -2113,7 +2618,7 @@ describe("the page", () => {
 		await browser.until("!document.querySelector('dialog')");
 		await browser.rest();
 		expect(await atRow()).toBe("Why the search is slow with umlauts");
-		await run("document.querySelector('.sessions > .field input').focus()");
+		await run("document.querySelector('.side-head input').focus()");
 		await gone("slow");
 		expect(await run("document.activeElement.tagName")).toBe("INPUT");
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
@@ -3358,6 +3863,28 @@ describe("the page", () => {
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
+	inPage("private things: each is fine by itself, and all are taken out only after a question that names the remote", async () => {
+		await openAt({ page: "privacy", folder: "/made-up" });
+		await browser.until("document.querySelectorAll('.private').length === 2");
+		expect(await run("[...document.querySelectorAll('.private > :first-child')].map((each) => [...each.children].map((one) => one.textContent).join(' | '))")).toEqual([
+			"the password of “Shop” | src/shop.ts, line 12 (commit a1b2c3d) | src/shop.ts, line 12 (commit b2c3d4e) | src/shop.ts, line 12 (commit c3d4e5f) | and in 2 more places",
+			"a mail address | the message of commit a1b2c3d",
+		]);
+		expect(lastCall(made, "privacy.look")).toEqual(["/made-up"]);
+		await press("Open");
+		expect(lastCall(made, "shell.openFile")).toEqual(["/made-up/src/shop.ts", 12]);
+		await press("This is fine");
+		await browser.until("document.querySelectorAll('.private').length === 1");
+		expect(lastCall(made, "privacy.fine")).toEqual([["a1"]]);
+		await press("Take all of it out…");
+		await browser.until("document.querySelector('dialog')");
+		await press("Here and on origin", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "privacy.takeOut")).toEqual(["/made-up", ["a1", "b2"], true]);
+		await openAt({ page: "privacy", folder: "/none" }, (program) => (program.privacy = { ...program.privacy, look: async () => { throw new Error("git isn't installed"); } }));
+		await browser.until("document.querySelector('.sheet [role=alert]')?.textContent.includes(\"git isn't installed\")");
+	});
+
 	inPage("the history: a line opens to before and after, is brought back, is found by words and two filters, and leads to its session", async () => {
 		const lines = () => run<string[]>("[...document.querySelectorAll('[role=group] > .done > button')].map((each) => each.querySelector('.cut').textContent)");
 		const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes(${JSON.stringify(words)}))`;
@@ -3560,11 +4087,11 @@ describe("the page", () => {
 		const line = () => run<string | null>("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser'))?.textContent ?? null");
 		expect(await line()).toBe("In the browserPage c");
 		await run("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser')).click()");
-		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c" }]);
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c", session: "late" }]);
 		pages = pages.slice(0, 2);
 		await browser.click(".step-line .link");
 		await browser.rest();
-		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b" }]);
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b", session: "late" }]);
 		// The press was for the page: the row isn't opened by it.
 		expect(await run("document.querySelector('.step-line').ariaExpanded")).toBe("false");
 		pages = [];
@@ -3580,6 +4107,65 @@ describe("the page", () => {
 		made.tell({ type: "changed", what: "browser" });
 		await browser.rest();
 		expect(await line()).toBeNull();
+	});
+
+	inPage("the browser's bar: the sound of this page, what was left out and the way to have it, and who is at work", async () => {
+		const set = async (more: Partial<BrowserPage>) => {
+			Object.assign((await made.browser.pages())[0], more);
+			made.tell({ type: "changed", what: "browser" });
+			await browser.rest();
+		};
+		const by = () => run<string>("document.querySelector('.browser-by').textContent");
+		await openAt({ page: "browser", id: "p1" });
+		// A page that can't be heard, and one of this computer, have neither.
+		expect(await run("document.querySelectorAll('[aria-label=\"Sound of this page\"], .quiet-count').length")).toBe(0);
+		expect(await by()).toContain("What you do here, it sees.");
+		await set({ sound: false, hand: "model", ads: { count: 120, by: [{ name: "ads.example", count: 100 }, { name: "looks.example", count: 20 }], shown: false } });
+		expect(await by()).toContain("is at work here. Click or type whenever you like.");
+		expect(await run("[...document.querySelectorAll('.button')].some((each) => /take/i.test(each.textContent))")).toBe(false);
+		await browser.click("[aria-label='Sound of this page']");
+		await browser.rest();
+		expect([lastCall(made, "browser.sound"), await run("document.querySelector('[aria-label=\"Sound of this page\"]').ariaPressed")]).toEqual([["p1", true], "true"]);
+		expect(await run("document.querySelector('.quiet-count > i').textContent")).toBe("99+");
+		await browser.click("[aria-label='What was left out: 120']");
+		await browser.rest();
+		expect(await run("[...document.querySelectorAll('.numbered')].map((each) => [...each.children].map((one) => one.textContent))")).toEqual([["ads.example", "100"], ["looks.example", "20"]]);
+		await press("Let in for this site");
+		await browser.rest();
+		expect([lastCall(made, "browser.showAds"), await run("document.querySelector('.quiet-count > i')")]).toEqual([["p1", true], null]);
+		await browser.click("[aria-label='Ads are let in for this site']");
+		await browser.rest();
+		await press("Leave out again");
+		expect(lastCall(made, "browser.showAds")).toEqual(["p1", false]);
+		await set({ hand: "user" });
+		expect(await by()).toMatch(/^You are at work here\. .+ waits until you are done\.$/);
+	});
+
+	inPage("the browser beside a chat: a tab in VS Code, a part of the page in a browser, and what is opened there is the session's", async () => {
+		await open("winter");
+		await browser.click("[aria-label='Open the browser beside this chat']");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: null, session: "winter" }]);
+		await browser.size(1300, 800);
+		try {
+			await open("winter", (program) => void (program.begins.where = "browser"));
+			const screens = () => run<number>("document.querySelectorAll('.arbor > .screen').length");
+			expect(await screens()).toBe(1);
+			await browser.click("[aria-label='Open the browser beside this chat']");
+			await browser.rest();
+			// The page of another session isn't shown here.
+			expect([await screens(), await run("document.querySelector('.empty b').textContent")]).toEqual([2, "No page is open"]);
+			await browser.click("[aria-label=Address]");
+			await browser.type("tides.example");
+			await browser.key("Enter");
+			await browser.rest();
+			expect(lastCall(made, "browser.open")).toEqual(["tides.example", "winter"]);
+			expect([await run("Boolean(document.querySelector('.stage'))"), await run("Boolean(document.querySelector('.composer'))")]).toEqual([true, true]);
+			await press("Done");
+			await browser.rest();
+			expect(await screens()).toBe(1);
+		} finally {
+			await browser.size(900, 800);
+		}
 	});
 
 	inPage("a private page of the browser says so", async () => {
@@ -3602,7 +4188,7 @@ describe("the page", () => {
 		await browser.type("localhost:5173");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(lastCall(made, "browser.open")).toEqual(["localhost:5173"]);
+		expect(lastCall(made, "browser.open")).toEqual(["localhost:5173", null]); // No session's: what is left out comes as null.
 		expect(await run("Boolean(document.querySelector('.stage'))")).toBe(true);
 	});
 
@@ -3666,8 +4252,9 @@ describe("the page", () => {
 		const restore = async (what: string) => {
 			await run("[...document.querySelectorAll('.mine [aria-label=\"This message\"]')].at(-1).click()");
 			await browser.until("document.querySelector('[role=menu]')");
-			await run(`[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === '${what}').click()`);
-			await browser.until(undo);
+			await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent.startsWith('Rewind')).click()");
+			await goBack(what);
+			await browser.until(`!document.querySelector('.rewind') && ${undo}`);
 		};
 		try {
 			await turn("Write one");
@@ -3680,22 +4267,22 @@ describe("the page", () => {
 			// What the session changed is asked for anew each time, though it hasn't worked since.
 			const changed = (lines: string) => browser.until(`document.querySelector('.beside').textContent.trim() === '1 changed file+${lines}'`);
 			await changed("2");
-			await restore("Restore both");
+			await restore("Chat and files");
 			expect(file()).toBe("one");
 			await changed("1");
 			expect(await run(`[${chat}.includes('The second.'), ${chat}.includes('as they were before the message')]`)).toEqual([false, true]);
 			await run("window.before = true; location.reload()").catch(() => {});
 			await browser.until(`!window.before && ${undo}`);
 			await run(`${undo}.click()`);
-			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:') && !${undo}`);
+			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:')`);
 			await changed("2");
 			expect(file()).toBe("two\nmore");
 
-			// The chat goes on: from then on it can't be taken back.
-			await restore("Restore the files");
-			expect(file()).toBe("one");
+			// Only the chat: the file stays as it is, and the chat goes on from there.
+			await restore("Only the chat");
+			expect([file(), await run(`${chat}.includes('The second.')`)]).toEqual(["two\nmore", false]);
 			await turn("Go on");
-			await browser.until(`${chat}.includes('The third.') && !${undo}`);
+			await browser.until(`${chat}.includes('The third.')`);
 		} finally {
 			await web.close().catch(() => {});
 			await browser.open("about:blank", "true");
@@ -3944,15 +4531,16 @@ describe("the page", () => {
 		for (const theme of Object.keys(THEMES)) {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
-				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" },
+				...["Models", "Approvals", "Browser", "MCP servers"].map((at): Place => ({ page: "settings", at })),
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null }, { page: "history" }, { page: "notices" }, { page: "news" }, { page: "guide" },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));
 				expect({ theme, place, poor: await run(poor) }).toEqual({ theme, place, poor: [] });
 			}
 		}
-	}, 90_000);
+		// Some 180 pages: half a second for each on a busy computer.
+	}, 180_000);
 
 	const box = "document.querySelector('.long-list > [tabindex]')";
 	const toEnd = `${box}.scrollHeight - ${box}.clientHeight - ${box}.scrollTop`;
@@ -4166,7 +4754,7 @@ describe("the page", () => {
 		let results = 37_100;
 		await open("done", (program) => {
 			program.values["look.shows"] = [];
-			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
+			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
 		});
 		const fill = () => run<string | null>("(() => { const fill = document.querySelector('.composer .fill'); return fill && (fill.querySelector('[role=progressbar]') ? 'bar ' : '') + fill.textContent; })()");
 		const pick = async (words: string) => {
@@ -4219,7 +4807,7 @@ describe("the page", () => {
 		await open("done");
 		const card = () => run<string>("document.querySelector('.uses').textContent");
 		const type = async (text: string) => {
-			await browser.click(".uses input");
+			await browser.click(".uses .own-limit input");
 			await browser.type(text);
 			await browser.key("Enter");
 			await browser.rest();
@@ -4234,7 +4822,7 @@ describe("the page", () => {
 		expect([await picked(), (await card()).includes("At 100k the older part is made shorter, as you chose for this session.")]).toEqual([["Default", "50k", "+100k", "150k"], true]);
 		// A share of the window; the field is empty again for the next one.
 		await type("25%");
-		expect([lastCall(made, "backend.change"), await run("document.querySelector('.uses input').value")]).toEqual([["done", { limit: 50_000 }], ""]);
+		expect([lastCall(made, "backend.change"), await run("document.querySelector('.uses .own-limit input').value")]).toEqual([["done", { limit: 50_000 }], ""]);
 		// It holds 66k by now, and nothing goes by the change alone.
 		expect(await card()).toContain("The older part leaves with your next message.");
 		await type("20");
@@ -4256,14 +4844,60 @@ describe("the page", () => {
 		// A window that is too small for one: nothing to choose, but one from before can be taken away.
 		const small = (limit: number | null) => open("done", (program) => {
 			program.update("done", { limit });
-			program.backend.context = async () => ({ window: 32_000, compactAt: 27_000, least: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 } });
+			program.backend.context = async () => ({ window: 32_000, compactAt: 27_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 } });
 		});
 		await small(null);
 		await browser.click(".fill");
 		expect(await run("document.querySelector('.own-limit')")).toBeNull();
 		await small(60_000);
 		await browser.click(".fill");
-		expect([await picked(), (await card()).includes("The limit of 60k doesn't count now"), await run("document.querySelector('.uses input')")]).toEqual([["Default"], true, null]);
+		expect([await picked(), (await card()).includes("The limit of 60k doesn't count now"), await run("document.querySelector('.uses .own-limit input')")]).toEqual([["Default"], true, null]);
+	});
+
+	inPage("the context's line has two grips: where the older part leaves, and how much stays then", async () => {
+		await open("done");
+		await browser.click(".fill");
+		await browser.until("document.querySelector('.grips .stays')");
+		const words = () => run<string>("document.querySelector('.uses .stays:not(input)').textContent");
+		expect(await words()).toMatch(/^Of the chat's end 30k stay word for word then/);
+		const changes = () => made.calls.filter(([call]) => call === "backend.change").map(([, , change]) => change);
+		const key = async (grip: string, name: string, times = 1) => {
+			await run(`document.querySelector('.grips .${grip}').focus()`);
+			for (let time = 0; time < times; time++) await browser.key(name);
+			await browser.rest();
+		};
+		await key("stays", "ArrowRight");
+		expect([changes(), (await words()).includes("31k stay")]).toEqual([[{ stays: 31_000 }], true]);
+		// Not beyond what can stay, and no limit below what is needed.
+		await key("stays", "End");
+		expect(changes().at(-1)).toEqual({ stays: 45_000 });
+		await key("limit", "Home");
+		expect(changes().at(-1)).toEqual({ limit: 44_000 });
+		await press("Default", "document.querySelector('.uses .stays:not(input)')");
+		await browser.rest();
+		expect([changes().at(-1), (await words()).includes("30k stay"), (await words()).includes("Default")]).toEqual([{ stays: null }, true, false]);
+	});
+
+	inPage("beside the model stands how much it thinks: its own levels only, on or off where it has no more, nothing where it doesn't", async () => {
+		const levels = async (thinking: ModelInfo["thinking"]) => {
+			await open("done", (program) => {
+				// Another made-up program's: its own would ask itself.
+				const { backend } = madeUpLibrary({ page: "chat", session: "done" });
+				program.backend.models = async (id, fresh) => (await backend.models(id, fresh)).map((model) => ({ ...model, thinking }));
+			});
+			await browser.rest();
+		};
+		const level = "document.querySelector('.composer .level')";
+		await levels(["off", "low", "max"]);
+		await browser.click(".composer .level .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		expect(await run("[...document.querySelectorAll('.float [role=option]')].map((each) => each.textContent)")).toEqual(["Thinks as it likes", "Doesn't think", "Thinks a little", "Thinks most"]);
+		await browser.key("Escape");
+		await levels(["off", "high"]);
+		await run(`${level}.querySelector('[role=switch]').click()`);
+		expect(lastCall(made, "backend.change")).toEqual(["done", { thinking: "off" }]);
+		await levels([]);
+		expect(await run(`${level}`)).toBeNull();
 	});
 
 	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
@@ -4316,7 +4950,7 @@ describe("the page", () => {
 		await stays("Answer 23.", [simple]);
 	});
 
-	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
+	inPage("Thoughts: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
 		const shows = "[role=switch][aria-label='Show what the model thinks']";
 		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");
 		await openAt({ page: "chat", session: "late" });

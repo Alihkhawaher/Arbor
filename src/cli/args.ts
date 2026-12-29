@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Thinking } from "../api";
 
 export interface Options {
-	command: "chat" | "script" | "web" | "sessions" | "providers" | "save" | "version" | "help";
+	command: "chat" | "script" | "web" | "sessions" | "providers" | "save" | "news" | "version" | "help";
 	words: string[];
 	folder: string;
 	continue: boolean; resume: string | null;
@@ -81,7 +81,7 @@ export function read(args: string[], here = process.cwd()): Options {
 	if (used.has("--help")) return { ...options, command: "help" };
 	if (used.has("--version")) return { ...options, command: "version" };
 	if (used.has("--print")) options.command = "script";
-	else if (["web", "sessions", "providers", "save"].includes(options.words[0])) options.command = options.words.shift() as Options["command"];
+	else if (["web", "sessions", "providers", "save", "news"].includes(options.words[0])) options.command = options.words.shift() as Options["command"];
 	for (const name of used) {
 		if (FOR[name] && !FOR[name].includes(options.command)) throw new WrongUse(`${name} doesn't go with this.`);
 	}
@@ -89,7 +89,7 @@ export function read(args: string[], here = process.cwd()): Options {
 	if (options.continue && options.resume) throw new WrongUse("--continue and --resume don't go together.");
 	if (options.command === "providers" && options.words.length === 1 && options.words[0] === "add") return options;
 	if (options.command === "save" && ![1, 2].includes(options.words.length)) throw new WrongUse("It is: arbor save <session> [file]");
-	if (["web", "sessions", "providers"].includes(options.command) && options.words.length) {
+	if (["web", "sessions", "providers", "news"].includes(options.command) && options.words.length) {
 		throw new WrongUse(`"arbor ${options.command}" doesn't know "${options.words[0]}".`);
 	}
 	return options;
@@ -104,6 +104,7 @@ export const HELP = `Arbor, a management interface for agents.
   arbor save <id> [file] a session's chat as a file, by its ending in HTML (.html), as text (.txt) or in Markdown; without
                          a name in Markdown in this folder. Secrets in the chat aren't looked for
   arbor providers        the providers that are set up; "arbor providers add" sets one up
+  arbor news             what is new in each version, the newest at the end
 
 A session, with and without -p
   -c, --continue         goes on with the last session of this folder

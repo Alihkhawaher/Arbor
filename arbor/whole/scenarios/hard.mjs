@@ -94,8 +94,8 @@ export default {
 			w.check("Of 25 files 20 are named, and how many more there are", many.slice(0, 20).every((name) => reasons(lots).includes(name)) && reasons(lots).includes("and 5 more"), lots.ask.why)
 			w.check("The reason is git's: it ignores them", reasons(lots).includes("git ignores"), lots.ask.why[1]?.split("\n")[0])
 			if (h.page) {
-				const folded = await h.page.has("button", /more lines$/)
 				await h.deaf()
+				const folded = await h.page.has("button", /more lines$/)
 				await h.picture(w.shot("folded"))
 				await h.page.click("button", WORDS.allow)
 				await wait(300)

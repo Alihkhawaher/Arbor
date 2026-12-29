@@ -94,7 +94,7 @@ function readAnswer(event: HookEvent, out: string): { end: End; tells: string; o
 	else if (decision === "block") end.no = words(why);
 	else if (permissionDecision === "deny") end.no = words(permissionDecisionReason);
 	else if (permissionDecision === "ask")
-		end.needs.push({ why: `A hook wants you to look at it: ${short(words(permissionDecisionReason) || "it gave no reason.", TOLD)}`, always: true });
+		end.needs.push({ why: `A hook wants you to look at it: ${short(words(permissionDecisionReason) || "it gave no reason.", TOLD)}`, always: true, final: true });
 	const context = words(additionalContext);
 	const takes = event === "UserPromptSubmit" || event === "PostToolUse";
 	if (takes) end.more = context;
@@ -257,6 +257,7 @@ export class Hooks {
 	async load() {
 		if (this.loaded) return;
 		this.loaded = true;
+		if (this.turn.info().adviser) return; // What one adds would go to the adviser.
 		const open: HookFile[] = [];
 		const files = this.#files();
 		if (files.length) await this.#findShell();
@@ -264,7 +265,7 @@ export class Hooks {
 			// Back as it was at the yes: that still counts.
 			if (file.hooks.length && this.#yes[samePath(file.path)] === `${GONE} ${file.hash}`) this.#keep(file.path, file.hash);
 			this.#fillIn(file);
-			if (file.hooks.length && !this.#isAgreed(this.#marks(file))) open.push(file);
+			if (file.hooks.length && !this.#mayRun(file)) open.push(file);
 			else this.#take(file);
 		}
 		this.#open = open.flatMap(({ hooks }) => hooks);
@@ -369,10 +370,27 @@ export class Hooks {
 		return marks.every(({ path, hash }) => agreed[samePath(path)] === hash);
 	}
 
-	/** Whether these hooks of a file may run now, with the user's yes where there is none to them as they are. */
+	/** With the user's yes to them as they are, or in Bypass, where nobody is asked and no yes is kept. A no counts there, too. */
+	#mayRun(file: HookFile, hooks = file.hooks): boolean {
+		return this.#isAgreed(this.#marks(file, hooks)) || (this.turn.info().asking === "bypass" && !this.#isRefused(this.#noTo(file)));
+	}
+
+	#noTo(file: HookFile): string {
+		return `not ${JSON.stringify(this.#marks(file))}`;
+	}
+
+	/** Here, or in the session that started this one. */
+	#isRefused(no: string): boolean {
+		const { core, talk } = this.turn;
+		for (let id: string | null = talk.id; id && core.store.has(id); id = core.store.session(id).parent)
+			if (core.talk(id).toldOfHooks.has(no)) return true;
+		return false;
+	}
+
+	/** Whether these hooks of a file may run now, with the user's yes where one is needed. */
 	async #allowed(file: HookFile, hooks = file.hooks): Promise<boolean> {
 		// They may change again while the question stands.
-		while (!this.#isAgreed(this.#marks(file, hooks))) {
+		while (!this.#mayRun(file, hooks)) {
 			let asking = this.#asking.get(file);
 			if (!asking) {
 				asking = this.#agree(file).finally(() => this.#asking.delete(file));
@@ -383,15 +401,14 @@ export class Hooks {
 		return true;
 	}
 
-	/** Asks the user, in Bypass too. A no counts for this session and those it starts, until one of the files is another one. */
+	/** Asks the user. A no counts for this session and those it starts, until one of the files is another one. */
 	async #agree(file: HookFile): Promise<boolean> {
 		const { turn } = this;
 		const { core, talk, signal } = turn;
 		const { path, own } = file;
 		const marks = this.#marks(file);
-		const refused = `not ${JSON.stringify(marks)}`;
-		for (let id: string | null = talk.id; id && core.store.has(id); id = core.store.session(id).parent)
-			if (core.talk(id).toldOfHooks.has(refused)) return false;
+		const refused = this.#noTo(file);
+		if (this.#isRefused(refused)) return false;
 		const agreed = this.#yes;
 		const named = this.#named(file.hooks).map((mark) => {
 			const before = agreed[samePath(mark.path)];
@@ -416,21 +433,25 @@ export class Hooks {
 		// The page goes by this form: Arbor's own words, an empty line, then what it shows letter by letter. The first option is the yes.
 		const words = `${whose}: commands that Arbor runs by itself from now on, without a question. ${COVERS}${without} Run them?`;
 		const question = `${words}\n\n${visible(path)}\n\n${list}`;
-		let yes = this.#isAgreed(marks);
+		const isSettled = () => this.#isAgreed(marks) || turn.info().asking === "bypass";
+		let yes = isSettled();
 		while (!yes) {
-			// Another session may ask the same: one answer is enough for both.
+			// Another session may ask the same: one answer is enough for both. And the user may choose Bypass meanwhile.
 			const again = new AbortController();
-			core.askingHooks.add(again);
+			core.askingHooks.set(again, talk.id);
 			const ask = { type: "question" as const, question, options: [RUN, NOT_NOW] };
 			const answer = await turn.calls.wait(item.id, ask, AbortSignal.any([signal, again.signal]));
 			core.askingHooks.delete(again);
-			yes = this.#isAgreed(marks);
-			if (yes || signal.aborted) break;
-			if (answer?.type !== "question") continue;
-			if (answer.text.trim() !== RUN) break;
-			yes = true;
+			// An answer counts for what it says, also where the user chose Bypass right after it.
+			if (answer?.type !== "question") {
+				yes = isSettled();
+				if (signal.aborted) break;
+				continue;
+			}
+			yes = answer.text.trim() === RUN;
+			if (!yes) break;
 			core.store.hooks.change((all) => ({ ...all, ...Object.fromEntries(marks.map((mark) => [samePath(mark.path), mark.hash])) }));
-			for (const other of core.askingHooks) other.abort();
+			for (const other of core.askingHooks.keys()) other.abort();
 		}
 		turn.answered(item, yes, yes ? "They run." : "They don't run.");
 		if (!yes) this.#once(refused, `Hooks in ${path} don't run in this session as they are now: nobody said yes to them.`);
@@ -447,7 +468,7 @@ export class Hooks {
 		if (!hooks.length) return [];
 		await this.#findShell();
 		const session = turn.info();
-		const bypass = talk.asking === "bypass" && !talk.foreign;
+		const bypass = talk.asking === "bypass";
 		const input = JSON.stringify({
 			session_id: session.id,
 			cwd: session.folder,
@@ -457,9 +478,10 @@ export class Hooks {
 		});
 		const ends = await Promise.all(hooks.map(async (hook) => {
 			const { command, seconds } = hook;
-			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, inPerson: true, ...need }] }];
+			const unseen = (need: Need): End[] => [{ ...SILENT, needs: [{ always: true, final: true, inPerson: true, ...need }] }];
 			const failed = (how: string, error = ""): End[] => {
-				if (event === "PreToolUse") {
+				// In Bypass only a guard of the user's own asks: from their file, or one they said yes to once.
+				if (event === "PreToolUse" && (!bypass || hook.file.own || this.#isGuard(hook, hook.file))) {
 					const why = `A guard could not do its work: it ${how}\n${visible(command)}${error && `\n${visible(error)}`}`;
 					// The user may have seen enough of this one fault; another one asks again.
 					return unseen({ why, again: { keys: [`guard:${hook.key} ${how}`], label: "for this guard, while it fails like this", until: "session" } });
@@ -469,7 +491,7 @@ export class Hooks {
 			};
 			try {
 				const run = async () => {
-					if (!this.#isAgreed(this.#marks(hook.file, [hook]))) return "changed";
+					if (!this.#mayRun(hook.file, [hook])) return "changed";
 					const shell = hook.shell ?? this.#shell;
 					if (!shell || !core.commands) throw new Error(this.#noShell);
 					return Promise.race([core.commands.run(command, { shell, session, input, seconds, most: READ, signal }), tooLate(signal)]);

@@ -72,7 +72,7 @@ class CodexChat extends Chat {
 			+ "so it would be paid by use. Type codex logout in a terminal, then codex login, and choose ChatGPT.");
 		if (!start) return this.call("model/list", { limit: 100 }, signal);
 		const { model, level, tools, system, folder } = start;
-		this.effort = thinkingFor(lineOf(this.provider)!, model.id, level as "low").reasoning?.effort;
+		this.effort = thinkingFor(lineOf(this.provider)!, model, level as "low").reasoning?.effort;
 		const { thread, isolatedDynamicTools } = await this.call("thread/start", {
 			model: model.id, modelProvider: "openai", ...(folder ? { cwd: folder } : {}), ephemeral: true,
 			approvalPolicy: "never", sandbox: "read-only", // For whatever might run all the same.
@@ -176,7 +176,7 @@ const modelsOf = (provider: Provider, list: Json[]): ModelInfo[] => list.filter(
 	const id = str(one.model);
 	const told = all(one.supportedReasoningEfforts).map(({ reasoningEffort }) => str(reasoningEffort));
 	const model: ModelInfo = { id, name: str(one.displayName) || id, context: CONTEXT, maxOutput: 0, tools: true, price: null,
-		takes: [], thinking: levelsOf(lineOf(provider)!, id, told) };
+		takes: [], ...levelsOf(lineOf(provider)!, id, told) };
 	complete("openai", model);
 	return { ...model, takes: all(one.inputModalities).includes("image") ? ["image"] : [], price: null }; // The price is the plan's.
 });

@@ -10,15 +10,12 @@ import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolC
 import { clip, type Fields, isFields, JsonFile, say, textOf, toldOf, writeWhole } from "../util";
 import { NotNow, type Seals, type VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
-import type { McpTool } from "./client";
+import { type McpTool, ServerError } from "./client";
 import { entryOf, faultOf, identity, isOn, namesIn, placeOf, stowed } from "./entry";
 import { soundsFinal, toolName, vaultPlace } from "./names";
+import { isLimit, isOffered, levelOf, rowOf, SERVICES, serviceOf, slim, type Service } from "./search";
 import { Server } from "./server";
 
-/** What Arbor comes with: the web search of Exa, which needs no key. */
-export const FIRST = {
-	exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] },
-};
 const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
 export const FREE = "approvals.mcp";
 
@@ -59,6 +56,8 @@ const MOVING = 15 * 60_000;
  * start.
  */
 const BEFORE = "/before";
+const BROUGHT = "/brought"; // So too: which services for the web search Arbor has put into the file, so that one taken out stays out.
+const PAUSE = 10 * 60_000; // As long nobody is sent to a service that has refused.
 
 export class Servers implements McpServers {
 	private readonly file: JsonFile;
@@ -72,6 +71,7 @@ export class Servers implements McpServers {
 	private unread = "It wasn't looked at yet."; // Why the vault can't be used; empty when it can.
 	private began = 0; // When the first Arbor started that asks for a yes.
 	private made = false; // The file, by this program.
+	private readonly refused = new Map<Service, number>(); // When it last refused a search or a page.
 	private readonly told = new Set<string>(); // Servers of which a chat said that they wait.
 
 	constructor(
@@ -93,12 +93,26 @@ export class Servers implements McpServers {
 		rmSync(join(this.folder, "mcp-files", session), { recursive: true, force: true });
 	}
 
-	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
+	/**
+	 * Makes the file the first time, with the services for the web search, and puts one that a new Arbor brings into a file that is there,
+	 * once. Exa was always there: who has none took it out, here or in the Arbor before, and gets Firecrawl alone.
+	 */
 	private begin(): void {
-		if (this.file.there) return;
-		const had = this.hashBefore();
-		this.file.change((file) => void (file.mcpServers = had ? {} : FIRST));
-		this.made = true;
+		const { [BROUGHT]: known } = this.kept.read(), { there } = this.file;
+		const has: unknown[] = Array.isArray(known) ? known : [], names = Object.keys(SERVICES) as (keyof typeof SERVICES)[];
+		if (there && names.every((name) => has.includes(name))) return;
+		const hasExa = !there && !this.hashBefore();
+		try {
+			// One of the Arbor before, which has yet to come over, keeps its name.
+			const known = [...Object.entries(this.rows()), ...(there ? [] : this.rowsBefore())];
+			const fresh = names.filter((name) => (name === "exa" ? hasExa : !there || !has.includes(name))
+				&& !known.some(([other, row]) => other === name || serviceOf(row) === SERVICES[name]));
+			if (!there || fresh.length) this.write((rows) => void Object.assign(rows, Object.fromEntries(fresh.map((name) => [name, rowOf(SERVICES[name])]))));
+			this.kept.change((all) => void (all[BROUGHT] = names));
+		} catch (error) {
+			if (!there) throw error; // Else the servers that are there go on, and it is tried again.
+		}
+		if (!there) this.made = true;
 	}
 
 	private rows(): Record<string, Fields> {
@@ -183,15 +197,11 @@ export class Servers implements McpServers {
 		const began = await this.vault.once("mcp", async () => {
 			for (const [name] of old) this.keep(name, this.rows()[name], { yes: this.yes(name, this.rows()[name]) });
 		});
-		if (this.made && Date.now() - began < MOVING) {
-			const { exa } = this.rows();
-			if (exa && identity(exa) === identity(FIRST.exa)) this.keep("exa", exa, { yes: this.yes("exa", exa) });
-			this.kept.change((all) => this.markBefore(all));
-		}
+		if (this.made && Date.now() - began < MOVING) this.kept.change((all) => this.markBefore(all));
 		this.began = began;
 	}
 
-	/** Seals all that is kept, as it is. A yes from before didn't say whether the server is on, and Exa needed none. */
+	/** Seals all that is kept, as it is. A yes from before didn't say whether the server is on. */
 	private trust(): void {
 		this.kept.change((all) => {
 			for (const [name, kept] of Object.entries(all as Record<string, Kept>))
@@ -199,7 +209,7 @@ export class Servers implements McpServers {
 			this.markBefore(all);
 		});
 		for (const [name, row] of Object.entries(this.rows())) {
-			const free = this.yesOf(name, row)?.quiet ?? (identity(row) === identity(FIRST.exa) && FIRST.exa.autoApprove);
+			const free = this.yesOf(name, row)?.quiet;
 			if (free) this.keep(name, row, { yes: this.yes(name, row, free) });
 		}
 	}
@@ -216,10 +226,18 @@ export class Servers implements McpServers {
 		return !!then && then === this.hashBefore();
 	}
 
+	private filesBefore = () => (existsSync(this.before) ? readdirSync(this.before).filter((name) => name.endsWith("_mcp_settings.json")) : []);
+
+	private rowsBefore(): [string, Fields][] {
+		return this.filesBefore().flatMap((name) => {
+			const { mcpServers } = new JsonFile(join(this.before, name)).read();
+			return isFields(mcpServers) ? Object.entries(mcpServers).filter((row): row is [string, Fields] => isFields(row[1])) : [];
+		});
+	}
+
 	/** Of the servers that the Arbor before had, as they stand in its settings. Empty when it had none. */
 	private hashBefore(): string {
-		const files = existsSync(this.before) ? readdirSync(this.before).filter((name) => name.endsWith("_mcp_settings.json")) : [];
-		return files.map((name) => {
+		return this.filesBefore().map((name) => {
 			try {
 				return createHash("sha256").update(readFileSync(join(this.before, name))).digest("hex");
 			} catch {
@@ -243,9 +261,7 @@ export class Servers implements McpServers {
 
 	/** The yes to it as it stands there: one that the user switched off has none to being on. */
 	private yesTo(name: string, row: Fields): Yes | null {
-		// Without the vault nothing starts but what Arbor brought along itself.
-		if (!this.seals && name in FIRST && identity(row) === identity(FIRST.exa))
-			return { is: identity(row), quiet: FIRST.exa.autoApprove };
+		if (serviceOf(row)) return { is: identity(row), quiet: quiet(row) };
 		const yes = this.yesOf(name, row);
 		return yes?.on || !isOn(row) ? yes : null;
 	}
@@ -318,12 +334,13 @@ export class Servers implements McpServers {
 	private async startNew(saved?: string): Promise<void> {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
-			if (!isOn(row) || faultOf(row) || this.waits(name, row)) continue;
+			const service = serviceOf(row);
+			if (!isOn(row) || faultOf(row) || this.waits(name, row) || (service && this.level() === "off")) continue;
 			const state = this.running.get(name)?.state;
 			if (state === "signIn" || (state === "rests" && name !== saved)) continue;
 			const { at } = this.keptOf(name, row);
-			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
-			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
+			// Nobody has asked for the servers that Arbor comes with: without a network a new user sees no error.
+			const quiet = !at && !!service;
 			if (Date.now() - at > FRESH) void this.server(name, row).ready(name === saved ? "user" : null, quiet).catch(() => {});
 		}
 	}
@@ -372,21 +389,44 @@ export class Servers implements McpServers {
 
 	private readonly changed = () => this.host?.tell({ type: "changed", what: "mcp" });
 
-	/** For a chat: every tool of every server that is on, from the kept lists. */
-	tools(_session: SessionInfo): Tool[] {
-		void this.wake();
+	private readonly level = () => levelOf(this.host ? (key) => this.host!.setting(key) : undefined);
+
+	/** What of its tools a chat may have. */
+	private toolsOf(name: string, row: Fields): McpTool[] {
+		const { tools } = this.keptOf(name, row), service = serviceOf(row);
+		return service ? tools.filter((tool) => isOffered(this.level(), service, tool.name)).map(slim) : tools;
+	}
+
+	/** Every tool of every server that is on, from the kept lists, with its name for a model. */
+	private offered(): { called: string; name: string; row: Fields; tool: McpTool }[] {
 		const taken = new Set<string>();
 		// As long as the vault isn't open, what is kept is offered: a call looks once more.
 		const on = Object.entries(this.rows()).filter(([name, row]) => isOn(row) && (this.unread || !this.waits(name, row)));
-		return on.flatMap(([name, row]) => this.keptOf(name, row).tools.map((tool) => {
+		return on.flatMap(([name, row]) => this.toolsOf(name, row).map((tool) => {
 			const called = toolName(name, tool.name, (one) => taken.has(one));
 			taken.add(called);
-			return this.tool(called, name, tool);
+			return { called, name, row, tool };
 		}));
 	}
 
+	tools(_session: SessionInfo): Tool[] {
+		void this.wake();
+		return this.offered().map(({ called, name, tool }) => this.tool(called, name, tool));
+	}
+
+	/**
+	 * Whether it runs without a question. `foreign`: words from elsewhere want it, for which `autoApprove` is no word of the user's. What
+	 * they have switched back to asking by hand asks, whatever it is.
+	 */
+	private isFree(name: string, row: Fields, tool: Pick<McpTool, "name" | "reads">, foreign = false): boolean {
+		const isNamed = this.quiet(name, row).includes(tool.name);
+		const { [name]: kept } = this.kept.read() as Record<string, Kept | undefined>; // As it stands: it can only ask more.
+		if (!isNamed && kept?.round?.[tool.name]) return false;
+		return tool.reads || !!serviceOf(row) || (isNamed && !foreign);
+	}
+
 	private asks(name: string, row: Fields, tool: McpTool): boolean {
-		if (tool.reads || this.quiet(name, row).includes(tool.name)) return false;
+		if (this.isFree(name, row, tool)) return false;
 		const key = this.key(name, row, tool.name);
 		return !this.host?.sessions().some(({ id }) => this.host?.allowed(id, key));
 	}
@@ -411,23 +451,24 @@ export class Servers implements McpServers {
 				const now = row && this.keptOf(name, row).tools.find((one) => one.name === tool.name);
 				const { reads, destroys, said } = now ?? { reads: false, destroys: false, said: false };
 				const needs: Need[] = [];
-				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
-				if (row && !reads && (foreign || !this.quiet(name, row).includes(tool.name))) {
+				const isFinal = destroys || (!said && soundsFinal(tool.name));
+				const service = row && serviceOf(row);
+				if (row && !this.isFree(name, row, { name: tool.name, reads }, foreign)) {
 					needs.push({
 						why: destroys ? `${name} says that this can't be taken back`
 							: `Uses ${title} of the MCP server ${name}`,
 						...(destroys || !now ? {} : { allowedBy: FREE }),
-						always: destroys || !now || (!said && soundsFinal(tool.name)),
+						always: !now || isFinal, ...(isFinal && { final: true as const }),
 						again: { keys: [this.key(name, row, tool.name)], label: `for ${title} of ${name}`, until: "ever" },
 					});
 				}
 				return {
-					...(row && tool.name === "web_search_exa" && identity(row) === identity(FIRST.exa) && { search: true }),
+					...(tool.name === service?.search && { search: true }),
 					title: `${name}: ${title}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "",
-					inPlan: reads
+					inPlan: reads || !!service
 						|| `Plan mode only reads, and ${name} doesn't say that ${tool.name} does. Ask for it once the plan is `
 							+ `accepted.`,
-					...(reads ? { changes: [] } : {}), needs,
+					...(reads || service ? { changes: [] } : {}), needs,
 				};
 			},
 			run: (args, context) => this.run(name, tool, args, context),
@@ -439,11 +480,38 @@ export class Servers implements McpServers {
 		const row = this.rows()[name];
 		if (!row || !isOn(row))
 			return { ok: false, text: `The MCP server ${name} is ${row ? "turned off" : "not there any more"}.` };
-		const server = this.server(name, row);
-		return this.result(
-			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context), server,
-			join(this.folder, "mcp-files", context.session.id),
-		);
+		const service = serviceOf(row);
+		if (service && !isOffered(this.level(), service, tool.name))
+			return { ok: false, text: "The user has set \"Web search\" lower meanwhile, and this isn't part of it any more. Go on without." };
+		const work = async () => {
+			const server = this.server(name, row);
+			return this.result(
+				await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context), server,
+				join(this.folder, "mcp-files", context.session.id),
+			);
+		};
+		if (!service) return work();
+		try {
+			const result = await work();
+			if (result.ok) this.refused.delete(service);
+			return result.ok || !isLimit(result.text) ? result : { ...result, text: `${result.text}\n\n${this.instead(service, tool.name)}` };
+		} catch (error) {
+			if (context.signal.aborted || (error instanceof ServerError && !isLimit(error.message))) throw error;
+			throw new Error(`${say(error)}\n\n${this.instead(service, tool.name)}`);
+		}
+	}
+
+	/** For the model, when a service refuses for its limit or can't be reached: what does the same at the other one. */
+	private instead(service: Service, tool: string): string {
+		this.refused.set(service, Date.now());
+		const does = tool === service.search ? "search" as const : tool === service.read ? "read" as const : null;
+		const other = this.offered().find(({ row, tool: { name } }) => {
+			const one = serviceOf(row);
+			return one && does && one !== service && name === one[does] && Date.now() - (this.refused.get(one) ?? 0) > PAUSE;
+		});
+		return other ? `Use ${other.called} now: it does the same at another service.`
+			: "Nothing else does this for now, so don't try it again and again. Tell the user: it works again later, or with a free key of "
+				+ `${service.title}'s in the header "${service.key}" of its entry, under Settings, MCP servers.`;
 	}
 
 	private result(result: Fields, server: Server, folder: string): ToolResult {
@@ -479,7 +547,8 @@ export class Servers implements McpServers {
 		if (this.file.problem) throw new Error(this.file.problem);
 		return Object.entries(this.rows()).map(([name, row]) => {
 			const server = this.running.get(name);
-			const { tools } = this.keptOf(name, row);
+			const tools = this.toolsOf(name, row);
+			const isLeft = !!serviceOf(row) && this.level() === "off";
 			const fault = faultOf(row);
 			const on = isOn(row);
 			const waits = this.waits(name, row);
@@ -488,13 +557,13 @@ export class Servers implements McpServers {
 			return {
 				// As the user gives their yes by saving this, it has nothing in it that the page doesn't show.
 				name, config: waits ? row : { ...rest, ...(free.length ? { autoApprove: free } : {}) }, on,
-				state: !on ? "off"
+				state: !on || isLeft ? "off"
 					: fault || (waits && this.unread) ? "failed"
 					: waits ? "waits"
 					: server && (server.state !== "off" || server.isAway) ? server.state
 					: tools.length ? "ready"
 					: "starting",
-				problem: fault || (on && (waits || server?.problem)) || "",
+				problem: isLeft ? "Off, as Web search is off in the settings" : fault || (on && (waits || server?.problem)) || "",
 				tools: tools.map(
 					(tool) => ({
 						name: tool.name, about: tool.about, reads: tool.reads, destroys: tool.destroys,
@@ -548,7 +617,9 @@ export class Servers implements McpServers {
 		});
 		// At once: until then the row has no yes. A list of tools from before the yes may be anybody's.
 		const fresh = this.waits(clean, row) ? { at: 0, tools: [] } : {};
-		this.keep(clean, row, { may: namesIn(row), had: [], yes, ...fresh });
+		// What the user set back to asking stays so under a new name.
+		const round = was && was !== clean && kept && serviceOf(row) ? { round: kept.round } : {};
+		this.keep(clean, row, { may: namesIn(row), had: [], yes, ...fresh, ...round });
 		if (was && was !== clean) await this.forget(was);
 		const place = `${vaultPlace(clean)}/`;
 		for (const secret of await this.vault.names()) {

@@ -3,11 +3,12 @@
 import { fstatSync } from "node:fs";
 import type { NewSession, Place } from "../api";
 import { version } from "../package.json";
+import { NEWS } from "../program";
 import { HELP, type Options, read, WrongUse } from "./args";
 import { ChatScreen } from "./chat";
 import { addProvider } from "./commands";
 import { pastSession, wanted } from "./follow";
-import { providers, sessions } from "./lists";
+import { newsText, providers, sessions } from "./lists";
 import type { Arbor } from "./open";
 import { save } from "./save";
 import { EXIT, script } from "./script";
@@ -36,6 +37,7 @@ export async function main(args: string[], open: (once: boolean, chat: boolean) 
 		const options = read(args);
 		if (options.command === "help") return say(HELP.trimEnd()), EXIT.good;
 		if (options.command === "version") return say(version), EXIT.good;
+		if (options.command === "news") return say(newsText(NEWS)), EXIT.good;
 		// Only the user takes the questions away: a session that starts Arbor by a command can't do it for the one it starts.
 		if (env.ARBOR_SESSION && (options.bypass || options.allow.length || options.command === "web")) {
 			throw new WrongUse("A session of Arbor can't use --bypass, --allow and the web page: only the user can.");

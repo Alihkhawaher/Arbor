@@ -5,7 +5,7 @@ import { MODEL, PROVIDER } from "./models";
 export function madeUpSession(fields: Partial<SessionInfo> = {}): SessionInfo {
 	return {
 		id: "one", title: "One", folder: "", project: null, state: "working", origin: { by: "user" }, parent: null,
-		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", web: true, browser: true, limit: null, whenFull: "summary", commands: false, created: 0, updated: 0,
+		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", web: true, browser: true, limit: null, stays: null, whenFull: "summary", commands: false, created: 0, updated: 0,
 		usage: null, now: null, jobs: [], queued: [], recorded: false, ...fields,
 	};
 }
@@ -53,6 +53,7 @@ export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
 	set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 	names: async () => [...vault.keys()],
 	hide: async (text) => [...vault.values()].reduce((left, value) => left.replaceAll(value, "[secret]"), text),
+	standsIn: async (text) => [...vault].flatMap(([name, value]) => (value && text.includes(value) ? [{ from: text.indexOf(value), to: text.indexOf(value) + value.length, what: `the key “${name}”` }] : [])),
 	...madeUpSeals(),
 	fits: async () => [],
 	signIn: async () => "new",
@@ -85,6 +86,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			if (!(key in host.settings)) throw new Error(`The test gives no setting "${key}".`);
 			return host.settings[key];
 		},
+		set: (key, value) => void (host.settings[key] = value),
 		sessions: () => host.list,
 		projects: () => [],
 		items: async (session) => structuredClone(host.chats[session] ?? []),

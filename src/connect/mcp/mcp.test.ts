@@ -8,14 +8,18 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Told, Tool } from "../../api";
 import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder } from "../../testing";
-import { type Fields, findProgram, JsonFile } from "../util";
+import { type Fields, findProgram } from "../util";
 import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
 import { faultOf, filled, identity, stowed } from "./entry";
 import { toolName, vaultPlace } from "./names";
-import { FIRST, Servers } from "./servers";
+import { isLimit, SERVICES, serviceOf, slim } from "./search";
+import { Servers } from "./servers";
 import { SignIn } from "./signin";
 import { openOldSite } from "./web";
+
+const { firecrawl: FIRECRAWL } = SERVICES;
+delete (SERVICES as Partial<typeof SERVICES>).firecrawl; // It is real, and a new Arbor asks it for its tools.
 
 const SECRET = "made-up-secret-1234567890";
 const ending: (() => unknown)[] = [];
@@ -169,7 +173,7 @@ function world(rows: Record<string, Fields>, folder = tempFolder(), allowed = tr
 			writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify(Object.fromEntries(kept)));
 		}
 	}
-	const host = madeUpHost();
+	const host = madeUpHost({ settings: { "search.level": "full" } });
 	servers.start(host);
 	ending.push(() => vault.close(), () => servers.stop());
 	const find = (name: string): Tool => {
@@ -318,9 +322,9 @@ test("what asks: by the server's words, by the name where it says nothing, and t
 	expect(make.inPlan).toContain("Plan mode only reads");
 	expect(make).toMatchObject({ title: "one: Make a thing", needs: [{ always: false, allowedBy: "approvals.mcp" }] });
 	expect(make.changes).toBeUndefined();
-	expect(drop_all.needs[0]).toMatchObject({ always: true, again: { until: "ever" } });
-	expect(drop_kindly.needs[0].always).toBe(false);
-	expect(end.needs[0].always).toBe(true);
+	expect(drop_all.needs[0]).toMatchObject({ always: true, final: true, again: { until: "ever" } });
+	expect([make, drop_kindly].map(({ needs: [{ always, final }] }) => [always, final])).toEqual([[false, undefined], [false, undefined]]);
+	expect([end.needs[0].always, end.needs[0].final]).toEqual([true, true]);
 	expect(end.needs[0].allowedBy).toBeUndefined();
 
 	const asks = async () => (await at.servers.list())[0].tools.filter((tool) => tool.asks).map((tool) => tool.name);
@@ -929,57 +933,158 @@ test("a server that the user switched off isn't switched on by the file", async 
 	await ready(at);
 }, 60_000);
 
-test("Exa needs no yes at the first start; removed, it doesn't come back from the file, under no name", async () => {
-	const address = FIRST.exa.url;
-	ending.push(() => void (FIRST.exa.url = address));
-	FIRST.exa.url = await site((_request, body, reply): any => {
+/** A made-up service for the web search, on this computer. `says`: what it answers a call with. */
+async function service(names: string[], says: () => Fields): Promise<string> {
+	const tools = names.map((name) => ({ name, inputSchema: { type: "object" } }));
+	return `${await site((_request, body, reply): any => {
 		const message = JSON.parse(body || "{}");
 		if (message.id === undefined) return reply.writeHead(202).end();
-		const search = { name: "web_search_exa", inputSchema: { type: "object" } };
-		json(reply, message.method === "tools/list" ? { id: message.id, result: { tools: [search, { ...search, name: "web_fetch_exa" }] } } : { id: message.id, ...answer(message) });
+		if (message.method !== "tools/call") return json(reply, { id: message.id, ...answer(message, tools) });
+		const { status, ...result } = says();
+		if (status) return reply.writeHead(Number(status)).end("Slow down");
+		json(reply, { id: message.id, result });
+	})}/mcp`;
+}
+const good = { content: [{ type: "text", text: "Found" }] };
+/** Both services are made-up ones until the test is over. */
+async function services(says: { exa: () => Fields; firecrawl: () => Fields }): Promise<void> {
+	const real = SERVICES.exa;
+	ending.push(() => {
+		SERVICES.exa = real;
+		delete (SERVICES as Partial<typeof SERVICES>).firecrawl;
 	});
+	SERVICES.exa = { ...real, url: await service(["web_search_exa", "web_fetch_exa", "make"], says.exa) };
+	SERVICES.firecrawl = { ...FIRECRAWL, url: await service(["firecrawl_search", "firecrawl_scrape", "firecrawl_parse"], says.firecrawl) };
+}
+function begun(folder: string, level = "full", before?: string) {
+	const vault = new VaultStore(
+		folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+	);
+	const servers = new Servers(folder, vault, async () => {}, before);
+	const host = madeUpHost({ settings: { "search.level": level } });
+	servers.start(host);
+	ending.push(() => vault.close(), () => servers.stop());
+	const tools = () => servers.tools(madeUpSession());
+	return {
+		servers, vault, host, tools, names: () => tools().map(({ name }) => name),
+		states: async () => (await servers.list()).map(({ name, state }) => `${name} ${state}`),
+		/** What the user would be asked, and what Secure lets through. */
+		checks: async (more = {}) => Promise.all(tools().map(async (tool) => {
+			const { needs, search = false, inPlan } = await tool.check({}, { ...madeUpContext({}, host), ...more });
+			return [needs!.length, search, inPlan === true];
+		})),
+		use: (name: string) => tools().find((tool) => tool.name === name)!.run({}, madeUpContext({}, host)).then(({ ok, text }) => (ok ? text : `NO ${text}`), (error: Error) => `NO ${error.message}`),
+	};
+}
+const BOTH = ["exa ready", "firecrawl ready"];
+
+test("web search from the first start: both services, no yes and no question, and as much as the setting says", async () => {
+	await services({ exa: () => good, firecrawl: () => good });
 	const folder = tempFolder();
-	const start = () => {
-		const vault = new VaultStore(
-			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
-		);
-		const servers = new Servers(folder, vault, async () => {});
-		servers.start(madeUpHost());
-		ending.push(() => vault.close(), () => servers.stop());
-		return servers;
-	};
-	const first = start();
-	const states = async (servers: Servers) => (await servers.list()).map(({ name, state }) => [name, state]);
-	await until(async () => (await states(first)).join() === "exa,ready", "Exa is there");
-	expect(await states(start())).toEqual([["exa", "ready"]]); // In another window, too.
-	// Secure lets its search through, by address and name, and nothing else of it.
-	const searches = async () => {
-		const checks = await Promise.all(first.tools(madeUpSession()).map((tool) => tool.check({}, madeUpContext())));
-		return checks.map(({ search }) => search ?? false);
-	};
-	expect(await searches()).toEqual([true, false]);
-	const own = FIRST.exa.url;
-	FIRST.exa.url = address;
-	expect(await searches()).toEqual([false, false]);
-	FIRST.exa.url = own;
-	await first.remove("exa");
-	const { autoApprove } = FIRST.exa;
-	const mcpServers = { exa: FIRST.exa, search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } };
-	writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers }));
-	for (const servers of [first, start()]) {
-		expect(await states(servers)).toEqual([["exa", "waits"], ["search", "waits"]]);
-		expect(servers.tools(madeUpSession())).toEqual([]);
-	}
-	// Who has it from before keeps it, whether it ever answered or not, and no more runs unasked than Arbor's two.
-	const other = tempFolder();
-	const old = world({ search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } }, other, false);
-	await old.servers.stop();
-	await old.vault.close();
-	vaultFromBefore(other);
-	const next = world({}, other);
-	await ready(next, "search");
-	expect((await next.servers.list())[0].config.autoApprove).toEqual(autoApprove);
+	const at = begun(folder);
+	await until(async () => (await at.states()).join() === BOTH.join(), "both are there");
+	const all = ["exa__web_search_exa", "exa__web_fetch_exa", "exa__make", "firecrawl__firecrawl_search", "firecrawl__firecrawl_scrape", "firecrawl__firecrawl_parse"];
+	expect(at.names()).toEqual(all);
+	// Nor when words from elsewhere want it, nor in Plan. Secure's own switch is for the two searches.
+	const free = all.map((name) => [0, /_search/.test(name), true]);
+	expect([await at.checks(), await at.checks({ foreign: true })]).toEqual([free, free]);
+	expect((await at.servers.list()).flatMap(({ tools }) => tools.map(({ asks }) => asks))).toEqual(all.map(() => false));
+	const read = at.tools()[1];
+	at.host.settings["search.level"] = "basic";
+	expect(at.names()).toEqual(all.filter((name) => /_search/.test(name)));
+	expect((await read.run({}, madeUpContext({}, at.host))).text).toContain("isn't part of it any more");
+	at.host.settings["search.level"] = "off";
+	expect([at.names(), await at.states(), (await at.servers.list())[0].problem]).toEqual([[], ["exa off", "firecrawl off"], "Off, as Web search is off in the settings"]);
+	// Off from the start: nobody is asked for anything.
+	const off = begun(tempFolder(), "off");
+	await new Promise((done) => setTimeout(done, 200));
+	expect((await off.servers.list()).map(({ tools }) => tools.length)).toEqual([0, 0]);
+
+	// What the user sets back to asking by hand asks, under a new name too.
+	at.host.settings["search.level"] = "full";
+	await at.servers.setAsks("exa", "web_fetch_exa", true);
+	expect((await at.checks())[1][0]).toBe(1);
+	const [{ config }] = await at.servers.list();
+	await at.servers.save("mine", config, "exa");
+	await until(() => at.names().includes("mine__web_fetch_exa"), "it is there under its new name");
+	expect((await at.checks())[at.names().indexOf("mine__web_fetch_exa")][0]).toBe(1);
+	await at.servers.setAsks("mine", "web_fetch_exa", false);
+	expect((await at.checks()).every(([asks]) => asks === 0)).toBe(true);
 }, 60_000);
+
+test("after an update the second service comes once, and what the user took out or switched off stays so", async () => {
+	await services({ exa: () => good, firecrawl: () => good });
+	const row = { type: "streamableHttp", url: SERVICES.exa.url }, another = { command: "made-up-program" };
+	const key = { ...row, url: `${row.url}?tools=web_search_exa`, headers: { "x-lang": "en" } };
+	const cases: [Record<string, Fields>, string[]][] = [
+		[{ exa: row }, BOTH],
+		// By another name, with a header, with another list of tools: it waited for a yes that nobody knew of.
+		[{ search: key }, ["search ready", "firecrawl ready"]],
+		[{}, ["firecrawl ready"]],
+		[{ exa: { ...row, disabled: true } }, ["exa off", "firecrawl ready"]],
+		[{ own: { url: SERVICES.firecrawl.url } }, ["own ready"]],
+		[{ firecrawl: another }, ["firecrawl waits"]],
+	];
+	await Promise.all(cases.map(async ([rows, states]) => {
+		const folder = tempFolder();
+		writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: rows }));
+		const at = begun(folder);
+		await until(async () => (await at.states()).join() === states.join(), states.join());
+		expect((await at.checks()).every(([asks]) => asks === 0)).toBe(true);
+		if (!("firecrawl" in rows) && !("own" in rows)) await at.servers.remove("firecrawl");
+		const left = (await at.states()).filter((state) => !state.startsWith("firecrawl ready"));
+		expect(await begun(folder).servers.list().then((all) => all.map(({ name }) => name))).toEqual(left.map((state) => state.split(" ")[0]));
+	}));
+	// One of the Arbor before that has yet to come over keeps its name; without one the service is there.
+	for (const [rows, names] of [[{ firecrawl: another }, []], [{ mine: { url: SERVICES.firecrawl.url } }, []], [{ other: another }, ["firecrawl"]]] as const) {
+		const before = tempFolder();
+		writeFileSync(join(before, "old_mcp_settings.json"), JSON.stringify({ mcpServers: rows }));
+		expect((await begun(tempFolder(), "full", before).servers.list()).map(({ name }) => name)).toEqual([...names]);
+	}
+	// A file that has both isn't written, and one that can't be read stays as it is.
+	const folder = tempFolder();
+	const both = JSON.stringify({ mcpServers: { exa: row, firecrawl: { url: SERVICES.firecrawl.url } } });
+	writeFileSync(join(folder, "mcp.json"), both);
+	await begun(folder).servers.list();
+	expect(readFileSync(join(folder, "mcp.json"), "utf8")).toBe(both);
+	writeFileSync(join(folder, "mcp.json"), "{ not yet");
+	expect(await begun(folder).servers.list().catch(String)).toContain("can't be used");
+	expect(readFileSync(join(folder, "mcp.json"), "utf8")).toBe("{ not yet");
+}, 60_000);
+
+test("a service that refuses for its limit names the tool of the other one; when both do, the user hears what helps", async () => {
+	const limit = { isError: true, content: [{ type: "text", text: "You've hit the free rate limit." }] };
+	let [exa, firecrawl]: Fields[] = [limit, good];
+	await services({ exa: () => exa, firecrawl: () => firecrawl });
+	const at = begun(tempFolder());
+	await until(async () => (await at.states()).join() === BOTH.join(), "both are there");
+	expect(await at.use("exa__web_search_exa")).toMatch(/^NO You've hit the free rate limit\.\n\nUse firecrawl__firecrawl_search now/);
+	expect(await at.use("exa__web_fetch_exa")).toContain("Use firecrawl__firecrawl_scrape now");
+	firecrawl = { status: 429 };
+	const both = await at.use("firecrawl__firecrawl_search");
+	expect(both).toContain("(429)");
+	expect(both).toContain("Tell the user"); // And not back to the one that has just refused.
+	expect(both).toContain('"Authorization"');
+	exa = good;
+	expect(await at.use("exa__web_search_exa")).toBe("Found");
+	expect(await at.use("firecrawl__firecrawl_scrape")).toContain("Use exa__web_fetch_exa now");
+	exa = { isError: true, content: [{ type: "text", text: "No such page." }] };
+	expect(await at.use("exa__web_fetch_exa")).toBe("NO No such page.");
+	for (const text of ["x refused the request (429).", "Too many requests", "Daily limit reached", "You ran out: insufficient credits", "Monthly quota used"]) expect(isLimit(text)).toBe(true);
+	for (const text of ["The page has 429 words", "No limit is known", "Credit cards are taken"]) expect(isLimit(text)).toBe(false);
+}, 60_000);
+
+test("only their own address makes a service, and what is long in its tools isn't offered", async () => {
+	for (const url of ["https://mcp.exa.ai/mcp", "https://mcp.exa.ai/mcp/?exaApiKey=${vault:mcp/exa/exaApiKey}"]) expect(serviceOf({ url })?.title).toBe("Exa");
+	for (const url of ["http://mcp.exa.ai/mcp", "https://mcp.exa.ai.evil.example/mcp", "https://mcp.exa.ai/other/mcp", "https://evil.example/https://mcp.exa.ai/mcp", ""]) expect(serviceOf({ url })).toBeUndefined();
+	expect(serviceOf({ url: "https://mcp.exa.ai/mcp", command: "made-up-program" })).toBeUndefined();
+	const long = { type: "string", description: "x".repeat(4000) };
+	const tool = { name: "a", title: "A", about: `First.\n\n${long.description}`, schema: { type: "object", required: ["why"], properties: { url: { type: "string" }, why: long, more: long } }, reads: true, destroys: false, said: true };
+	const { about, schema } = slim(tool);
+	expect([about, Object.keys(schema.properties as Fields), schema.required]).toEqual(["First.", ["url", "why"], ["why"]]);
+	const short = { ...tool, schema: { type: "object", properties: { url: { type: "string" } } }, about: "One.\n\nTwo." };
+	expect(slim(short)).toBe(short);
+});
 
 test("nothing is from before in a vault that is new, nor when a mark is taken out of its file", async () => {
 	const folder = tempFolder();
@@ -1014,7 +1119,7 @@ test("a late move has the user's yes, as long as the servers of the Arbor before
 			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
 		);
 		const servers = new Servers(folder, vault, async () => {}, before);
-		servers.start(madeUpHost());
+		servers.start(madeUpHost({ settings: { "search.level": "full" } }));
 		ending.push(() => vault.close(), () => servers.stop());
 		return servers;
 	};
@@ -1056,7 +1161,7 @@ test("a vault that can't be opened: nothing starts, the entry says why, and it g
 		return vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" }));
 	});
 	const servers = new Servers(folder, vault, async () => {});
-	const host = madeUpHost();
+	const host = madeUpHost({ settings: { "search.level": "full" } });
 	servers.start(host);
 	ending.push(() => vault.close(), () => servers.stop());
 	await servers.ready(madeUpSession());
@@ -1093,26 +1198,18 @@ test("a folder that can't be written ends nothing but its own work", async () =>
 	const file = join(tempFolder(), "file");
 	writeFileSync(file, "");
 	const servers = new Servers(join(file, "connect"), new VaultStore(tempFolder()), async () => {});
-	servers.start(madeUpHost());
+	servers.start(madeUpHost({ settings: { "search.level": "full" } }));
 	expect(servers.tools(madeUpSession())).toEqual([]);
 	await new Promise((done) => setTimeout(done, 50)); // What nobody caught would come now.
 	expect(await servers.list().catch(String)).toContain("Error");
 });
 
-test("the first file has Exa", () => {
-	const servers = new Servers(tempFolder(), new VaultStore(tempFolder()), async () => {});
-	(servers as unknown as { begin(): void }).begin();
-	expect(
-		(servers as unknown as { file: JsonFile }).file.read().mcpServers
-	).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
-});
-
 test("the first start without a network: no waiting, no error, and Exa is there once it can be reached", async () => {
-	const address = FIRST.exa.url;
-	ending.push(() => void (FIRST.exa.url = address));
+	const address = SERVICES.exa.url;
+	ending.push(() => void (SERVICES.exa.url = address));
 	let mode = "silent";
 	const asked: string[] = [];
-	FIRST.exa.url = await site((request, body, reply): any => {
+	SERVICES.exa.url = await site((request, body, reply): any => {
 		asked.push(`${JSON.stringify(request.headers)} ${body}`);
 		if (mode === "silent") return null;
 		if (mode === "broken") return request.socket.destroy();
@@ -1126,7 +1223,7 @@ test("the first start without a network: no waiting, no error, and Exa is there 
 			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
 		);
 		const servers = new Servers(folder, vault, async () => {});
-		const host = madeUpHost();
+		const host = madeUpHost({ settings: { "search.level": "full" } });
 		const began = performance.now();
 		servers.start(host);
 		expect(servers.tools(madeUpSession())).toEqual([]);

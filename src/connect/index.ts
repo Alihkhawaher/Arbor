@@ -6,7 +6,9 @@ import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tool
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
 import { SERVER } from "./media/offers";
+import { SEARCH } from "./mcp/search";
 import { FREE as MCP_FREE, Servers } from "./mcp/servers";
+import { PracticeShop } from "./practice";
 import { VaultStore } from "./vault/store";
 import { vaultTools } from "./vault/tools";
 
@@ -24,6 +26,7 @@ const line = (key: string, label: string, help: string, value = ""): Setting => 
 });
 
 const SETTINGS: Setting[] = [
+	SEARCH,
 	{
 		key: MCP_FREE, page: "Approvals", label: "Use MCP servers without asking", kind: { type: "switch" }, default: false,
 		help: "Their tools can do whatever the server can. Those that a server calls destructive still ask.",
@@ -55,6 +58,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const mcp = new Servers(own, vault, openLink, old && join(old.folder, "data", "settings"));
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
+	const practice = new PracticeShop(data, files, vault);
 	return {
 		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), mcp, connectors, servers: () => mcp.on(),
 		source: {
@@ -65,7 +69,8 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 			},
 			ready: async (session) => void await Promise.all([media.ready(session), mcp.ready(session)]),
 			changed: (what) => media.renew(what),
-			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...media.tools(session), ...mcp.tools(session)],
+			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...practice.tools(session), ...media.tools(session), ...mcp.tools(session)],
+			news: (session, told) => media.news(session, told),
 			prompt: async () => connectors.prompt(),
 			sessionGone: (session) => {
 				connectors.forget(session);
@@ -73,6 +78,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 			},
 			async stop() {
 				media.stop();
+				practice.stop();
 				connectors.stop();
 				await mcp.stop();
 				await vault.close();

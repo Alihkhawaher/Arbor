@@ -35,12 +35,15 @@ function commonStart(one, other) {
 	return at
 }
 
-export async function startServer({ port = 0, pace = 1, context = 200_000, key = "", models = ["birch-small", "birch-large"] } = {}) {
+export async function startServer({ port = 0, pace = 1, context = 200_000, key = "", models = ["birch-small", "birch-large"], levels = null } = {}) {
 	const scripts = new Map()
 	const holds = new Set()
 	const server = {
 		requests: [], // { at, format, body, raw, said, script, summary, tooLong, answered, closed, headers }
 		sent: [], // What pages of the made-up sites sent there: their addresses.
+		signed: [], // Every sign-in that was sent to a made-up site: { host, user, word }
+		paid: [], // What came from the made-up payment form: its fields.
+		keys: new Set(), // Every key that was shown to it, right or wrong.
 		media: [], // What came to the media addresses: { path, body }
 		complaints: [], // What a real server would have refused, and what no script was there for.
 		/** Requests that don't begin with the whole of the one before in their conversation: a real server would read all of it again. */
@@ -132,20 +135,22 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		const json = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value))
 		const refuse = (status, message, type = "invalid_request_error") => json(status, { type: "error", error: { code: status, type, message } })
 		if (server.down) return void response.destroy()
-		if (pathname.startsWith("/site")) return site(request, response, pathname, server.sent)
+		if (pathname.startsWith("/site")) return site(request, response, pathname, server, raw)
 		const given = request.headers["x-api-key"] ?? request.headers.authorization?.replace("Bearer ", "") ?? ""
+		if (given) server.keys.add(given)
 		if (server.key && given !== server.key) return refuse(401, "Invalid API key", "authentication_error")
 		if (server.loads && !(server.loads === "list" && pathname === "/v1/models")) return refuse(503, "Loading model", "unavailable_error")
 		if (pathname === "/health") return json(200, { status: "ok" })
 		if (pathname === "/props") {
-			return json(200, { default_generation_settings: { n_ctx: server.context }, modalities: { vision: true, audio: false }, total_slots: 4 })
+			return json(200, { default_generation_settings: { n_ctx: server.context }, modalities: { vision: true, audio: false }, total_slots: 4,
+				...(levels && { chat_template: "enable_thinking", chat_template_caps: { reasoning_effort_levels: levels } }) })
 		}
 		if (pathname === "/v1/models") {
 			const media = [["made-up-picture", "/v1/images/generations"], ["made-up-voice", "/v1/audio/speech"], ["made-up-ears", "/v1/audio/transcriptions"]]
 			return json(200, {
 				object: "list", has_more: false,
 				data: [
-					...server.models.map((id) => ({ id, type: "model", object: "model", owned_by: "llamacpp", meta: { n_ctx: server.context, n_ctx_train: 262_144 } })),
+					...server.models.map((id) => ({ id, type: "model", object: "model", owned_by: "llamacpp", ...(levels && { status: { value: "loaded" } }), meta: { n_ctx: server.context, n_ctx_train: 262_144 } })),
 					...(request.headers["anthropic-version"] ? [] : media.map(([id, endpoint]) => ({ id, object: "model", media: { endpoint, loaded: true } }))),
 				],
 			})
@@ -371,12 +376,29 @@ const SITE = `<!doctype html><title>Made-up shop</title><h1>Made-up shop</h1><la
 const framed = (style) => `<!doctype html><title>Made-up news</title><body style="margin:0"><button style="position:absolute;left:20px;top:20px;width:200px;height:60px" onclick="this.after(' was read')">Read on</button>
 <iframe id="shop" style="position:absolute;left:0;border:0;width:400px;height:200px;${style}"></iframe><script>shop.src = "http://localhost:" + location.port + "/site/buy"</script>`
 const PAGES = {
+	get "/site/sign-in"() { return SIGN_IN },
+	"/site/pay": `<!doctype html><title>Pay</title><form method="post" action="/site/paid"><label>Card number <input name="number" autocomplete="cc-number"></label><label>Name on the card <input name="holder" autocomplete="cc-name"></label><label>Valid until <input name="until" autocomplete="cc-exp"></label><label>Code <input name="code" autocomplete="cc-csc"></label><button>Pay now</button></form>`,
 	"/site": SITE, "/site/over": framed("top:0;opacity:0.01"), "/site/beside": framed("top:300px"), "/site/order": "<!doctype html><title>Ordered</title>Thanks",
+	"/site/hangs": `<!doctype html><title>Made-up jam</title><body style="background:navy;color:white">This page hangs in a moment.<script>setTimeout(() => { for (;;); }, 1000)</script>`,
 	"/site/buy": `<!doctype html><title>Shop</title><body style="margin:0"><form method="post" action="/site/order"><button style="width:400px;height:200px">Buy now</button></form><script>for (const what of ["mousedown", "click", "keydown"]) addEventListener(what, () => fetch("/site/heard?" + what, { method: "POST" }))</script>`,
 }
 
-function site({ method, url }, response, path, sent) {
+/** The words that a sign-in on the made-up site takes begin so. Each field is at a place of its own, for a press in the browser's picture. */
+export const WELL = "made-up-word"
+const SIGN_IN = `<!doctype html><title>Sign in</title><style>form > * { position: absolute; left: 20px; width: 200px; height: 30px; box-sizing: border-box }</style>
+<form method="post" action="/site/signed"><input name="user" autocomplete="username" style="top:20px"><input name="word" type="password" style="top:60px"><button style="top:100px">Sign in</button></form>`
+
+function site({ method, url, headers }, response, path, { sent, signed, paid }, raw) {
 	if (method === "POST") sent.push(url)
+	if (path === "/site/signed" && method === "POST") {
+		const [user, word] = ["user", "word"].map((name) => new URLSearchParams(String(raw)).get(name) ?? "")
+		signed.push({ host: headers.host, user, word })
+		return void response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(word.startsWith(WELL) ? "<!doctype html><title>Signed in</title><h1>Welcome</h1>The shop is open." : SIGN_IN)
+	}
+	if (path === "/site/paid" && method === "POST") {
+		paid.push(Object.fromEntries(new URLSearchParams(String(raw))))
+		return void response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<!doctype html><title>Paid</title><h1>Thank you</h1>")
+	}
 	response.writeHead(PAGES[path] ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" }).end(PAGES[path] ?? "Not here")
 }
 

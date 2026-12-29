@@ -1,11 +1,11 @@
 /**
  * The README's pictures, from the package in the installed VS Code: made-up sessions of a made-up hat shop, that a made-up model works on.
- * It opens a window, so only when nobody works at the computer: node arbor/whole/pictures.mjs <new.vsix> [name ...] [--hold file]
+ * Nobody sees its window, as in all these try-outs: node arbor/whole/pictures.mjs <new.vsix> [name ...] [--hold file] [--size 1400x1050] [--larger 1.3] [--light]
  * They come into `.tools/whole/readme`. Before each one all that is in sight is read, and there is none when a path or a name of this
  * computer stands there. Somebody still has to look at each before it goes anywhere.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { hostname, userInfo } from "node:os"
 import { dirname, extname, join, resolve } from "node:path"
@@ -17,12 +17,12 @@ import { Devtools, until, wait } from "./page.mjs"
 import { sound } from "./server.mjs"
 import { build, bundle, OUT, World } from "./world.mjs"
 
-const { values: options, positionals: [vsix, ...names] } = parseArgs({ allowPositionals: true, options: { hold: { type: "string" }, code: { type: "string" } } })
+const { values: options, positionals: [vsix, ...names] } = parseArgs({ allowPositionals: true, options: { hold: { type: "string" }, code: { type: "string" }, size: { type: "string", default: "1400x1050" }, larger: { type: "string", default: "1.3" }, light: { type: "boolean" } } })
 if (!vsix) throw new Error("Which package? node arbor/whole/pictures.mjs <file.vsix>")
 while (options.hold && existsSync(options.hold)) await wait(5000)
 
 /** The pictures' size, and how much larger than usual everything in them is: they are read on a phone too. */
-const [WIDTH, HEIGHT, LARGER] = [1400, 1050, 1.3]
+const [WIDTH, HEIGHT, LARGER] = [...options.size.split("x"), options.larger].map(Number)
 const FOLDER = join(OUT, "readme")
 const wanted = (name) => !names.length || names.includes(name)
 const HOUR = 3_600_000
@@ -82,17 +82,19 @@ const code = new Code(w, {
 	exe: options.code,
 	settings: {
 		"window.zoomLevel": Math.log(LARGER) / Math.log(1.2), "window.newWindowDimensions": "inherit", "window.commandCenter": false, "workbench.layoutControl.enabled": false,
-		"workbench.statusBar.visible": false, "window.menuBarVisibility": "compact", "workbench.colorTheme": "Default Dark Modern", "workbench.tips.enabled": false, "git.enabled": false,
+		"workbench.statusBar.visible": false, "window.menuBarVisibility": "compact", "workbench.colorTheme": `Default ${options.light ? "Light" : "Dark"} Modern`, "workbench.tips.enabled": false, "git.enabled": false,
 	},
 })
 let shop
 let failed = 0
 
+/** Arbor's pages that are in sight: the tabs', and the side bar's. */
+const pages = async () => [...await Promise.all((await code.inSight()).map((id) => code.pageOf(id))), await code.side()].filter((page) => page?.window)
 /** All that can be read in the window and in the pages in it. */
 async function inSight() {
 	const read = `[document.title, document.body.innerText, ...[...document.querySelectorAll("input,textarea")].filter((one) => one.checkVisibility() && one.type !== "password").map((one) => one.value)].join("\\n")`
 	const texts = [await code.window.run(read)]
-	for (const id of await code.inSight()) texts.push(await (await code.pageOf(id)).run(read))
+	for (const page of await pages()) texts.push(await page.run(read))
 	return texts.join("\n")
 }
 
@@ -100,20 +102,25 @@ async function inSight() {
 async function shot(name) {
 	// The mouse out of the way, so that no tip is open, and no message in the corner.
 	if (await code.told()) await code.command("Notifications: Clear All Notifications")
-	for (const id of await code.inSight()) {
+	for (const page of await pages()) {
 		// A page doesn't hear that the mouse has left it: it goes to an empty place of it first.
-		const { x, y } = await (await code.pageOf(id)).shift({ x: 4, y: 4 })
+		const { x, y } = await page.shift({ x: 4, y: 4 })
 		await code.window.input("Mouse", { type: "mouseMoved", x, y, button: "none" })
 	}
 	await code.window.input("Mouse", { type: "mouseMoved", x: 1, y: 1, button: "none" })
 	await wait(1200)
-	const text = await inSight()
 	const theirs = [userInfo().username, hostname(), "\\.tools", "worktree", "\\bcline", "\\b[A-Z]:[\\\\/]", "/Users/", "AppData"]
-	const found = theirs.map((one) => new RegExp(one, "i").exec(text)).filter(Boolean)
-	must(!found.length, `${name}: in sight is ${found.map(({ index }) => JSON.stringify(text.slice(Math.max(0, index - 40), index + 40))).join(", ")}`)
+	const clean = async () => {
+		const text = await inSight()
+		const found = theirs.map((one) => new RegExp(one, "i").exec(text)).filter(Boolean)
+		must(!found.length, `${name}: in sight is ${found.map(({ index }) => JSON.stringify(text.slice(Math.max(0, index - 40), index + 40))).join(", ")}`)
+	}
+	await clean()
 	must(!(await code.told()), `${name}: a message is open`)
 	const file = join(FOLDER, `${name}.png`)
 	await code.window.picture(file)
+	// Something may have opened meanwhile, such as a tip.
+	await clean().catch((error) => { rmSync(file); throw error })
 	const bytes = readFileSync(file)
 	console.log(`✓ ${name}.png, ${bytes.readUInt32BE(16)} by ${bytes.readUInt32BE(20)}, ${Math.round(statSync(file).size / 1024)} KB`)
 }
@@ -125,12 +132,7 @@ const make = async (name, work) => {
 		await code.window.picture(join(OUT, "pictures", `readme-${name}.png`)).catch(() => {})
 	})
 }
-const row = (name) => code.window.click(".sidebar [role=treeitem] .label-name", name)
-/** Opens a session's sub sessions by the arrow in front of it; its name would open the session. */
-const unfold = async (name) => {
-	const at = await code.window.run(`(() => { const row = [...document.querySelectorAll(".sidebar [role=treeitem][aria-expanded=false]")].find((one) => one.textContent.includes(${JSON.stringify(name)})); const box = row?.querySelector(".monaco-tl-twistie").getBoundingClientRect(); return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 } })()`)
-	if (at) for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await code.window.input("Mouse", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 })
-}
+const row = (name) => code.press(name)
 /** Pulls the side bar's edge until it is so wide. */
 const widen = async (width) => {
 	const { left, right, y } = await code.window.run(`(() => { const box = document.querySelector(".part.sidebar").getBoundingClientRect(); return { left: box.left, right: box.right, y: box.top + box.height / 2 } })()`)
@@ -223,7 +225,7 @@ try {
 	const { project, ages } = await past()
 	const waiting = {}
 	for (const title of ["Autumn page", "Put it online"]) waiting[title] = (await w.program.backend.create({ project: project.id, title })).id
-	for (const [name, value, label] of [["shop/payments", "made-up-secret-1", "Takes the payments"], ["shop/mail", "made-up-secret-2", "Sends the orders"], ["wool-supplier/key", "made-up-secret-3", "Asks the supplier for prices"]]) await w.program.vault.set(name, value, label)
+	for (const [name, value, label] of [["shop/payments", "made-up-secret-1", "Takes the payments"], ["shop/mail", "made-up-secret-2", "Sends the orders"], ["wool-supplier/key", "made-up-secret-3", "Asks the supplier for prices"]]) await w.program.vault.add({ name, label, kind: "key", fields: { value } })
 	await w.kill()
 	w.hands.length = 0
 	age(ages)
@@ -238,7 +240,7 @@ try {
 	writeFileSync(state, JSON.stringify(kept))
 	await code.start(w.project)
 	console.log("The window:", await code.window.run("[outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio].join(' ')"))
-	await code.window.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+	await code.bar()
 	await until("the sessions", async () => (await code.rows()).some((one) => one.includes("Autumn page")), 30_000)
 
 	// One waits for the user, and one works: its answer stays in the middle until it is let go.
@@ -258,7 +260,7 @@ try {
 	await widen(272)
 	await make("sub-sessions", async () => {
 		await only()
-		await unfold("Mend the cart")
+		await code.group("Mend the cart")
 		await row("Mend the cart")
 		await code.shows("found the change right.")
 	})
@@ -273,13 +275,20 @@ try {
 	await only()
 	await row("Autumn page")
 	const autumn = await code.tab()
+	const before = "What does an autumn page need?"
+	server.script(before, [{ say: "A warm line at the top, the three hats with their prices, and one picture. The cart can stay as it is." }])
+	await autumn.fill(WORDS.message, before)
+	await autumn.click("button", /^Send/)
+	await autumn.sees("The cart can stay as it is.")
+	await until("its end", async () => !(await autumn.has("button", /^Stop/)))
 	await autumn.fill(WORDS.message, "Write a page for the autumn hats")
-	await autumn.key("Enter")
+	// The row that was pressed may still have the keyboard.
+	await autumn.click("button", /^Send/)
 	await autumn.sees("Change this?")
 	for (let tries = 0; !server.holding() && tries < 4; tries++) await wait(700), await autumn.click("button", WORDS.allow, { most: 1000 }).catch(() => {})
 	await until("the held answer", () => server.holding())
 	await make("sessions", async () => {
-		await unfold("Mend the cart")
+		await code.group("Mend the cart")
 		await autumn.click("[role=list][aria-label=Session]")
 	})
 	server.release()

@@ -18,7 +18,7 @@ export type Hear = (session: string, method: string, params: Told) => void;
 const START = 40_000;
 const SWITCHES = [
 	"--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars",
-	"--mute-audio", "--password-store=basic", "--use-mock-keychain", "--metrics-recording-only", "--disable-sync", "--disable-extensions",
+	"--password-store=basic", "--use-mock-keychain", "--metrics-recording-only", "--disable-sync",
 	"--disable-default-apps", "--disable-component-update", "--disable-background-networking", "--disable-breakpad",
 	"--disable-search-engine-choice-screen", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
 	"--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,BackForwardCache",
@@ -68,15 +68,17 @@ export class Connection {
 		process.stderr?.on("data", (text) => (this.said = (this.said + text).slice(-2_000)));
 	}
 
-	/** Starts it. Another Arbor that uses this profile has it to itself, so the next one is tried. */
-	static async start(folder: string, more: string[] = []): Promise<Connection> {
+	/** Starts it. Another Arbor that uses this profile has it to itself, so the next one is tried. `part`: the folder of our extension; without one it takes none, and is silent. */
+	static async start(folder: string, more: string[] = [], part = ""): Promise<Connection> {
 		const exe = installed();
 		if (!exe) throw new Error("No Chrome, Edge or Chromium was found on this computer. Install one of them to use the browser.");
 		let why = "";
+		// Edge keeps all others out by the second one. Chrome would keep ours out, too.
+		const sound = !part ? ["--mute-audio", "--disable-extensions"] : ["--enable-unsafe-extension-debugging", ...(/edge/i.test(exe) ? [`--disable-extensions-except=${part}`] : [])];
 		for (const name of ["profile", "profile-2", "profile-3", "profile-4"]) {
 			const profile = join(folder, name);
 			mkdirSync(profile, { recursive: true });
-			const browser = new Connection(spawn(exe, [...SWITCHES, ...more, `--user-data-dir=${profile}`], {
+			const browser = new Connection(spawn(exe, [...SWITCHES, ...sound, ...more, `--user-data-dir=${profile}`], {
 				stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], windowsHide: true,
 			}), profile);
 			try {

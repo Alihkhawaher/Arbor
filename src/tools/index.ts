@@ -2,7 +2,9 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Files, Host, Setting, Tool, ToolSource, Workspace } from "../api";
+import {
+	type Checkpoints, type CommandRunner, type Files, type FindPrivate, type Host, OWN, type Privacy, type Setting, type Tool, type ToolSource, type Workspace,
+} from "../api";
 import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
@@ -14,6 +16,7 @@ import { Hand } from "./hand";
 import { isUnseen } from "./history";
 import { readTool } from "./read";
 import { runnerWith } from "./runner";
+import { OwnPrivacy } from "./privacy";
 import { endWorkers, findTool, searchTool } from "./search";
 import { shellFor } from "./shells";
 import { ownTrash } from "./trash";
@@ -37,6 +40,10 @@ const SETTINGS: Setting[] = [
 		help: "Keeps the project's files as they were before each message, so that you can go back to them. It needs git, and changes nothing in your repository.",
 	},
 	{
+		key: OWN.privacy, page: "Privacy", label: "Words that stay private", default: "", kind: { type: "text", lines: true },
+		help: "Names, companies, addresses, by commas or lines. Before something becomes public, Arbor looks for them, for what your vault holds, and for what looks like a key or a person's data.",
+	},
+	{
 		key: "skills.off", page: "Skills", label: "Skills that are off", default: [], kind: { type: "list" },
 		help: "By their names. A skill that is off is neither offered to the model nor listed behind \"/\".",
 	},
@@ -46,12 +53,13 @@ const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(too
 
 /** `files`: the folder of what comes with this part, its skills. `servers`: the names of the MCP servers that are on. */
 export function openTools({ data, files, servers }: { data: string; files: string; servers?: () => string[] }): { source: ToolSource; workspace: Workspace;
-	files: Files; checkpoints: Checkpoints; commands: CommandRunner } {
+	files: Files; checkpoints: Checkpoints; commands: CommandRunner; privacy: Privacy; findPrivate: FindPrivate } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const trash = ownTrash();
 	const checkpoints = new OwnCheckpoints(kept, changes, trash);
-	const commands = new Commands(checkpoints, changes);
+	const privacy = new OwnPrivacy(join(data, "privacy"));
+	const commands = new Commands(checkpoints, changes, trash, privacy);
 	let host: Host | null = null;
 	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[], servers);
 	const workspace = new OwnWorkspace(checkpoints, skills);
@@ -61,7 +69,7 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 	const source: ToolSource = {
 		settings: SETTINGS,
 		start(given) {
-			host = checkpoints.host = workspace.host = given;
+			host = checkpoints.host = workspace.host = privacy.host = given;
 			void commands.findSurvivors(given).catch(() => {}); // At the next start once more.
 		},
 		tools() {
@@ -82,7 +90,7 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 	};
 	const runner = runnerWith(shell);
-	return { source, workspace, files: new Hand(data, trash), checkpoints, commands: { shell: runner.shell, run(command, how) {
+	return { source, workspace, files: new Hand(data, trash), checkpoints, privacy, findPrivate: privacy.find, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

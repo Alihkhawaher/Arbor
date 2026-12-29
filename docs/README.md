@@ -39,7 +39,8 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
   worth minutes, so a chat's beginning stays the same byte for byte.
 - **Nothing hidden.** Every step stands in the chat, with what it did, how long it took and what it cost.
 - **Private.** Nothing is counted, nothing about the user is sent. A model provider gets the chat, a server that the user added gets what
-  is sent to it. Exa's search server, which comes along, is asked for its tools at the start and gets the program's name and version.
+  is sent to it. The two search servers that come along, Exa's and Firecrawl's, are asked for their tools at the start and get the
+  program's name and version.
 
 ## The rules of the code
 
@@ -64,15 +65,17 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `history.jsonl` | What was done in all sessions, and what the user changed ([sessions.md](sessions.md)). It stays when a session is deleted |
 | `trash/` | Deleted sessions, each as its whole folder. Nothing empties it |
 | `pasted/` | Pictures and other files that were pasted into a message box |
+| `version` | The newest Arbor that was here, so that the bell tells of each update once |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |
 | `untold.json` | What agents changed of the user's rules and shared skills in Bypass, until the user was told in the chat they write in next |
+| `bypass.json` | Which sessions the user put into Bypass, a seal for each ([asking.md](asking.md)) |
 | `oldnames.json` | Rules and skills under a name from before that the user was told of |
 | `running/` | A file for each program that runs on this folder, as a sign that it lives |
 | `hooks.json`, `hooks-allowed.json` | The user's hooks for every project, and which files of hooks they said yes to |
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
-| `extras/` | Memory, timers, schedules, the browser's profile |
+| `extras/` | Memory, timers, schedules, the bell's rows, the browser's profile and own rules |
 | `tasks/`, `tasks-earlier/` | The folders of the tasks that come along, and what the run before left |
 
 The JSON files may be edited by hand. When Arbor can't read one of them, as a comma is missing or it holds a list in place of an object, the

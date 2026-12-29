@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Args, Schedule, State, Told } from "../api";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import { claim } from "./disk";
+import { Bell } from "./notices";
 import { Timetable } from "./schedules";
 
 const MINUTE = 60_000;
@@ -169,6 +170,39 @@ test("it fails with a reason, and stays on for the next time", async () => {
 	host.list.length = 0;
 	await go("2026-12-27T08:00");
 	expect((await info()).past[0]?.why).toBe("Its project is not there any more.");
+	await stop();
+});
+
+test("however often it fails, it stays on; the bell has one row for it, until it is saved or runs well", async () => {
+	const { save, go, host, info, timetable, schedules, stop } = program();
+	const bell = new Bell(join(tempFolder(), "notices.jsonl"));
+	timetable.bell = bell.schedules;
+	const rows = async () => (await bell.notices.list({ open: true }, null)).rows.map(({ kind, title, text, count, schedule }) => [kind, title, text, count, schedule]);
+	const { start } = host;
+	host.start = () => Promise.reject(new Error("There is no folder /made-up/gone."));
+	await save({ when: "0 * * * *" });
+	for (let n = 0; n < 60; n++) expect(await go(HOUR)).toEqual([]);
+	expect(await info()).toMatchObject({ on: true, past: [{ what: "failed" }] });
+	expect((await info()).next).toBeGreaterThan(0);
+	expect(await rows()).toEqual([["schedule", "Mail", "There is no folder /made-up/gone.", 60, "a"]]);
+	// That a session begins says nothing yet of how it ends.
+	host.start = start;
+	expect((await go(HOUR)).length).toBe(1);
+	expect((await rows()).length).toBe(1);
+	const [session] = host.list;
+	bell.heard({ type: "session", info: { ...session, state: "working" } });
+	bell.heard({ type: "session", info: { ...session, state: "idle", ended: 5, turn: 90_000 } });
+	expect(await rows()).toEqual([["done", "Mail", "Finished after 2 min", 1, "a"]]);
+	// Another one begins at one: saved or removed, it is dealt with.
+	host.start = () => Promise.reject(new Error("No model is set up."));
+	host.list.length = 0;
+	await go(HOUR);
+	expect((await rows())[0]).toEqual(["schedule", "Mail", "No model is set up.", 1, "a"]);
+	await save({ when: "30 * * * *" });
+	expect((await rows()).length).toBe(1);
+	await go(HOUR);
+	await schedules.remove("a");
+	expect((await rows()).map(([kind]) => kind)).toEqual(["done"]);
 	await stop();
 });
 

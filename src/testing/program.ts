@@ -1,5 +1,5 @@
 import {
-	type Answer, type Ask, applyChange, type Change, type Chat, type Event, type Item, type Message, type Program, type SessionInfo, type ToolItem, type Usage,
+	type Answer, type Ask, applyChange, type Change, type Chat, type Event, type Item, type Message, type Privacy, type Private, type Program, type SessionInfo, type ToolItem, type Usage,
 } from "../api";
 import { madeUpSession } from "./host";
 import { MODEL, PROVIDER } from "./models";
@@ -29,6 +29,12 @@ export interface MadeUpProgram extends Omit<Program, "shell"> {
 	tell(event: Event): void;
 }
 
+export const FOUND: Private[] = [
+	{ mark: "a1", what: "the password of “Shop”", place: "src/shop.ts, line 12 (commit a1b2c3d)", path: "/made-up/src/shop.ts", line: 12 },
+	...["b2c3d4e", "c3d4e5f", "d4e5f6a", "e5f6a7b"].map((commit) => ({ mark: "a1", what: "the password of “Shop”", place: `src/shop.ts, line 12 (commit ${commit})`, path: "/made-up/src/shop.ts", line: 12 })),
+	{ mark: "b2", what: "a mail address", place: "the message of commit a1b2c3d", path: null, line: 0 },
+];
+export const madeUpPrivacy: Privacy = { look: async () => ({ found: FOUND, more: 0, remotes: ["origin"] }), fine: async () => {}, takeOut: async () => "REMOVED stands there now." };
 const MADE_UP_USAGE: Usage = {
 	model: { provider: PROVIDER.id, model: MODEL.id }, at: 0, prompt: 1000, cached: 900, written: 50, readSpeed: 1000, writeSpeed: 50, measured: false,
 	firstPiece: 1, time: 2, drafted: 0, draftsKept: 0, cost: null,
@@ -169,13 +175,14 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			chatFile: async (id: string, as: "markdown" | "html" | "text") => ({
 				name: `${infoOf(id).title || "Session"}.${{ markdown: "md", html: "html", text: "txt" }[as]}`, text: `# ${infoOf(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}`,
 			}),
-			context: async () => ({ window: 32_000, compactAt: 28_000, least: 0, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
+			context: async () => ({ window: 32_000, compactAt: 28_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
 			stats: async () => [MADE_UP_USAGE],
 			providers: async () => providers,
 			models: async () => [MODEL],
 		}),
 		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
 		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"), history: service("history"), files: service("files"),
+		notices: service("notices", { list: async () => ({ rows: [], more: false, fresh: 0 }), seen: async () => {} }), privacy: service("privacy", madeUpPrivacy),
 	};
 	return program;
 }

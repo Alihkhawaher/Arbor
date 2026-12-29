@@ -77,13 +77,13 @@ export class Rules {
 			},
 			required: ["old_string", "new_string"], additionalProperties: false,
 		},
-		check: ({ old_string, new_string }, { outside }) => {
+		check: ({ old_string, new_string }, { outside, session }) => {
 			const now = plain(this.core.setting(RULES));
 			const why = "Changes your rules, which every new session follows";
 			return {
 				title: "Change your rules", detail: diffOf(now, edited(now, plain(old_string), plain(new_string))).text, detailKind: "diff",
 				inPlan: "The user's rules aren't changed while you plan.",
-				needs: [outside ? { why: `${why}. ${FROM_OUTSIDE}`, always: true } : { why }],
+				needs: [outside && session.asking !== "bypass" ? { why: `${why}. ${FROM_OUTSIDE}`, always: true } : { why }],
 			};
 		},
 		run: async ({ old_string, new_string }, { did }) => {

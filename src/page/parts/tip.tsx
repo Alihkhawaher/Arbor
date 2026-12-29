@@ -25,11 +25,12 @@ export function Tips() {
 			setOn(null);
 			const text = at?.getAttribute("data-tip");
 			if (at && text && isNeeded(at, text)) {
-				timer = setTimeout(() => at.isConnected && setOn({ at, text }), wait);
+				timer = setTimeout(() => at.isConnected && setOn({ at, text: at.getAttribute("data-tip") ?? text }), wait);
 			}
 		};
 		const over = (event: Event) => show(event.target, WAIT);
-		const focus = (event: Event) => (event.target as Element).matches(":focus-visible") && show(event.target, 0);
+		// What can be typed or dragged has its words beside it, and its Esc is for what it stands in.
+		const focus = (event: Event) => (event.target as Element).matches(":focus-visible:not(input)") && show(event.target, 0);
 		const hide = (event: Event) => {
 			if (!(event instanceof KeyboardEvent) || event.key === "Escape") {
 				// It is all that this Esc closes.
@@ -57,6 +58,16 @@ export function Tips() {
 			}
 		};
 	}, []);
+	// What it is about can change while it is there, as the name of a session does.
+	useEffect(() => {
+		if (!on) return;
+		const watch = new MutationObserver(() => {
+			const text = on.at.getAttribute("data-tip");
+			setOn(text ? { at: on.at, text } : null);
+		});
+		watch.observe(on.at, { attributeFilter: ["data-tip"] });
+		return () => watch.disconnect();
+	}, [on]);
 	return (
 		on && (
 			<Float at={on.at} className="tip" role="tooltip">

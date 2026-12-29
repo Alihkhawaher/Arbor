@@ -58,7 +58,7 @@ test("the same as HTML and as text, and what somebody wrote is no part of either
 	expect(html.text).toContain("<title>&lt;/title&gt;&lt;script&gt;&amp;</title>");
 	expect(html.text).toContain("<summary dir=\"auto\">Read &lt;/summary&gt;&lt;img src=x&gt; (failed)</summary>");
 	expect(html.text).toContain('<h3>Big &lt;b&gt;</h3>\n<p><a href="https://a.example/s.png">shelf</a> a.ts (src/a.ts) go (javascript:alert(1))</p>\n<p><a href="https://a.example/">b</a></p>');
-	expect(html.text).toContain('<div class="said">\n<p>Look &lt;i&gt;<br>  **here**</p>\n</div>');
+	expect(html.text).toContain('<div class="said">\n<p>Look &lt;i&gt;<br>  <strong>here</strong></p>\n</div>');
 	expect(html.text).toContain('<p dir="rtl">مرحبا</p>');
 
 	// As text only the file's own lines begin at the edge.

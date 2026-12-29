@@ -126,7 +126,7 @@ export function wrap(spans: Span[], width: number, hang = 0): Span[][] {
 }
 
 /** Bold and code within a line of Markdown. What is not closed holds until the line's end, so a row that is out stays right. */
-function inline(line: string, base: Style): Span[] {
+export function inline(line: string, base: Style): Span[] {
 	const spans: Span[] = [];
 	let bold = false;
 	let code = false;

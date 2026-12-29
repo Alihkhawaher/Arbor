@@ -136,6 +136,18 @@ inBrowser("a card of the vault", () => {
 		expect(await hand.refused("act", { action: "fill" })).toEqual([`Fills in the card "My blue" on shop.example:${web.port}, in a form that goes to ${web.at("", "news.example")}`]);
 	}, 60_000);
 
+	test("a card for a form that goes elsewhere asks in Bypass once: here, or by the vault's own switch", async () => {
+		await open("/away");
+		const needs = async () => (await hand.tools.tools.find(({ name }) => name === "browser_act")!.check({ action: "fill" }, hand.context("one", { asking: "bypass" }))).needs;
+		expect(await needs()).toMatchObject([{ always: true, final: true }]);
+		const { fits } = secrets;
+		secrets.fits = async (at) => (await fits(at)).map((one) => ({ ...one, asks: true as const }));
+		const asked = await needs();
+		secrets.fits = fits;
+		expect(asked).toMatchObject([{ always: true }]);
+		expect(asked?.[0].final).toBeUndefined();
+	}, 60_000);
+
 	test("several cards are told apart, a sign-in beside it stays one, and Secure has neither", async () => {
 		cards.red = BLUE;
 		await open("/plain");

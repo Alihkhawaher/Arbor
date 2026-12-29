@@ -30,16 +30,24 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
   sealed as it is. That is looked at once in the life of a vault, at the first start, and never in a vault that is new. The servers of the
   Arbor before this one count too when they are brought over: within a quarter of an hour, or later if its file is still as it was at the
   first start.
-- When the vault can't be opened, no server but Exa's starts, and the page says so, with the reason.
+- When the vault can't be opened, no server but the two for the web search starts, and the page says so, with the reason.
 - **The list of tools is kept.** A chat has the same tools before a server is up, and a server starts when it is first called. One
   that has ended is started again.
-- A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan
-  mode only the first kind runs.
+- *Runs without asking* stands beside each tool. Until the user switches it, a tool's own word decides: `readOnlyHint` runs,
+  `destructiveHint` always asks, the others ask in Auto. In Plan mode only the first kind runs.
 - Pictures and other files that tools give are kept with the session, and go when it is deleted.
-- **Exa's web search** is there from the start, as it needs no key. Its server is asked for its tools at the very first start, before the
-  user does anything (the owner, 2026-12-23), so that the first chat has a web search. It gets the program's name and version, no more.
-  Without a network that costs no time and shows no error. Whoever removes it doesn't get it again, and an entry with its address that
-  comes into the file later waits like any other.
+- **Web search from the first start.** Two services come along that need no account and no key: Exa and Firecrawl. They are asked for their
+  tools at the very first start, before the user does anything, so that the first chat has a web search. They get the program's name and
+  version, no more. Without a network that costs no time and shows no error.
+  - **One setting says how much, *Web search*:** *Off*, no search tools; *Basic*, searching; *Full*, searching and reading pages, with every
+    tool of the two. *Full* is chosen from the start.
+  - **Nothing of it asks**, in Auto and Plan neither, and no entry of theirs waits for a yes, whatever it is called and whatever stands in it
+    besides: Arbor knows them by their address. Whoever wants a question before a tool switches its *Runs without asking* off.
+  - **A new Arbor brings one that is new, once**, into the list that is there. What the user took out or switched off stays so. Who took
+    out Exa has Firecrawl, until that is taken out, too.
+  - **When one refuses for the limit of what is free**, or can't be reached, the model reads which tool of the other does the same. When both
+    do, it reads what to tell the user: that it works again later, or with a free key in the entry's headers.
+  - Firecrawl's own words for its tools are long, 5000 tokens in every request. Arbor offers the first paragraph and the short arguments.
 
 ## Connectors
 
@@ -51,14 +59,14 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 - **Five tools, however many connectors there are**: find, guide, read, act, test. A hundred connectors cost a chat nothing until it
   looks for one.
 - **The guide comes by itself.** Nobody reads a file of rules in time. So the first change through a connector in a session gives
-  back its guide and does nothing, the first look brings what to watch for, and a call that fails brings the action's guide.
+  back its guide and does nothing, which the row says ("Read how … works"). The first look brings what to watch for, and a call that fails brings the action's guide.
 - **Nothing runs before its tests pass**, for the files as they are now. Code from anywhere else (`node_modules`, another connector, a
   link out of the folder) isn't loaded, as nobody would notice its change. Not covered is what a connector's code does by itself: a
   file that it reads and runs as code, or another program that it starts.
 - **What models wrote stays theirs.** A new session is told what connectors there are, with the notes in `connectors/RULES.md`, as
   notes of earlier sessions. What the user wants of connectors belongs in the user's rules.
 - **Guards** hold an action back: always, until other actions ran in the same session, or until its own check says yes. Arbor
-  remembers the strictest guard it has seen. An action that lost a part of it asks the user until they agree.
+  remembers the strictest guard it has seen. An action that lost a part of it asks the user until they agree, but in Bypass.
 - An action that only reads asks when an address among its arguments leads into the user's own network, as the web tool does.
 - Each call has a process and a time limit of its own.
 
@@ -112,6 +120,8 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.
+- Before something becomes public, and before a question goes to an adviser, Arbor looks whether a value of the vault is in it
+  ([tools.md](tools.md#before-something-becomes-public)). That happens inside Arbor alone, and what is told is the entry's label and the place.
 - To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video
@@ -127,6 +137,14 @@ isn't the session's own. One that doesn't answer holds up neither the others nor
 - `generate_image`, `edit_image`, `generate_speech`, `transcribe_audio`, `generate_video` and `list_media_models` are there when one
   of these servers has a model for them. What is made is saved in the folder `media` of the project, never over a file that is there, and
   shown or played in the chat.
+- **The tools name the models** that do their work, by their names alone. A chat keeps the words that it began with, so that its beginning
+  stays the same for the server's cache. When there are other models by its next message, or it goes on with a model of another server, the
+  model reads that behind the message: which there are now for the tools it has.
+- **A kind of work can be turned off at the server** while it runs. It answers 501 then. That isn't tried again: its words stand in the
+  chat, and before the next request to that server its list is read anew. What is on again works at once.
+- **`show_media` shows files to the user**: pictures, videos, sounds and PDFs of this computer, one or several, with a caption. They stand
+  large in the chat, to look at or to play. The model gets their names and nothing of what is in them. So nothing asks, but a file on
+  another computer; in Secure it is for the project's files. In the terminal the caption and the paths stand in the row.
 - `read_media` shows the model a picture, a video or a sound. One that takes no videos gets pictures from it at even times. One that
   takes no pictures can have another model look and tell.
 - Videos, most sounds and large pictures need ffmpeg, which the user installs.

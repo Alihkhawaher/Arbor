@@ -9,7 +9,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 
 | | |
 |---|---|
-| **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. |
+| **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. Code within a line has its own ink on a ground of it (`--inline`), so that it is seen at first glance. |
 | **Contrast** | All text has at least 4.5 : 1, in every theme: `look.ts` moves a colour that has less. A new text colour, or a new ground under text, goes into its table. |
 | **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline. |
 | **Keyboard** | What has it has a frame, and nothing in it covers the frame. In VS Code it has VS Code's own colour for it. |
@@ -57,7 +57,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
 - **A time** is typed into the browser's own field, which shows it as the system does; under it stands in words how Arbor reads it.
-- **Tips** are for icons and keys, and for words that are cut: where the same words can be read in full, none comes. What one has to know stands on the page.
+- **Tips** are for icons and keys, and for words that are cut: where the same words can be read in full, none comes. What one has to know stands on the page. A field or a grip that has the keyboard shows none: its Esc is for what it stands in.
 - **A `Choice`** with `groups` shows each of them, with a word on one that has nothing; a big one opens in place. What can't be used any more is said at the choice (`wrong`).
 - **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
   shows none while something is written in the message box. Enter allows nothing that is folded or out of sight: the first press opens and brings it, the button too.

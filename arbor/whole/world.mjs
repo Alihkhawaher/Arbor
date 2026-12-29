@@ -76,6 +76,7 @@ export class World {
 		// Arbor comes with a web search, a real service, and asks it for its tools at the first start. Nothing here may reach one.
 		mkdirSync(join(this.data, "connect"), { recursive: true })
 		writeFileSync(join(this.data, "connect/mcp.json"), '{ "mcpServers": {} }')
+		writeFileSync(join(this.data, "connect/mcp-kept.json"), '{ "/brought": ["exa", "firecrawl"] }')
 		for (const [file, text] of Object.entries(PROJECT)) this.write(file, text)
 		this.git("init", "-q", "-b", "main")
 		this.git("add", ".")
@@ -98,11 +99,12 @@ export class World {
 		return existsSync(join(this.project, file)) ? readFileSync(join(this.project, file), "utf8") : null
 	}
 
+	/** The home lies in this repository, and would have none around it on a user's computer: git doesn't look above it. */
 	env() {
 		const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ARBOR|CLINE|ANTHROPIC|OPENAI|CLAUDE|OPENROUTER|GEMINI|GOOGLE|AWS|VSCODE|ELECTRON)_?/i.test(name)))
 		const roaming = { APPDATA: join(this.home, "AppData/Roaming"), LOCALAPPDATA: join(this.home, "AppData/Local") }
 		const temp = join(this.home, "AppData/Local/Temp")
-		return { ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1" }
+		return { ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1", GIT_CEILING_DIRECTORIES: this.home }
 	}
 
 	/** Starts the program and connects to it. */
@@ -211,7 +213,7 @@ export class World {
 		const path = join(this.project, file)
 		const script = `$bin = (New-Object -ComObject Shell.Application).NameSpace(10); $n = 0
 			foreach ($one in @($bin.Items())) { if ((Join-Path $one.ExtendedProperty('System.Recycle.DeletedFrom') $one.Name) -eq '${path}') { Remove-Item -LiteralPath $one.Path -Force; $n++ } }; $n`
-		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true }))
+		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 60_000, windowsHide: true }))
 	}
 
 	/** What is wrong with the list of MCP servers, if anything: each has to be one of ours, or an address that leads nowhere. */

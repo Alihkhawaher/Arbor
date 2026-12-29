@@ -1,6 +1,6 @@
 /** The settings: drawn from the table of all parts, with the lists that are more than a value between them. */
 
-import type { Setting as Line, SettingValue } from "../../api";
+import { type BrowserRule, OWN, type Setting as Line, type SettingValue } from "../../api";
 import { RotateCcw, Search, X } from "../../view/icons";
 import { Finder } from "../../view/search";
 import { formOf, keepForm } from "../kept";
@@ -12,15 +12,17 @@ import { Empty } from "../parts/mark";
 import { List, Row } from "../parts/row";
 import { Sure } from "../parts/sheet";
 import { arbor, go, run, useAsked } from "../program";
+import { seen } from "../say";
 import { withCode } from "../session/items";
 import { ShowsControl, SHOWS } from "../session/shows";
 import { type Child, useEffect, useMemo, useRef, useState } from "../view";
 import { McpServers } from "./mcp";
 import { Providers } from "./providers";
+import { USUAL_FOLDER } from "./start";
 
 /** What stands on a page besides the values, over them or under them. */
 const MORE: Record<string, { over?: () => Child; under?: () => Child }> = {
-	Models: { over: Providers }, Approvals: { under: Allowed }, "MCP servers": { over: McpServers },
+	Models: { over: Providers }, Approvals: { under: Allowed }, "MCP servers": { over: McpServers }, Browser: { under: Rules },
 };
 
 export function SettingsScreen({ at }: { at: string }) {
@@ -181,7 +183,7 @@ function Control({ id, line: { key, kind, label }, value, set, typed, onType }: 
 		case "folder":
 			return (
 				<div className="amount">
-					{text(String(value), (path) => path.trim(), { mono: true })}
+					{text(String(value), (path) => path.trim(), { mono: true, ...(key === OWN.folder && { placeholder: USUAL_FOLDER }) })}
 					<Button onPress={() => void run(arbor.shell.pickFolder().then((path) => (path ? (onType(null), set(path)) : null)))}>Choose</Button>
 				</div>
 			);
@@ -207,6 +209,36 @@ function Allowed() {
 					<span className="cut">{withCode(label)}</span>
 					<span className="quiet cut end">{folder ?? "Everywhere"}</span>
 					<IconButton icon={<X size={14} />} label={`Ask again: ${label.replace(/`/g, "")}`} onPress={() => void run(arbor.backend.forbid(key, folder))} />
+				</div>
+			))}
+		</section>
+	);
+}
+
+/** What the browser leaves out besides its lists: the user's rules and those of the agents, to add and to take away. */
+function Rules() {
+	const [rules = [], again] = useAsked(() => arbor.browser.rules(), [], "browser");
+	const [typed, setTyped] = useState("");
+	const [wrong, setWrong] = useState("");
+	const add = () => {
+		if (!typed.trim()) return;
+		// What is wrong with a rule stands under it, not over the page.
+		arbor.browser.addRule(typed.trim(), "").then(() => (setTyped(""), again()), (error) => setWrong(error instanceof Error ? error.message : String(error)));
+	};
+	const from = ({ by, site }: BrowserRule) => `${by === "user" ? "You" : "An agent"}${site && `, on ${seen(site)}`}`;
+	return (
+		<section aria-label="Browser rules">
+			<h2>Browser rules</h2>
+			<p className="quiet">Yours and those that agents added, beside the lists that come along. <code>||ads.example^</code> leaves a site out, <code>@@||cdn.example^</code> lets one in, <code>shop.example##.banner</code> hides a part of a page.</p>
+			<div className="add-line">
+				<Field value={typed} onChange={(text) => (setTyped(text), setWrong(""))} label="Another rule" placeholder="Another rule" mono wrong={wrong || undefined} onEnter={add} />
+				<Button disabled={!typed.trim()} onPress={add}>Add</Button>
+			</div>
+			{rules.map((rule) => (
+				<div className="line-row" key={rule.id}>
+					<code className="cut" data-tip={seen(rule.text)}>{seen(rule.text)}</code>
+					<span className="quiet cut end">{from(rule)}</span>
+					<IconButton icon={<X size={14} />} label={`Take away: ${seen(rule.text)}`} onPress={() => void run(arbor.browser.removeRule(rule.id).then(again))} />
 				</div>
 			))}
 		</section>

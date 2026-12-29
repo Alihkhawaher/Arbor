@@ -11,6 +11,7 @@ import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUs
 import { asksIn, CARD_ASKS, type Entry, fieldsAfter, isHidden, isSafe, KEY_ASKS, KINDS, labelOf, mayAsk, nameFor, openOf, ownerOf, siteOf } from "./entries";
 import { hider, toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
+import { standsWith } from "./stands";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
 export interface OldVault { file: string; key(): Promise<string | undefined> }
@@ -24,6 +25,7 @@ const NOT_ANYBODYS = /^(provider|mcp|arbor)\/|\/sign-in$/;
 const FILLED = ["user", "password"]; // What the browser fills in of a sign-in,
 const CARD = ["number", "holder", "until", "code"]; // and of a card.
 const LOG_LINES = 20_000;
+const SOUGHT = 10_000;
 const PAGE = 200;
 const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
 const CHECK = "arbor-vault";
@@ -200,7 +202,8 @@ export class VaultStore implements Secrets {
 	}
 
 	/** Makes one that is no key, or changes it: then `next` gets it as it is, while no other window changes it. */
-	private async keep(name: string, who: string, next: Entry | ((entry: Entry) => Entry)): Promise<void> {
+	/** An entry that isn't a key. A function: it is there, and this is what becomes of it. */
+	async keep(name: string, who: string, next: Entry | ((entry: Entry) => Entry)): Promise<void> {
 		const { db, key } = await this.ready();
 		alone(db, () => {
 			const before = this.entry(db, key, name);
@@ -231,8 +234,31 @@ export class VaultStore implements Secrets {
 		});
 	}
 
-	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry: { label, kind, fields } }) => (
-		{ name, label, kind, fields: (kind === "card" ? CARD : FILLED).filter((field) => fields[field]) }
+	/** What to look for, for a few seconds: a history is looked through piece by piece. */
+	private sought: { at: number; find: Promise<ReturnType<typeof standsWith>> } | null = null;
+	standsIn: Secrets["standsIn"] = async (text, names = false) => {
+		if (!this.sought || Date.now() - this.sought.at > SOUGHT) {
+			const find = this.ready().then(({ db, key }) => standsWith([
+				...(db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[]).map((row) => () => (
+					{ kind: "key" as const, label: String(row.label || labelOf(String(row.name))), fields: { value: this.keyIn(key, String(row.name), row).value } })),
+				...db.prepare("SELECT name FROM entries").all().map(({ name }) => () => this.entry(db, key, String(name))!),
+			].flatMap((read) => {
+				try {
+					return [read()];
+				} catch {
+					return []; // It is damaged: its page says so.
+				}
+			})));
+			const sought = (this.sought = { at: Date.now(), find });
+			const forget = () => void (this.sought === sought && (this.sought = null));
+			find.catch(forget);
+			setTimeout(forget, SOUGHT).unref();
+		}
+		return (await this.sought.find)(text, names);
+	};
+
+	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry }) => (
+		{ name, label: entry.label, kind: entry.kind, fields: (entry.kind === "card" ? CARD : FILLED).filter((field) => entry.fields[field]), ...(asksIn(entry) && { asks: true as const }) }
 	));
 
 	async take(context: ToolContext, use: Use): Promise<Record<string, string>> {
@@ -332,9 +358,9 @@ export class VaultStore implements Secrets {
 		};
 	}
 
-	/** Does this once in the life of the vault, and says when that was. Its name stands in `ONCE`. */
+	/** Does this once in the life of the vault, and says when that was. Its name stands in `ONCE`, but for a Bypass that the user took back. */
 	async once(name: string, work: () => Promise<void>): Promise<number> {
-		if (!ONCE.includes(name)) throw new Error(`"${name}" doesn't stand in ONCE.`);
+		if (!ONCE.includes(name) && !name.startsWith("bypass ")) throw new Error(`"${name}" doesn't stand in ONCE.`);
 		const { db, key } = await this.ready();
 		if (!marksOf(db, key)[name]) {
 			// Arbor 5.0.7 had it in a row of its own.
@@ -450,6 +476,7 @@ export class VaultStore implements Secrets {
 	}
 
 	private write(db: DatabaseSync, name: string, did: string, who: string, session: string | null, to = ""): void {
+		if (/^(?:added|changed|removed)$/.test(did)) this.sought = null;
 		const now = Date.now();
 		if (did === "read" || did === "missing") {
 			const same = db.prepare("SELECT 1 FROM log WHERE name = ? AND did = ? AND who = ? AND session IS ? AND place = ? AND at > ? LIMIT 1");

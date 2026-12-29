@@ -1,6 +1,6 @@
 /** The menu of a file's name, wherever it stands in the chat: what carries `data-file` has it. */
 
-import { type Files, openFile, partsOfName } from "../files";
+import { type Files, kindOf, openFile, partsOfName } from "../files";
 import type { Place } from "../parts/float";
 import { Menu } from "../parts/menu";
 import { arbor, run } from "../program";
@@ -12,8 +12,11 @@ import { type Child, type Happening, useState } from "../view";
 export const showIn = (path: string): string =>
 	/^([a-z]:|[\\/]{2})/i.test(path) ? "Show in Windows Explorer" : /^\/(Users|Volumes|Applications)\//.test(path) ? "Show in Finder" : "Show in its folder";
 
+/** What is looked at or listened to is answered as a whole; of any other file a piece is marked. */
+const isSeenOrHeard = (path: string) => Boolean(kindOf(path)) || /\.html?$/i.test(path);
+
 /** `open` goes to onContextMenuCapture, before the menus of messages; `menu` anywhere beside it. */
-export function useFileMenu(files: Files): { open: (event: Happening<MouseEvent>) => void; menu: Child } {
+export function useFileMenu(files: Files, onReply?: (quote: string, file: string) => void): { open: (event: Happening<MouseEvent>) => void; menu: Child } {
 	const [on, setOn] = useState<{ at: Place; name: string; path: string | null } | null>(null);
 	const open = (event: Happening<MouseEvent>) => {
 		const target = event.target as Element;
@@ -35,6 +38,7 @@ export function useFileMenu(files: Files): { open: (event: Happening<MouseEvent>
 				at={at} label={`The file ${nameOf(bare)}`} onClose={() => setOn(null)}
 				items={[
 					{ label: "Open", detail: path === null ? "It isn't there now" : undefined, disabled: path === null, onPick: () => openFile(`${path}${line}`) },
+					path !== null && onReply && isSeenOrHeard(path) && { label: "Reply", onPick: () => onReply(path, path) },
 					path !== null && { label: showIn(path), onPick: () => void run(arbor.shell.showFile(path)) },
 					"-",
 					{ label: "Copy the path", onPick: () => void run(copyPlain(path ?? bare)) },

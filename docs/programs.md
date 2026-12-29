@@ -27,7 +27,9 @@ One page and one engine, put together in two ways. Both work on the same folder,
   A click on one asks first and names the whole path. The user's own folders there, a session's, a project's or one that is open, work
   like any other. On Linux and macOS a path never leads there by its name.
 - **A chat is saved as a file** where VS Code's own box says, whole or not at all.
-- **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
+- **The first start** opens a short walkthrough around the example. The page *Connect your model* needs two things, a server and one of its
+  models. Web search (*Off*, *Basic* or *Full*, *Full* at first) and the folder for new sessions stand below them, chosen already; both are in
+  the settings, too, as is the adviser's model, one for all sessions. Who had an Arbor before version 5 finds its sessions, projects,
   providers, MCP servers, connectors, schedules and secrets here; the old files stay where they are, unchanged. One message says what
   came, what stayed behind and why.
 - **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at
@@ -49,6 +51,17 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 - **One thing that scrolls:** New session, Schedules, Browser, Files and History, then the projects with their sessions. The field that
   finds a session stays above it, and the small icons stay under it: settings, vault, connectors, session memory, use of models.
+- **The bell** beside that field has the number of what is new: a session that finished, failed or waits for you, a schedule that failed. The
+  newest is on top; the same thing again and again is one row that says how often, and since when. A press goes to the session or the
+  schedules. Once the list was open, or the session itself in front, the number is gone; a row leaves the list when there is
+  nothing to do about it any more. It makes no sound and opens no window, in VS Code neither.
+- **The version** at the end of the small icons leads to *What's new*: a short list for each version with New, Better and Fixed, which comes with
+  the package and needs no internet. After an update the bell has one row that leads there, once; a new user gets none. *Arbor: What's New* in VS
+  Code and `arbor news` in the terminal show the same. A package whose version has no line there can't be made.
+- **The guide** opens with *Read the guide*, on the page *Connect your model* and on *What's new*, or as *Arbor: Read the Guide* in VS Code. It comes
+  with the package, so it can be read before there is a model.
+- **All notifications** (*See all*, or *Arbor: Notifications* in VS Code) stand on a page of their own, by day, with those that are settled. Words, the
+  kind, the project, the time and *New* narrow them. The terminal has no bell: it shows one session, and that says all of it itself.
 - **Under Schedules** stand four at most: those that run now, then the next ones with their times. The arrow folds them.
 - **Under Projects** a line says how many sessions wait for you and how many work. A press goes to the one; of several it lists what each
   wants, the longest wait on top.
@@ -84,6 +97,7 @@ browser works once, but on Linux and macOS they can see it for a moment, and be 
 
 - **`arbor`** is a session in the current folder: text, steps, questions with keys to answer them, and commands that begin with `/`
   (`/help` names them). It writes line by line, so scrolling, selecting and copying stay the terminal's own.
+- `/private` looks for private things in the folder's repository ([tools.md](tools.md#before-something-becomes-public)). Enter changes nothing.
 - `/jobs` stops what runs beside the session. A timer whose file Arbor didn't write is shown there whole, to be allowed or taken away; Enter
   alone allows nothing.
 - **`arbor -p "..."`** is one turn for scripts: the answer on the standard output, everything else on the error output. A pipe is
@@ -91,6 +105,7 @@ browser works once, but on Linux and macOS they can see it for a moment, and be 
   guard is held back or fails ([hooks](hooks.md)) is refused all the same. The number it ends with says how it went; `--json` gives
   every step.
 - **`arbor sessions`**, **`arbor providers`** list them.
+- **`arbor news`** says what is new in each version, the newest at the end.
 - **`arbor save <session> [file]`** writes a session's chat as a file, by its ending as HTML (`.html`), as text (`.txt`) or in Markdown.
   Without a name it is Markdown, in this folder under the session's name. It never takes the place of a file that is there.
 

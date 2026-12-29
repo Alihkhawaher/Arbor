@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Provider, type Server, type SessionInfo, type Stayed } from "../api";
-import { madeUpModels, madeUpSeals, MODEL, PROVIDER } from "../testing";
+import { madeUpModels, madeUpSeals, MODEL, PROVIDER, tempFolder } from "../testing";
 import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
+import { tellNews } from "./news";
+import { GUIDE, NEWS } from "./texts";
 
 afterEach(end);
 
@@ -70,7 +72,7 @@ test("a sub session may do no more than the one that starts it", async () => {
 	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
 });
 
-test("a session started in a foreign turn asks for everything, and its messages make others foreign", async () => {
+test("a session that is started on a page's words may do the same as the one that starts it", async () => {
 	const turn = (request: ModelRequest) => ({ text: words(request).includes("Sub task") ? "Sub." : "Main." });
 	const it = await kit([{ text: "Hello." }, begin({ message: "Sub task" }), turn, turn, turn]);
 	const id = await it.start("Hello", { asking: "bypass" });
@@ -78,8 +80,45 @@ test("a session started in a foreign turn asks for everything, and its messages 
 	await it.host.send(id, { text: "Start one", files: [] }, { by: "elsewhere", name: "a page" });
 	await until(async () => (await it.backend.sessions()).length === 2);
 	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
-	expect(sub?.asking).toBe("auto");
+	expect(sub?.asking).toBe("bypass");
 	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	const made = await it.host.start({ parent: id }, { text: "Sub task", files: [] }, { by: "elsewhere", name: "a page" });
+	expect(made.asking).toBe("auto");
+	await it.rests(made.id);
+});
+
+test("a session starts and tells only what may do no more than itself, but always the one that started it", async () => {
+	const start = (permission?: string) => ({ name: "start_session", args: { message: "Sub task", ...(permission && { permission }) } });
+	const send = (session: string) => ({ name: "send_to_session", args: { session, message: "Hi" } });
+	const ORDER = ["secure", "auto", "bypass"] as const;
+	for (const asking of ORDER) {
+		let calls: { name: string; args: object }[] = [];
+		const turn = (request: ModelRequest) => (words(request).includes("USER TASK") && calls.length ? { calls: calls.splice(0) } : { text: "Fine." });
+		const it = await kit(Array(30).fill(turn));
+		const others = await Promise.all(ORDER.map((one) => it.start(undefined, { asking: one })));
+		const boss = await it.start(undefined, { asking: "bypass" });
+		const id = await it.start(undefined, { asking, parent: boss });
+		calls = [...ORDER.map(start), start(), start("root"), ...others.map(send), send(boss), { name: "list_sessions", args: {} }];
+		await it.backend.send(id, { text: "USER TASK", files: [] });
+		await it.rests(id);
+		const all = await it.tools(id);
+		const may = ORDER.indexOf(asking);
+		const states = (from: number) => all.slice(from, from + 3).map(({ state }) => state);
+		const wanted = ORDER.map((_, n) => (n <= may ? "done" : "failed"));
+		expect(states(0)).toEqual(wanted);
+		expect(all[3].state).toBe("done");
+		expect(all[4].output).toContain('"root" is no permission. There are: secure, auto, bypass.');
+		expect(states(5)).toEqual(wanted);
+		expect(all[8].state).toBe("done");
+		const made = (await it.backend.sessions()).filter(({ parent }) => parent === id).sort((a, b) => a.created - b.created);
+		expect(made.map((one) => one.asking).toSorted()).toEqual([...ORDER.slice(0, may + 1), asking].toSorted());
+		expect(all[9].output.split("may do more than you").length - 1).toBe(2 - may);
+		if (may < 2) {
+			expect(all[2].output).toContain("may do no more than itself");
+			expect(all[7].output).toContain("is in Bypass and may do more than this one");
+			expect(await it.rows(others[2])).toEqual([]);
+		}
+	}
 });
 
 test("the session tools find, read and write, and say what is wrong", async () => {
@@ -91,6 +130,8 @@ test("the session tools find, read and write, and say what is wrong", async () =
 		{ name: "list_models", args: {} },
 		{ name: "list_models", args: { provider: PROVIDER.id } },
 		{ name: "start_session", args: { message: "x", model: "made-up/big" } },
+		{ name: "list_models", args: { words: "Small" } },
+		{ name: "list_models", args: { words: "big" } },
 	];
 	let other = "";
 	const it = await kit([{ text: "I am the other." }, () => ({ calls: calls(other) }), { text: "One." }, { text: "Two." }]);
@@ -106,8 +147,22 @@ test("the session tools find, read and write, and say what is wrong", async () =
 	expect(out[3]).toContain('failed: There is no session "nobody"');
 	expect(out[4]).toContain("- made-up: Made up");
 	expect(out[5]).toContain("made-up/small (32k context; takes image)");
-	expect(out[6]).toContain('made-up has no model "big"');
+	expect(out[6]).toContain('No model fits "made-up/big".\n- made-up/small');
+	expect(out[7]).toBe("done: - made-up/small");
+	expect(out[8]).toContain("No provider has a model of that name.");
 	expect((await it.rows(other)).includes("message: Hi")).toBe(true);
+});
+
+test("a session is started on a model by its name alone, and where several fit they are named", async () => {
+	const all = ["claude-opus-5-5", "claude-opus-5-6", "gpt-6-sol"].map((id) => ({ ...MODEL, id, name: id }));
+	const starts = (model: string) => ({ calls: [{ name: "start_session", args: { message: "Sub task", model } }] });
+	const done = { text: "Done." };
+	const made = madeUpModels([starts("opus"), starts("Opus 5.5"), ...Array(6).fill(done)]);
+	const it = await kit([], [], { models: { ...made, requests: made.requests, list: async () => all } });
+	const id = await it.start("Go", { model: { provider: PROVIDER.id, model: "gpt-6-sol" } });
+	await until(async () => (await it.backend.sessions()).length === 2 && (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	expect((await it.tools(id))[0].output).toBe('Several models fit "opus". Write one of them:\n- made-up/claude-opus-5-5\n- made-up/claude-opus-5-6');
+	expect((await it.backend.sessions()).find(({ parent }) => parent === id)?.model).toEqual({ provider: PROVIDER.id, model: "claude-opus-5-5" });
 });
 
 test("a job keeps a session waiting, wakes it, and is stopped with it", async () => {
@@ -162,7 +217,6 @@ test("back to a message and forth again, with the files and without", async () =
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${both}`]);
 	await it.backend.undoRestore(id);
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${both}`]);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
 	await it.backend.restore(id, second, { files: false, chat: true });
 	await it.backend.send(id, { text: "Three", files: [] });
 	await it.rests(id);
@@ -185,8 +239,7 @@ test("the chat names the files that a restore left as they are, and the restore 
 	expect(await it.backend.restore(id, second, { files: true, chat: true })).toEqual(["a.ts", "b.ts", "c.ts"]);
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${said}`]);
 	expect(await it.backend.undoRestore(id)).toEqual(["a.ts"]);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${said}`, "note: Left as it is, since something else changed it: a.ts"]);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", 'note: Undone: The chat and the files are as they were before the message "Two". Left as it is, since something else changed it: a.ts']);
 	expect(await it.backend.restore(id, second, { files: false, chat: true })).toEqual([]);
 });
 
@@ -267,18 +320,16 @@ test("a restore's note says whether it can be undone: on an open page, in a chat
 	await it.rests(id);
 	await all(false, true);
 	await (await kit([], [], { data: it.data })).backend.undoRestore(id);
-	await all(false, false);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	// The first one still is as it was, and that the second was undone can be taken back.
+	await all(false, true);
 	await it.backend.restore(id, second, { files: false, chat: true });
 	await all(true);
-	// The chat goes on: from the first moment it can't be undone.
+	// The chat goes on: it can be undone all the same, but not while it works.
 	await it.backend.send(id, { text: "Three", files: [] });
-	await all(false);
 	await fails(it.backend.undoRestore(id), "working");
 	gate.open();
 	await it.rests(id);
-	await all(false);
-	await fails(it.backend.undoRestore(id), "nothing to take back");
+	await all(true);
 }, 30_000);
 
 test("a session that is taken away lies in the trash with its sub sessions", async () => {
@@ -460,7 +511,7 @@ test("a chat of another program comes in as it was, and goes on", async () => {
 test("the tasks that come with Arbor: the recorded example without a model, the others in a folder of their own", async () => {
 	const it = await kit([{ text: "I look." }, { text: "Again." }]);
 	const all = await it.backend.templates();
-	expect(all.map(({ id }) => id).filter((id) => id !== "check-my-pc")).toEqual(["example", "check-my-linux"]);
+	expect(all.map(({ id }) => id).filter((id) => id !== "check-my-pc")).toEqual(["first-lesson", "website-to-connector", "ask-a-stronger-model", "example", "check-my-linux"]);
 	const seen = await it.backend.useTemplate("example", true);
 	expect(seen).toMatchObject({ recorded: true, state: "idle" });
 	const { items } = await it.backend.open(seen.id);
@@ -484,6 +535,46 @@ test("the tasks that come with Arbor: the recorded example without a model, the 
 	expect(readdirSync(next.folder)).toHaveLength(2);
 	expect(readFileSync(join(it.data, "tasks-earlier", "check-my-linux", "notes.md"), "utf8")).toBe("mine");
 	expect(await it.backend.projects()).toHaveLength(2);
+});
+
+test("the lesson has the guide beside it, and every heading and task that a text names is there", async () => {
+	const it = await kit([{ text: "Let's begin." }]);
+	const lesson = await it.backend.useTemplate("first-lesson", false);
+	await it.rests(lesson.id);
+	expect(lesson).toMatchObject({ title: "Start here: learn Arbor", asking: "auto" });
+	expect(readFileSync(join(lesson.folder, "GUIDE.md"), "utf8")).toBe(GUIDE);
+	const titles = (await it.backend.templates()).map(({ title }) => title);
+	const steps = readFileSync(join(lesson.folder, "STEPS.md"), "utf8");
+	for (const text of [GUIDE, steps]) for (const title of ["Turn a website into a connector", "Ask a stronger model"]) expect([text.includes(`*${title}*`), titles.includes(title)]).toEqual([true, true]);
+	expect(GUIDE).toContain(`*${titles[0]}*`);
+	expect(GUIDE).toContain("\n## The first time\n");
+});
+
+test("the news begin with the version that is built, and no line of them gets lost", () => {
+	const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
+	expect(NEWS[0].version).toBe(version);
+	expect(NEWS.length).toBeGreaterThan(3);
+	const lines = NEWS.flatMap(({ fresh, better, fixed }) => [...fresh, ...better, ...fixed]);
+	expect(lines).toEqual(readFileSync(join(import.meta.dirname, "texts/news.md"), "utf8").split("\n").filter((line) => line.startsWith("- ")).map((line) => line.slice(2)));
+	for (const line of lines) expect(line).toMatch(/^\*\*.+\*\*.+\.$/);
+	for (const { version, day, fresh, better, fixed } of NEWS) expect([/^\d+\.\d+\.\d+$/.test(version), /^20\d\d-\d\d-\d\d$/.test(day), fresh.length + better.length + fixed.length > 0]).toEqual([true, true, true]);
+});
+
+test("an update is told once, to who had an Arbor before; going back tells nothing", async () => {
+	const told: string[] = [];
+	const notices = { settle: async (key: string) => void told.push(`settle ${key}`), put: async (key: string, { title }: { title: string }) => void told.push(`${key}: ${title}`) };
+	const start = async (data: string, used: boolean, version: string) => (await tellNews(data, used, notices, version), told.splice(0));
+	const fresh = tempFolder();
+	expect(await start(fresh, false, "5.0.9")).toEqual([]);
+	expect(await start(fresh, true, "5.0.9")).toEqual([]);
+	expect(await start(fresh, true, "5.0.10")).toEqual(["settle news", "news: Arbor is now 5.0.10"]);
+	expect(await start(fresh, true, "5.0.9")).toEqual([]);
+	expect(await start(fresh, true, "5.0.10")).toEqual([]);
+	// The first that keeps its version finds work of an earlier one.
+	const used = tempFolder();
+	expect(await start(used, true, "5.0.13")).toEqual(["settle news", "news: Arbor is now 5.0.13"]);
+	writeFileSync(join(used, "version"), "?");
+	expect((await start(used, true, "5.0.13")).length).toBe(2);
 });
 
 test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {

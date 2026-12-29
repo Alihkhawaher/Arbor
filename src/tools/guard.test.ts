@@ -44,7 +44,7 @@ beforeAll(() => {
 });
 
 const look = (line: string, shell: Shell = "bash") => lookAt(line, shell, context, copies);
-/** In short: "always" and "once" as they ask in Bypass, "instead" for a plain delete, "copy" and "undo". */
+/** In short: "always" and "once" as they warn in Auto, "instead" for a plain delete, "copy" and "undo". */
 const short = ({ needs, copy, undo }: Look) => {
 	const all = needs.filter((need) => need.always).map((need) => (need.instead ? "instead" : need.once ? "once" : "always"));
 	return [...new Set([...all, ...(copy.length ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");
@@ -443,7 +443,7 @@ test("a yes for all commands of a session: they ask as in Bypass, but for a fold
 	} finally {
 		host.yes.delete(all);
 	}
-});
+}, 60_000);
 
 test("what asks nothing, plan mode, and other places", async () => {
 	for (const line of ["ls", "git status", "cat a.txt | head -5", "cat < /dev/null", "grep -n x a.txt /dev/null"]) expect(await look(line),

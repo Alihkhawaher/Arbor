@@ -22,15 +22,38 @@ It works on without a page. Whoever closes its tab closes a view, not the work.
 
 A project is a name and a folder. A session made in it works in that folder and is listed under it. A session can be moved to
 another project; it goes on in the folder it has. Removing a project leaves its sessions.
+*Look for private things* in its menu shows what should not become public ([tools.md](tools.md#before-something-becomes-public)).
 
-A session without a project works in the folder that is open in VS Code, or where `arbor` was started.
+A session without a project works in the folder that is open in VS Code, or where `arbor` was started. Where neither is, **a new session gets a
+folder of its own** in `Arbor` in your own folder, or in the one you choose in the settings (*Sessions*):
+
+- It is made with the first message and not before, and has its first words as its name: `Arbor/Fix the login page`. What Windows takes in no name is
+  left out, letters of any language stay, and a name that is taken gets a number.
+- It gets git by itself, if there is git on this computer, so that *Rewind* can take its files back.
+- When the session is deleted the folder stays, unless it is empty and no other session works in it.
+
+The page of a new session says which folder it is, and *A new folder for it* chooses that also where one is open.
 
 ## Messages
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
   box: *Edit* takes it back into the box, *Remove* takes it away.
+- **Send now** doesn't wait for the step: the answer, the calls that run and a question that waits are broken off as by *Stop*, what was written until
+  then stays, and all that waits goes in, in its order. The same turn goes on with it. While the chat is just being made shorter, it goes in right after that.
+- **Commands** come up as soon as you type `/`. Arrows choose, Tab or a click fills one in, Enter runs it. `/help` says all of them, `/models birch` opens the
+  list of models with those that have *birch* in their name, `/model birch` takes that model when it is the only one, `/plan`, `/act` and `/permission bypass`
+  switch the session, `/compact` makes the chat shorter, `/rewind` goes back, and `/advisor` asks a stronger model one question. Within a sentence only those
+  come up that the agent can run itself. Any other word after the slash goes to the agent as it is: so a skill is called.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
+- **Pictures** that you paste, drop or pick stand in the message box as pictures. A press on one shows it over the whole window, to draw on
+  with a red, yellow or blue pen; *Take back* or Ctrl+Z takes the last line away. However you close it, the drawing stays: the message then has a
+  new picture, and yours is never written to. Until Arbor's page is closed the lines can still be taken back. In the chat a picture that was sent
+  is shown too, and a press opens it.
+- **Your own messages** are drawn formatted as the answers are, but the end of each line stays where you typed it. What you send is what you typed.
+- **A command** is there whole in its opened step, wrapped, to mark and to copy, also one that you rejected.
+- **What woke the session** has a head of its own: *Timer* with when it was set and its note, *Command* with how it ended, after how long, its line, the
+  end of its output, and a link to all of it.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
   their names. Over a link stands the browser's own menu, over what is marked *Reply* and *Copy*.
@@ -44,6 +67,10 @@ A session without a project works in the folder that is open in VS Code, or wher
   with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat; of
   a long one a few parts are looked through at each press. A piece counts as your own words, also one of a web page or of a command's
   output: read it before you send it.
+- **Reply to a picture, a video or a sound:** the button on it, while the mouse is over it, or *Reply* in the menu of a file's name. It becomes a piece
+  like any other, shown small. The message then quotes the file's path, or the page's address, and the file goes with it, so that a model that sees pictures sees this one.
+- **What the agent shows you** stands large in its row, under its caption: a photo, a video, a sound, or the picture of a web page or an HTML file. A press
+  on the picture of a page opens the page itself in a tab of Arbor's browser. The model gets none of it, only that it was shown.
 - **While a command or a step waits for your yes**, what you send rejects it and goes along as the reason. As soon as you type or have
   marked a piece, the message box says so.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
@@ -70,12 +97,15 @@ A session without a project works in the folder that is open in VS Code, or wher
   - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
     own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
     change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
-    or too high to count as it stands. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
+    or too high to count as it stands. The line in the card has two grips for the same: the dark one is where the older part leaves, the coloured one how
+    much of the chat's end stays word for word then, with the time that the server takes to read it anew. *Default* gives that back to the settings. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
     *Slide*, where it is taken out at once and the model can look it up. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
-- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
+- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thoughts* under the chat opens it in every chat, while it is written and
   after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
+- **How much the model thinks** is chosen beside its name, among the levels that this model has. One that can only think or not has a switch there, one that
+  leaves no choice has nothing. In a narrow window the level is a sign alone, and its tip says it.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.
 - **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an
@@ -93,7 +123,10 @@ the new one is done, its last answer comes back as a message, whether it finishe
 again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
-- It may do no more than its parent: Bypass only if that has it, Plan if that plans, Secure if that is in Secure. Work in another folder asks first.
+- It has the permission of its parent (Bypass, Auto or Secure), or a lower one that the model asks for with `permission`. A higher one is refused, with the
+  reason. It plans if its parent plans. Work in another folder asks first.
+- Its model may be named by its name alone, as in "Opus 5.5": it is looked for on every provider, and when several fit equally well the model
+  that asks gets their list instead ([models.md](models.md)).
 - Three levels at most, five starts within ten minutes, six messages within one.
 - After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
   each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.
@@ -101,22 +134,46 @@ again before Arbor is closed, its parent hears of that end, too.
 - The user can start one too, from the list of sessions, and can talk to any of them.
 
 Any session can read what another one said last, and send it a message (`list_sessions`, `read_session`, `send_to_session`). The
-answer comes as a message as well; nobody waits in a loop.
+answer comes as a message as well; nobody waits in a loop. **Nobody writes upwards:** a message to a session that may do more than the one that
+writes is refused, with the reason, and `list_sessions` says so before. Only the session that started this one always gets its answers.
 
 **Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
-that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
+that such words led to, or from another window do not: until the user writes again, that turn asks as if nothing had been allowed, and a lasting
 yes given in it ends with the user's next message. If such a turn failed, its words are still unanswered: the turn that goes on with
 them asks as well, also when the user writes something. All this holds also for a message from another window that says it is the user's: any
-program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to
-a sub session in Bypass: it can't have things done there that it would have to ask for itself.
+program could have written it. The files that it names don't count as given by the user. All this is for Auto and Secure: a session
+in Bypass asks before the same things, whoever wrote.
 
 A message that waited when Arbor closed asks more for the same reason, also when the user wrote it. It lies in a file, and a command that an
 agent runs can write such a file, too, and read whatever Arbor could sign it with. Taken back into the message box and sent again, it is the
 user's.
 
-In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
+In Plan mode a session sends messages only to its parent, to its adviser and to sessions that plan too. Otherwise another one would make its
 changes.
+
+## An adviser
+
+`/advisor` and a question has the agent ask a stronger model. The agent can do that by itself, too, when a decision is hard to take back or two tries
+have failed. The adviser is a session of its own below the one that asks, without tools, rules or a folder of yours: it gets the day and what was written to
+it. So it learns less than the session's own model does, but what the agent writes, it reads.
+
+- **Which model** it is says one setting for all sessions (*Models*, *Adviser*). While it is empty, the first question brings up your models; what you
+  choose is kept, and the question goes out. `/advisor provider/model question` asks another one, for this question only.
+- **You write to your agent, not to the adviser.** The agent makes a question of it that can be understood without the chat. The answer comes back
+  as a message, and the agent holds it against what it sees. A session has one adviser for each model, which remembers what it was asked. What you write in
+  the adviser's own chat stays there, and nothing looks through it first.
+- **Before its first question** the agent gets the question back with what may go out: no names, addresses or keys, but a stand-in for each. It reads
+  that again when its chat was made shorter or Arbor was started anew.
+- **Every question of an agent is looked through** for what is in the vault and what has the shape of a key or an address. What is found is told
+  to the agent without its value, and nothing is sent. The agent puts in a stand-in and sends again; you aren't asked. No search finds everything.
+- Your hooks don't run in an adviser's session, as what one adds would go out.
+
+## Commands
+
+What can follow a slash is one list for the message box and the terminal. `/help`, `/models` and `/advisor` are for the agent as well, by its tool `arbor`.
+The others, such as `/permission` and `/rewind`, are yours alone: an agent that wants one hears that it has to ask you. In a chat that began before that tool was
+there the agent asks its adviser by `send_to_session`, until the chat is made shorter; Arbor tells it so when your message speaks of `/advisor`.
 
 ## Deleting
 
@@ -125,15 +182,30 @@ stay there until the user empties it. Copies of files from before its messages a
 
 ## Going back
 
-Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. Of the files only what this session did goes back.
+Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). *Rewind* stands at each message of the user's, under it and in
+its menu; `/rewind` lists all of them. It goes back to before that message, while the session rests.
 
-Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
-restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
-possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it. A failed
-turn that went with the restore is back as well, and can be tried again.
+First a window says what that means, and nothing has changed by then: which files go back, and which of them go away or come again; which
+stay as they are, each with its reason (something else changed it, it is unclear who did, there is no copy of it); and what no copy takes back, such as a
+push or a session that was started. When files can go back, the user chooses each time: *Chat and files*, or *Only the chat*. Should more files have to
+stay by the time of the yes, nothing goes back, and the window shows it anew. *Change and send again* is the same, and puts the message into the box.
 
-The chat's file keeps everything; going back is a line in it, too.
+Each way back leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. Its
+*Undo* takes it back. Where files would stay as they are then, it names them first and waits for a yes. Undone, the note stays and says so. The model never reads it. A failed
+turn that went with it is back as well, and can be tried again.
+
+**Files and chat go back together or not at all.** When a file can't be written, what had gone back until then is put forth again. The same happens
+when Arbor or the computer ends in the middle of it: the next start puts it right, and the chat says so.
+
+Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The model
+never reads it. The last restore can be undone at any time, also after a restart, in another window of Arbor and after new messages. Those leave the
+chat then, and what they did to the files goes with them where the restore was one of the files, too. Undoing can be taken back in turn: then they
+are there again. A failed turn that went with the restore is back as well, and can be tried again.
+
+Messages that wait go on waiting. A session that was started in the part that is gone goes on with its work, but its report comes into this chat only
+if that part comes back. Messages from before the chat was made shorter can be gone back to like any other.
+
+The chat's file keeps everything; going back and forth is a line in it, too.
 
 ## The history
 
@@ -203,10 +275,25 @@ sessions.
 
 ## Tasks that come along
 
+- **Start here: learn Arbor**, the first one: a lesson in six steps. Its agent reads Arbor's guide, says one step at a time (models, projects, sessions,
+  sub sessions, agents that work together, the way back), and looks by its tools whether it worked. The user does each step.
+- **Turn a website into a connector**: the agent finds the request behind a page and builds a connector from it, first on a practice shop, then
+  on a site of the user's, only reading at first. The shop is made up and runs on this computer (`src/connect/practice.ts`). The tool
+  `practice_shop` opens it, which only this task's sessions have, and puts its sign-in into the vault; password and key are other ones each time.
+  It closes with Arbor. In Secure there is none of it, as that has neither vault nor connectors.
+- **Ask a stronger model**: with a made-up letter the agent shows what it leaves out of a question to an adviser, and then does it for one
+  of the user's.
 - **Arbor's example**: a made-up hat shop with two bugs. A recording of a finished run can be read before there is any model. The
   live run uses the browser, mends the shop and has a second session look at the change.
 - **Check my PC** (Windows) and **Check my Linux** (a server over ssh, or WSL), both in the project *Health Check*. Each has a
   script that only looks, and a guide with what each finding means, its fix, how to undo that, and what is never done. The agent
   shows a table, asks which to fix, fixes one at a time and looks again. They always start in Auto.
 
+A task begins with a message that the user reads in full: it shows how one asks an agent for something, with the aim, what is there, how one
+wants it and when it is done. What only the agent needs, such as names of tools, stands in a file of the task, `STEPS.md` or `GUIDE.md`.
+
 A task's files are copied fresh for each run. What the run before left is kept aside, once.
+
+**The guide and the news** (`src/engine/texts/`) come with the program and need no model: how to set Arbor up, with *The first time* for
+somebody who has no model yet, and what is new in each version. What changes on the screen changes there, too, and a test refuses a version
+without news.

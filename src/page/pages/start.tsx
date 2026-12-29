@@ -1,11 +1,12 @@
 /** Before there is a session: the model to connect, once, and then where to begin. */
 
-import type { Asking, Message, Mode, ModelRef, NewSession, Place, Project, SessionChange, Thinking } from "../../api";
-import { Check, Eye, Folder, FolderOpen } from "../../view/icons";
+import { type Asking, type Message, type Mode, type ModelRef, type NewSession, OWN, type Place, type Project, type SearchLevel, type SessionChange, type Setting, type SettingValue, type Thinking } from "../../api";
+import { Check, Eye, Folder, FolderOpen, FolderPlus } from "../../view/icons";
 import { draftOf, keepDraft } from "../kept";
 import { goneOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
+import { Segments } from "../parts/field";
 import { Mark } from "../parts/mark";
 import { Group, List, Row } from "../parts/row";
 import { Path, Step } from "../parts/turn";
@@ -33,8 +34,17 @@ async function beginTask(task: string, look: boolean): Promise<void> {
 	begins = false;
 }
 
-/** Address, model, folder: a session can begin when these three are there. */
-function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFolder: () => void; model: string; onModel: (name: string) => void }) {
+/** What the folder for new sessions is called while none is set. */
+export const USUAL_FOLDER = "Arbor, in your own folder";
+const LEVELS: { value: SearchLevel; label: string; tip: string }[] = [
+	{ value: "off", label: "Off", tip: "No search in the web" }, { value: "basic", label: "Basic", tip: "Searches the web" }, { value: "full", label: "Full", tip: "Searches the web and reads the pages it finds" },
+];
+
+/** A session can begin as soon as there is a server and one of its models. The rest is chosen already, to be changed here or later. */
+function FirstStart({ settings: { table, values }, model, onModel }: { settings: { table: Setting[]; values: Record<string, SettingValue> }; model: string; onModel: (name: string) => void }) {
+	const has = (key: string) => table.some((each) => each.key === key);
+	const set = (key: string, value: SettingValue) => void run(arbor.backend.set(key, value));
+	const folder = String(values[OWN.folder] ?? "");
 	const [known] = useAsked(() => arbor.backend.knownProviders());
 	const offered = useOffered();
 	const { options, groups } = useModelOptions(model);
@@ -46,7 +56,7 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 	return (
 		<div className="start">
 			<h1>Connect your model</h1>
-			<p className="quiet">A server of your own (llama.cpp, LM Studio, Ollama, any address), or a provider with a key.</p>
+			<p className="quiet">A server of your own (llama.cpp, LM Studio, Ollama, any address), or a provider with a key. <Button kind="plain" onPress={() => go({ page: "guide" })}>Read the guide</Button></p>
 			<Step first>
 				<Count count={1} state={done ? "done" : "now"} />
 				<h2>Server</h2>
@@ -64,13 +74,22 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 				<h2>Model</h2>
 				{done ? <Choice label="Model" none="Choose a model" options={options} groups={groups} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
 			</Step>
+			{has(OWN.search) && (
+				<Step>
+					<Count count={3} state="done" />
+					<h2>Web search</h2>
+					<Segments label="Web search" value={String(values[OWN.search]) as SearchLevel} options={LEVELS} onChange={(level) => set(OWN.search, level)} />
+					<p className="quiet">Full also reads the pages that it finds. There is nothing else to set up.</p>
+				</Step>
+			)}
 			<Step last>
-				<Count count={3} state={folder ? "done" : done && model ? "now" : undefined} />
-				<h2>Folder</h2>
+				<Count count={has(OWN.search) ? 4 : 3} state="done" />
+				<h2>Folder for new sessions</h2>
 				<div className="buttons">
-					<Button icon={<Folder size={16} />} onPress={onFolder}>{folder ? nameOf(folder) : "Choose a folder"}</Button>
-					<span className="quiet">where the model reads and edits files</span>
+					<span>{folder ? <Path>{folder}</Path> : USUAL_FOLDER}</span>
+					<Button kind="plain" icon={<Folder size={16} />} onPress={() => void run(arbor.shell.pickFolder().then((path) => path && set(OWN.folder, path)))}>Another one</Button>
 				</div>
+				<p className="quiet">Each new session gets a folder of its own in it. One in a project works in the project's.</p>
 			</Step>
 			{recorded && (
 				<p className="quiet">
@@ -96,12 +115,14 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	};
 	const chosen = { ...under, ...own };
 	// One that is made for the open folder is meant, until another place is chosen.
-	const project = projects.find(({ id, folder: at }) => (chosen.project === undefined && !under.parent && !chosen.folder ? at === begun.folders[0] : id === chosen.project));
+	const project = projects.find(({ id, folder: at }) => (chosen.project === undefined && !under.parent && chosen.folder === undefined ? at === begun.folders[0] : id === chosen.project));
+	/** Empty: it gets one of its own, made with its first message. */
 	const folder = chosen.folder ?? parent?.folder ?? project?.folder ?? begun.folders[0] ?? "";
 	const all = sessions.use();
-	const last = useMemo(() => all.filter((info) => !info.parent && (project ? info.project === project.id : info.folder === folder)).sort((a, b) => b.updated - a.updated).slice(0, 5), [all, project, folder]);
+	const last = useMemo(() => all.filter((info) => !info.parent && (project ? info.project === project.id : folder ? info.folder === folder : !info.project)).sort((a, b) => b.updated - a.updated).slice(0, 5), [all, project, folder]);
 	const usual = refOf(String(settings?.values["models.default"] ?? ""));
 	const model: ModelRef | null = chosen.model ?? parent?.model ?? usual;
+	const ownFolder = () => setOwn({ ...own, folder: "", project: null });
 	const pick = () => void run(arbor.shell.pickFolder().then((path) => path && setOwn({ ...own, folder: path, project: null })));
 
 	const create = async (message: Message): Promise<boolean> => {
@@ -109,7 +130,7 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 		const gone = goneOf(offered, model);
 		if (gone) return say(gone), false;
 		try {
-			const { id } = await arbor.backend.create({ ...chosen, folder, project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
+			const { id } = await arbor.backend.create({ ...chosen, ...(folder ? { folder } : { folder: undefined, first: message.text }), project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
 			keepDraft(draft, { ...draftOf(draft), own: undefined });
 			// The session is there: what didn't go waits in its own message box.
 			if (!(await run(arbor.backend.send(id, message)))) keepDraft(id, message);
@@ -121,7 +142,8 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 		}
 	};
 	if (!offered || !settings) return <div className="screen" />;
-	const first = !offered.length || !model || !folder;
+	const first = !offered.length || !model;
+	const standard = String(settings.values[OWN.folder] ?? "");
 	const useModel = async (name: string) => {
 		setOwn({ ...own, model: refOf(name) ?? undefined });
 		// The first one chosen is the one for new sessions.
@@ -137,15 +159,16 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 		<div className="screen narrow-aware">
 			<div className="scrolls low">
 				{first ? (
-					<FirstStart folder={folder} onFolder={pick} model={nameOfRef(model)} onModel={(name) => void useModel(name)} />
+					<FirstStart settings={settings} model={nameOfRef(model)} onModel={(name) => void useModel(name)} />
 				) : (
 					<div className="column">
 						<div className="title-line">
-							<h1><bdi>{parent ? "New sub session" : (project?.name ?? nameOf(folder))}</bdi></h1>
+							<h1><bdi>{parent ? "New sub session" : (project?.name ?? (folder ? nameOf(folder) : "New session"))}</bdi></h1>
+							{folder && !parent && <IconButton icon={<FolderPlus size={16} />} label="A new folder for it" onPress={ownFolder} />}
 							<IconButton icon={<FolderOpen size={16} />} label="Another folder" onPress={pick} />
 						</div>
-						<div className="quiet">{parent ? <>of <bdi>{parent.title}</bdi></> : <Path>{folder}</Path>}</div>
-						<List label="Last sessions here">
+						<div className="quiet">{parent ? <>of <bdi>{parent.title}</bdi></> : folder ? <Path>{folder}</Path> : <>In a new folder, named after your first words, in {standard ? <bdi>{standard}</bdi> : USUAL_FOLDER}</>}</div>
+						<List label={folder ? "Last sessions here" : "Last sessions"}>
 							{last.map((info) => (
 								<Row key={info.id} title={info.title} lead={stateOf(info.state) ? <Mark state={stateOf(info.state) as "done"} /> : null} end={ago(info.updated)} onPress={() => go({ page: "chat", session: info.id })} />
 							))}

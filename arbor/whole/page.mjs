@@ -76,8 +76,11 @@ export class Devtools {
 	}
 
 	send(method, params = {}, sessionId = undefined) {
-		return new Promise((done, fail) => {
-			if (this.socket.readyState !== WebSocket.OPEN) return fail(new Error("The browser is gone."))
+		return new Promise((ok, no) => {
+			if (this.socket.readyState !== WebSocket.OPEN) return no(new Error("The browser is gone."))
+			// A page that got behind another one draws no more, and what waits for that would wait for ever.
+			const late = setTimeout(() => no(new Error(`No answer in 90 s: ${method}`)), 90_000)
+			const done = (result) => { clearTimeout(late); ok(result) }, fail = (error) => { clearTimeout(late); no(error) }
 			this.#waiting.set(++this.#last, { done, fail, of: sessionId })
 			this.socket.send(JSON.stringify({ id: this.#last, method, params, sessionId }))
 		})
@@ -133,7 +136,7 @@ const LOOK = `(() => {
 	window.arborName = nameOf;
 })()`
 
-const KEYS = { F1: 112, F2: 113, Enter: 13, Tab: 9, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34, Backspace: 8 }
+const KEYS = { F1: 112, F2: 113, Enter: 13, Tab: 9, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34, Backspace: 8, Delete: 46 }
 const code = (value) => (value instanceof RegExp ? String(value) : JSON.stringify(value))
 
 export class Page {

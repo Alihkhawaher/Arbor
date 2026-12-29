@@ -77,14 +77,14 @@ A large model for the hard part, a small one of your own for the rest: model and
 
 ## What an agent may do
 
-**Auto** asks before it changes something, and remembers your *Don't ask again*. **Bypass** asks only for what can't be taken back and what leaves your computer. **Plan** changes nothing and shows you a plan first. Only you can choose Bypass, and it ends when Arbor closes.
+**Auto** asks before it changes something, and remembers your *Don't ask again*. **Bypass** asks only before something is gone for good or costs money. **Plan** changes nothing and shows you a plan first. Only you can choose Bypass, and it stays with that session until you take it back.
 
 <p align="center"><img src="docs/pictures/question.png" width="800" alt="A question in a chat: Run this command? It shows the command, says that it pushes and to where, and offers Allow, Allow and don't ask again, and Reject" /></p>
 
 <details>
 <summary>More</summary>
 
-- In Bypass it still asks before it publishes, empties a database, writes over something that has no copy, or pushes to a new place.
+- In Bypass it still asks before something is gone for good, such as an emptied database, and before it buys something.
 - Arbor knows which uses of many programs only read (`git log`, `grep`, `docker ps`). They run without a question.
 - No file is hidden from an agent. Searches leave out what `.gitignore` names, but it can read such a file by its path. Keys belong in the [vault](#a-vault).
 - These are guards against a model's mistakes, not a wall. What they don't cover: [docs/asking.md](docs/asking.md#what-isnt-covered).

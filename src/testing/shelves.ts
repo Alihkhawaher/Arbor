@@ -1,6 +1,6 @@
 /** What the made-up library has in its vault, its history and its folders. All of it can be worked with, as the real ones can. */
 
-import type { Changed, Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, SecretKind, Vault, VaultEntry, VaultUse } from "../api";
+import type { Changed, Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, Notice, Notices, SecretKind, Vault, VaultEntry, VaultUse } from "../api";
 import { SECRET_FIELDS } from "../api";
 
 const MINUTE = 60_000;
@@ -286,5 +286,36 @@ export function madeUpFiles(root: string, now = Date.now()): Files {
 			return path;
 		}),
 		stop: async () => {},
+	};
+}
+
+/** What happened while the user looked at something else: four that are open, three of them new, and what was settled before. */
+export function madeUpNotices(tell: Tell, now = Date.now()): Notices & { rows: Notice[] } {
+	const notice = (id: string, kind: Notice["kind"], title: string, text: string, ago: number, more: Partial<Notice> = {}): Notice => ({
+		id, kind, title, text, at: now - ago, since: now - ago, count: 1, session: null, schedule: null, project: null, seen: false, settled: false, ...more,
+	});
+	const old = { seen: true, settled: true };
+	const rows = [
+		notice("n6", "waits", "Longer loans in winter", "Asks: Which loans should be longer?", 6 * MINUTE, { session: "winter", project: "seeds" }),
+		notice("n5", "schedule", "Read the old catalogue", "There is no folder /made-up/catalogue.", 90 * MINUTE, { schedule: "catalogue", count: 5, since: now - 3 * DAY }),
+		notice("n4", "failed", "Read the old catalogue", "The server doesn't answer.", 26 * 60 * MINUTE, { session: "catalogue" }),
+		notice("n3", "done", "Smaller pictures for the app", "It is done.", 27 * 60 * MINUTE, { session: "done", project: "seeds", seen: true }),
+		notice("n2", "news", "Arbor is now 5.0.12", "See what is new.", 12 * DAY, old),
+		...Array.from({ length: 250 }, (_, index) => notice(`o${index}`, "done", `Older work ${index + 1}`, "It is done.", (20 + index) * DAY, old)),
+	];
+	const change = (work: () => void) => (work(), tell({ type: "changed", what: "notices" }));
+	return {
+		rows,
+		async list({ words = "", kind, project, since = 0, unseen, open }, before) {
+			const found = rows.filter((row) => `${row.title} ${row.text}`.toLowerCase().includes(words.toLowerCase()) && (!kind || row.kind === kind) && (!project || row.project === project) && row.at >= since && !(unseen && row.seen) && !(open && row.settled));
+			const from = found.findIndex(({ id }) => id === before) + 1;
+			return { rows: structuredClone(found.slice(from, from + 200)), more: found.length > from + 200, fresh: rows.filter((row) => !row.seen && !row.settled).length };
+		},
+		async seen(about) {
+			const now = rows.filter((row) => !row.seen && (about === "all" || ("ids" in about ? about.ids.includes(row.id) : row.session === about.session)));
+			if (now.length) change(() => now.forEach((row) => (row.seen = true)));
+		},
+		put: async (key, { kind, title, text, ...more }) => change(() => rows.unshift(notice(key, kind, title, text, 0, more))),
+		settle: async (key) => change(() => rows.filter(({ id }) => id === key).forEach((row) => (row.settled = true))),
 	};
 }

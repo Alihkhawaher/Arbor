@@ -1,9 +1,10 @@
 /** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
 
 import type { Changed, Told } from "./changed";
-import type { DetailKind, Event, Item } from "./chat";
+import type { DetailKind, Event, Item, Show } from "./chat";
 import type { WayBack } from "./files";
 import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
+import type { Private } from "./privacy";
 import type { Setting, SettingValue } from "./settings";
 import type { Job, Message, NewSession, Origin, Project, SessionInfo } from "./session";
 import type { Secrets, SecretUse } from "./vault";
@@ -47,7 +48,8 @@ export interface Check {
 export interface Need {
 	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
 	why: string;
-	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	always?: boolean; // Auto and Secure warn with it (`Ask.warns`): what is lost has no copy, or something leaves this computer. Bypass passes over it.
+	final?: true; // The one mark that asks in Bypass too: something is gone for good, or money is spent. And a hook of the user's that wants it so.
 	beyond?: true; // It leads out of the session's folder, or to this computer's own network: Secure refuses it, whatever was allowed before.
 	inPerson?: true; // Only whoever looks at it now can say yes, no answer given beforehand (`arbor -p --allow`): a guard of theirs doesn't run.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
@@ -65,8 +67,10 @@ export interface ToolResult {
 	ok: boolean;
 	text: string; // What the model reads: plain text, no JSON around it.
 	files?: string[]; // Media for a model that takes it, and for the row.
+	show?: Show; // The files are for the user alone: the model gets none of them, only `text`.
 	session?: string; // The session it started or wrote to.
 	left?: true; // `ToolItem.left`.
+	notYet?: true; // With `ok`: it only gave what to read first. No hook hears that the tool did its work.
 }
 
 const OUTSIDE: ToolKind[] = ["web", "browser", "mcp", "connector"];
@@ -80,13 +84,14 @@ export interface ToolContext {
 	/**
 	 * A result from outside (`isOutside`) came in since the user's last message that began a turn, here or in a session whose words are in this
 	 * one. Neither what they write while it runs ends that, nor a chat made shorter, nor a message after a failed turn in which no answer had
-	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
+	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks each time in Auto.
 	 */
 	outside: boolean;
 	signal: AbortSignal; // The user's stop.
 	host: Host;
 	output(text: string): void; // Shows more output while it runs.
-	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
+	/** Asks the user and waits; null when the turn was stopped. `more`: as in `Ask`. */
+	ask(question: string, options: string[], more?: { models?: true; found?: Private[] }): Promise<string | null>;
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
 	askUse(use: SecretUse): Promise<boolean>; // For the vault alone, others call `Secrets.take`. False when the turn was stopped.
 	/**
@@ -100,6 +105,7 @@ export interface ToolContext {
 export interface Host {
 	readonly data: string; // The folder where Arbor keeps everything. Each part keeps to a folder of its own in it.
 	setting(key: string): SettingValue; // Its value now; a key that isn't in the table is a fault in the program.
+	set(key: string, value: SettingValue): void; // One of this part's own `settings`. The history hears who did it from the part: `userDid`, `did`.
 	readonly secrets: Secrets;
 
 	sessions(): SessionInfo[];
@@ -135,6 +141,11 @@ export interface ToolSource {
 	ready?(session: SessionInfo): Promise<void>;
 	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
 	tools(session: SessionInfo): Tool[];
+	/**
+	 * What its tools' own words name that can change, for a chat that began with other ones. `told`: the `now` that this chat knows; null: it begins,
+	 * with the tools of just now. `says`: for the model, at the end of the chat, so that its beginning stays. Null: there is nothing to say. One part has it.
+	 */
+	news?(session: SessionInfo, told: string | null): { now: string; says: string } | null;
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
@@ -143,8 +154,8 @@ export interface ToolSource {
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }
 
-/** A file, from the session's folder on, that a restore left as it is: something else changed it, or it is unclear who did. */
-export interface Stayed { path: string; why: "changed" | "unclear" }
+/** A file, from the session's folder on, that a restore leaves as it is: something else changed it, it is unclear who did, or it has no copy, as it is too large or left out. */
+export interface Stayed { path: string; why: "changed" | "unclear" | "noCopy" }
 /** `mark`: for `bringBack`, to take back one file of it. */
 export interface Restored { stayed: Stayed[]; changed: Changed[]; mark: string }
 
@@ -154,7 +165,15 @@ export interface Checkpoints {
 	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null>;
 	/** Takes back what the session itself did to the files since then; gives what stayed. Null: there is no copy from before this message. */
 	restore(session: SessionInfo, item: number): Promise<Restored | null>;
-	undo(session: SessionInfo): Promise<Restored>; // Takes the last restore back, once, by the same rule.
+	/** What `restore` would do now, or without an item `undo`. It changes nothing. */
+	look(session: SessionInfo, item: number | null): Promise<Omit<Restored, "mark"> | null>;
+	/**
+	 * Takes the last restore back by the same rule, or the last undo, also when turns came after it. `since`: only one that began then or
+	 * later, also when it isn't through; null when there is none.
+	 */
+	undo(session: SessionInfo, since?: number): Promise<Restored | null>;
+	begin?(folder: string): Promise<void>; // A repository of its own in the folder that Arbor made for a session. Without git nothing happens.
+	clear?(folder: string): Promise<void>; // Its session was deleted: takes that folder away when it is empty, but for such a repository in which the user did nothing.
 	forget(session: string): Promise<void>;
 	/** What the turn after this message, which has ended, changed besides what its calls told by `did`. Null: nobody knows. */
 	changedIn(session: SessionInfo, item: number): Promise<Changed[] | null>;

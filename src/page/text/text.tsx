@@ -1,6 +1,6 @@
 import { honest } from "../../api";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
-import { type Block, filesIn, type Inline, leadsElsewhere, Reader, wordsOf } from "../../markdown";
+import { type Block, filesIn, type Inline, leadsElsewhere, lineByLine, Reader, wordsOf } from "../../markdown";
 import { Check, ChevronDown, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
 import { MenuButton, type MenuItems } from "../parts/menu";
@@ -176,13 +176,13 @@ const Shown = memo(function Shown({ block, leads }: { block: Block; leads: Leads
 
 const NOWHERE: Leads = {};
 
-/** A message as elements. `streaming`: it is still coming in. */
-export const Text = memo(function Text(p: { text: string; streaming?: boolean; leads?: Leads }) {
+/** A message as elements. `streaming`: it is still coming in. `typed`: by the user, so each line stays one. */
+export const Text = memo(function Text(p: { text: string; streaming?: boolean; typed?: boolean; leads?: Leads }) {
 	const reader = useRef<Reader | null>(null);
 	reader.current ??= new Reader();
 	return (
 		<div className="text">
-			<Blocks blocks={reader.current.read(p.text, p.streaming ?? false)} leads={p.leads ?? NOWHERE} />
+			<Blocks blocks={reader.current.read(p.typed ? lineByLine(p.text) : p.text, p.streaming ?? false)} leads={p.leads ?? NOWHERE} />
 		</div>
 	);
 });
@@ -198,7 +198,8 @@ function useDone(): [boolean, () => void] {
 }
 
 /** What copies a whole message: its button with the menu beside it, and the entries for the right mouse button. */
-export function useCopying(text: string, own = false): { entries: () => MenuItems; buttons: Child } {
+/** `more`: a button beside it. */
+export function useCopying(text: string, own = false, more?: Child): { entries: () => MenuItems; buttons: Child } {
 	const [done, setDone] = useDone();
 	const copy = (way: Way) => void run(copyAs(way, text, own).then(setDone));
 	const entries = () => WAYS.map(([way, label]) => ({ label, onPick: () => copy(way) }));
@@ -208,6 +209,7 @@ export function useCopying(text: string, own = false): { entries: () => MenuItem
 			<div className="copying">
 				<IconButton icon={done ? <Check size={14} /> : <Copy size={14} />} label={done ? "Copied" : WAYS[0][1]} onPress={() => copy("formatted")} />
 				<MenuButton icon={<ChevronDown size={12} />} label="Other ways to copy" items={entries} />
+				{more}
 			</div>
 		),
 	};
@@ -230,12 +232,12 @@ const colored = (pieces: Piece[]): Child =>
 
 const CodeLine = memo(({ pieces }: { pieces: Piece[] }) => <div>{colored(pieces)}</div>);
 
-/** A piece of code in its colours. When it grows, only the lines that are new are read and drawn. */
-export function Code({ text, language }: { text: string; language: string }) {
+/** A piece of code in its colours. When it grows, only the lines that are new are read and drawn. `whole`: long lines are wrapped from the start. */
+export function Code({ text, language, whole = false }: { text: string; language: string; whole?: boolean }) {
 	const colors = useRef<Colored | null>(null);
 	colors.current ??= new Colored();
 	const box = useRef<HTMLPreElement | null>(null);
-	const [wraps, setWraps] = useState(false);
+	const [wraps, setWraps] = useState(whole);
 	const [long, setLong] = useState(false);
 	useLayoutEffect(() => {
 		if (box.current && !wraps) setLong(box.current.scrollWidth > box.current.clientWidth);
@@ -248,7 +250,7 @@ export function Code({ text, language }: { text: string; language: string }) {
 				))}
 			</pre>
 			<div className="acts">
-				{(long || wraps) && <IconButton icon={<CornerDownLeft size={16} />} label="Wrap long lines" pressed={wraps} onPress={() => setWraps(!wraps)} />}
+				{!whole && (long || wraps) && <IconButton icon={<CornerDownLeft size={16} />} label="Wrap long lines" pressed={wraps} onPress={() => setWraps(!wraps)} />}
 				<CopyButton text={text} />
 			</div>
 		</div>

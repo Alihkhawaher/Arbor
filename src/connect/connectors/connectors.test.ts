@@ -186,12 +186,14 @@ test("the first change gives the guide, then asks, and destructive ones always a
 	at.put(FILES);
 	await at.call("test", { name: "shop" });
 	expect(await at.call("read", shop("save", "a"))).toContain("call it with connectors_act");
-	expect(await at.check("act", shop("save", "a"))).toMatchObject({ inPlan: true, changes: [] }); // It only gives the guide.
+	// It only gives the guide: no failure, and the row doesn't say that it saved something.
+	expect(await at.check("act", shop("save", "a"))).toEqual({ title: "Read how Shop works", inPlan: true, changes: [] });
 	const first = await at.call("act", shop("save", "a"));
-	expect(first).toContain("Nothing was done yet");
+	expect(first.startsWith("Nothing was done yet")).toBe(true);
 	expect(first).toContain("How to use the shop.");
 	expect(at.did()).toEqual([""].filter(Boolean));
 	const check = await at.check("act", shop("save", "a"));
+	expect(check.title).toBe("Shop: save");
 	expect(check.inPlan).toContain("Plan mode only reads");
 	expect(check.changes).toBeUndefined();
 	expect(check.needs).toEqual([{
@@ -210,7 +212,7 @@ test("the first change gives the guide, then asks, and destructive ones always a
 
 	await at.call("read", shop("show", "a"));
 	const wipe = await at.check("act", shop("wipe", "a"));
-	expect(wipe.needs).toEqual([{ why: "Shop: this can't be taken back", always: true }]);
+	expect(wipe.needs).toEqual([{ why: "Shop: this can't be taken back", always: true, final: true }]);
 }, 30_000);
 
 test("what couldn't run when it was judged doesn't run later in the same answer, as nobody was asked", async () => {
@@ -222,12 +224,17 @@ test("what couldn't run when it was judged doesn't run later in the same answer,
 	const answer = async (...calls: [string, Fields][]) => {
 		const context = at.context();
 		const needs = await Promise.all(calls.map(async ([name, args]) => (await tool(name).check(args, context)).needs));
-		const texts: string[] = [];
-		for (const [name, args] of calls) texts.push((await tool(name).run(args, context)).text);
-		return { needs, texts };
+		const [texts, went]: [string[], boolean[]] = [[], []];
+		for (const [name, args] of calls) {
+			const { ok, text } = await tool(name).run(args, context);
+			texts.push(text);
+			went.push(ok);
+		}
+		return { needs, texts, went };
 	};
 	const two = await answer(["act", shop("save", "a")], ["act", shop("save", "b")]);
 	expect(two.needs).toEqual([undefined, undefined]);
+	expect(two.went).toEqual([true, false]);
 	expect(two.texts[0]).toContain("How to use the shop.");
 	expect(two.texts[1]).toContain("the user wasn't asked");
 	at.connectors.forget("one");

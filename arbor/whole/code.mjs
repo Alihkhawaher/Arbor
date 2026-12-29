@@ -51,20 +51,27 @@ class TabPage extends Page {
 
 export const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
 
+/** Finds the frames of pages in VS Code's window: those in tabs, or the one in the side bar. */
+const frames = (side) => `[...document.querySelectorAll("iframe.webview.ready")].filter((one) => one.src.includes("purpose=webviewView") === ${side} && one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50).map((one) => one.name)`
+
 const DESKTOP = resolve(import.meta.dirname, "desktop.ps1")
 // Where nobody looks, it draws all the same.
 const QUIET = ["--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
 
-/** The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings. */
+/**
+ * The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings.
+ * `usual`: with the profile and the extensions of whoever is signed in, for a computer that nobody uses.
+ */
 export class Code {
 	/** How often one of its windows was found in front of the user's, and what had to be ended because it didn't end by itself. */
 	front = 0
 	ended = []
+	sides = new Map()
 
-	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {} } = {}) {
+	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {}, usual = false } = {}) {
 		Object.assign(this, { world, exe })
-		this.profile = join(world.folder, "vscode")
-		this.extensions = join(world.folder, "extensions")
+		this.profile = usual ? join(process.env.APPDATA, "Code") : join(world.folder, "vscode")
+		this.extensions = usual ? join(world.home, ".vscode/extensions") : join(world.folder, "extensions")
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
@@ -91,7 +98,7 @@ export class Code {
 	ask(...words) {
 		// cmd.exe takes the outer quotes away, and what is in them as it stands.
 		const line = [join(this.exe, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
-		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
+		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
 	}
 	install(file) {
 		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
@@ -191,15 +198,16 @@ export class Code {
 
 	/** Arbor's page in the tab that is in front; `not`: the page that is there until now. */
 	async tab(window = this.window, not = null) {
-		const inFront = () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`)
+		const inFront = async () => (await this.inSight(window)).find((id) => id !== not?.id)
 		// In a tab's first moments VS Code may put another frame in the place of the first.
 		return until("a tab with a page", async () => {
 			const id = await inFront()
 			return id && this.pageOf(id, window).catch((error) => { if (!/gone|not found|No target|the tab's frame/.test(error.message)) throw error })
 		}, 30_000)
 	}
+	/** Not long: a frame that VS Code has just put another in the place of never comes, and who asks looks again. */
 	async pageOf(id, window = this.window) {
-		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
+		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)), 3000)
 		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
 		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
 		await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")])
@@ -216,7 +224,46 @@ export class Code {
 
 	/** The pages in sight: one, or one in each part of a divided window. */
 	inSight(window = this.window) {
-		return window.run(`[...document.querySelectorAll("iframe.webview.ready")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50).map((one) => one.name)`)
+		return window.run(frames(false))
+	}
+
+	/** Arbor's page in the side bar; null when there is none in sight, or a tree as up to 5.0.7. */
+	async side(window = this.window) {
+		const [id] = await window.run(frames(true)).catch(() => [])
+		if (!id) return null
+		const kept = this.sides.get(window)
+		if (kept?.id === id && (await kept.run("true").catch(() => false))) return kept
+		const page = await this.pageOf(id, window).catch(() => null)
+		if (page) this.sides.set(window, page)
+		return page
+	}
+
+	/** Shows Arbor's side bar. A press on the icon of what is shown already would hide it. */
+	async bar(window = this.window) {
+		const icon = '.activitybar a[aria-label*="Arbor"]'
+		await until("Arbor's icon", () => window.has(icon), 30_000)
+		const shown = () => window.run(`Boolean(document.querySelector('.activitybar .checked a[aria-label*="Arbor"]')) && document.querySelector(".part.sidebar").getBoundingClientRect().width > 50`)
+		// After "Reload Window" it comes back by itself, a moment after its icon.
+		for (let tries = 0; !(await until("the side bar", shown, 2000).catch(() => false)); tries++) {
+			must(tries < 3, "Arbor's side bar doesn't open")
+			await window.click(icon)
+		}
+	}
+
+	/** Presses on a session or project in the side bar; `nth`: one of several that have this name. */
+	async press(name, { window = this.window, nth = 0, most, button = "left" } = {}) {
+		const [page, { x, y }] = await until(`the row "${name}" in the side bar`, async () => {
+			const page = (await this.side(window)) ?? window
+			const at = await page.look(page === window ? ".sidebar [role=treeitem]" : "[role=treeitem]", name, `(found) => {
+				const one = found[${nth}]?.element
+				one?.scrollIntoView({ block: "nearest" })
+				const box = (one?.querySelector(".title, .label-name") ?? one)?.getBoundingClientRect()
+				return box && { x: box.left + Math.min(20, box.width / 2), y: box.top + box.height / 2 }
+			}`).catch(() => null)
+			return at && [page, await page.shift(at)]
+		}, most).catch(async (error) => { throw new Error(`${error.message}; there are: ${(await this.rows(window)).slice(0, 40).join(" | ")}`) })
+		for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await window.input("Mouse", { type, x, y, button: type === "mouseMoved" ? "none" : button, clickCount: 1 })
+		await page.drawn()
 	}
 
 	/** The tab in sight that has this, once there is one. */
@@ -230,14 +277,18 @@ export class Code {
 		}, 30_000)
 	}
 
-	/** Opens a closed group in the side bar. */
+	/** Opens a closed project, or a session with others under it. */
 	async group(name, window = this.window) {
+		const side = await this.side(window)
+		if (side) return void ((await side.has("[role=treeitem][aria-expanded=false]", name)) && (await side.look("[role=treeitem][aria-expanded=false]", name, "([one]) => one.element.querySelector('.fold').click()")))
 		const closed = `[...document.querySelectorAll(".sidebar [role=treeitem][aria-expanded=false]")].some((row) => row.textContent.includes(${JSON.stringify(name)}))`
 		if (await window.run(closed)) await window.click(".sidebar [role=treeitem] .label-name", name)
 	}
 
-	rows(window = this.window) {
-		return window.run(`[...document.querySelectorAll(".sidebar [role=treeitem]")].map((row) => row.ariaLabel + " | " + row.textContent)`)
+	/** Its rows that are drawn: what a screen reader says of each, and what stands there. */
+	async rows(window = this.window) {
+		const side = await this.side(window)
+		return (side ?? window).run(`[...document.querySelectorAll("${side ? "" : ".sidebar "}[role=treeitem]")].map((row) => row.ariaLabel + " | " + row.textContent)`).catch(() => [])
 	}
 	tabs(window = this.window) {
 		return window.run(`[...document.querySelectorAll(".tabs-container [role=tab]")].map((tab) => tab.ariaLabel)`)

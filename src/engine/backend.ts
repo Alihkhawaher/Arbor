@@ -3,16 +3,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
-	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
+	type Backend, fits, type Item, type PastSession, type SessionChange, type SessionInfo, type ToolItem,
 } from "../api";
 import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
 import { settingOf } from "./history";
-import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
+import { type Entry, Log, type MessageEntry, readItem } from "./log";
 import { dayOf, titleOf } from "./prompt";
-import type { Kept } from "./store";
+import { type Kept, samePath } from "./store";
 import { COMMANDS } from "./talk";
 import { templates, useTemplate } from "./templates";
 
@@ -23,17 +23,8 @@ const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
 
-	/** Names the files that a restore left as they are. */
-	const left = (stayed: Stayed[]): string[] =>
-		(["changed", "unclear"] as const).flatMap((why) => {
-			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
-			if (!names.length) return [];
-			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
-			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
-			return [`Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`];
-		});
-
 	async function remove(id: string) {
+		const { own, folder: at } = store.session(id);
 		for (const { id: child, parent } of store.sessions()) if (parent === id) await remove(child);
 		const talk = core.talk(id);
 		await core.hold(talk);
@@ -44,6 +35,7 @@ export function makeBackend(core: Core): Backend {
 			store.programs.release(folder);
 			core.endJobs(id); // They may have files of it open.
 			store.remove(id);
+			core.bypass.chose(id, false);
 		} catch (error) {
 			talk.held = false;
 			core.touch(id);
@@ -53,12 +45,16 @@ export function makeBackend(core: Core): Backend {
 		await core.checkpoints
 			.forget(id)
 			.catch((error) => console.error(`The checkpoints of a session could not be removed: ${reason(error)}`));
+		// What is in it is the user's: only an empty one goes.
+		if (own && !store.sessions().some(({ folder }) => samePath(folder) === samePath(at)))
+			await core.checkpoints.clear?.(at).catch((error) => console.error(`A session's empty folder could not be removed: ${reason(error)}`));
 	}
 
 	return {
 		sessions: async () => core.sessions(),
 		async create(session) {
-			const info = core.create(session, { by: "user" });
+			const info = await core.make(session, { by: "user" });
+			if (session.asking === "bypass") core.bypass.chose(info.id, true);
 			if (session.model) servers.chose(session.model);
 			return info;
 		},
@@ -71,6 +67,7 @@ export function makeBackend(core: Core): Backend {
 			const secure = asking === "secure" ? asking : undefined;
 			// Too low or too high is no fault: what counts is worked out where it is used.
 			if (change.limit && !(change.limit > 0)) throw new Error("A limit is a number of tokens.");
+			if (change.stays && !(change.stays > 0)) throw new Error("How much stays is a number of tokens.");
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
 			const fields = {
@@ -79,6 +76,7 @@ export function makeBackend(core: Core): Backend {
 			};
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
+			if (asking) core.bypass.chose(id, asking === "bypass");
 			if (change.model) servers.chose(change.model);
 			if (asking || change.web !== undefined || change.browser !== undefined) core.switched(id);
 			core.lookAgain();
@@ -123,6 +121,7 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
+		sendNow: async (id) => core.sendNow(id),
 		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
@@ -144,62 +143,9 @@ export function makeBackend(core: Core): Backend {
 			else core.begin(talk, "compact");
 		},
 
-		async restore(id, item, { files, chat }) {
-			if (!files && !chat) return [];
-			const stayed = await core.whileAtRest(id, async () => {
-				const message = findMessage(store.log(id), item);
-				if (!message) throw new Error("There is no such message in this chat.");
-				const back = files ? await core.checkpoints.restore(core.info(id), item) : null;
-				if (files && !back) throw new Error("There is no copy of the files from before this message.");
-				const stayed = back?.stayed ?? [];
-				const talk = core.talk(id);
-				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
-				const rules = await core.history.rulesBefore(id, item, files);
-				if (back) core.history.back(id, item, `Brought back the files from before "${titleOf(message.text, message.files)}"`, { ...back, changed: [...back.changed, ...rules.changed] });
-				core.write(talk, (log) => {
-					const { last } = log;
-					const number = log.next++;
-					const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...rules.says, ...left(stayed)].join(". ");
-					const note = { id: number, at: Date.now(), text };
-					const failed = chat && store.failed.has(id);
-					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), ...(rules.set && { rules: rules.set }), note });
-					core.canUndo(talk, last, false);
-					if (chat) {
-						talk.change({ type: "cut", from: item });
-						store.failed.delete(id);
-					}
-					talk.show({ type: "note", level: "info", ...note, undo: true });
-				});
-				return stayed.map(({ path }) => path);
-			});
-			core.update(id, chat ? { usage: null } : {}); // Other programs hear of it by that, too.
-			return stayed;
-		},
-		async undoRestore(id) {
-			const stayed = await core.whileAtRest(id, async () => {
-				const talk = core.talk(id);
-				const last = core.write(talk, (log) => log.last);
-				if (last?.t !== "back")
-					throw new Error(
-						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
-					);
-				const back = last.files ? await core.checkpoints.undo(core.info(id)) : null;
-				const stayed = back?.stayed ?? [];
-				const rules = await core.history.rulesAgain(last.rules);
-				if (back) core.history.back(id, last.note?.id ?? 0, "Took back the last restore of the files", { ...back, changed: [...back.changed, ...rules.changed] });
-				core.write(talk, (log) => log.add({ t: "forth" }));
-				const { note } = last;
-				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
-				if (last.to !== null) {
-					talk.anew();
-					if (last.failed) store.failed.add(id);
-				}
-				for (const text of [...rules.says, ...left(stayed)]) core.note(id, text);
-				return stayed.map(({ path }) => path);
-			});
-			core.update(id, {});
-			return stayed;
-		},
+		rewind: (id, item) => core.rewinder.look(id, item),
+		restore: (id, item, what, seen) => core.rewinder.restore(id, item, what, seen),
+		undoRestore: (id) => core.rewinder.undo(id),
 
 		chatFile: async (id, as) => chatFile(core, id, as),
 		projects: async () => store.projects.whole(),
@@ -293,7 +239,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	const { id, title, folder, created, updated, recorded } = info;
 	const kept: Kept = {
 		id, title, folder, created, updated, recorded, project: info.project ?? null, origin: info.origin ?? { by: "user" }, parent: info.parent ?? null,
-		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, whenFull: info.whenFull ?? "summary", mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
+		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, stays: info.stays ?? null, whenFull: info.whenFull ?? "summary", mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
 	};
 	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(

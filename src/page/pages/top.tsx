@@ -7,7 +7,7 @@ import { useArrows } from "../parts/keys";
 import { Mark } from "../parts/mark";
 import { Menu } from "../parts/menu";
 import { List, Row } from "../parts/row";
-import { arbor, go, sessions, useAsked } from "../program";
+import { arbor, begun, go, sessions, useAsked } from "../program";
 import { ago, soon } from "../say";
 import { stateOf } from "../session/items";
 import { type Child, useState } from "../view";
@@ -73,13 +73,14 @@ export function Top({ at, now, folded, onFold }: { at: Place | null; now: number
 	);
 }
 
-/** Always in sight: one stop for the Tab key. */
+/** Always in sight: one stop for the Tab key. At the end the version, which leads to what is new in it. */
 export function Small({ at }: { at: Place | null }) {
 	const [connectors = []] = useAsked(() => arbor.connectors.list(), [], "connectors");
 	const waits = connectors.some(({ on, missing }) => on && missing.length > 0);
 	return (
 		<div className="icons" role="toolbar" aria-label="More of Arbor" {...useArrows("button", { across: true })}>
 			{SMALL.map(([name, icon, to]) => <IconButton key={name} icon={icon} label={name} dot={name === "Connectors" && waits} on={isAt(at, to)} onPress={() => go(to)} />)}
+			<button type="button" className="version-link" aria-label={`Arbor ${begun.version}: what's new`} data-tip="What's new" aria-current={at?.page === "news" ? "true" : undefined} onClick={() => go({ page: "news" })}>{begun.version}</button>
 		</div>
 	);
 }

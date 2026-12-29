@@ -1,8 +1,8 @@
 /** The providers the user set up, what they offer, and which model a session gets when nobody says. */
 
 import {
-	type Message, ModelError, type ModelInfo, type ModelRef, type Models, type Provider, providerSecret, type Secrets, type Server,
-	type SettingValue, type Usage,
+	type Message, ModelError, type ModelInfo, type ModelRef, type Models, modelsNamed, type Provider, providerSecret, type Secrets, type Server,
+	type SettingValue, type Thinking, type Usage,
 } from "../api";
 import { webAddress } from "../net";
 import { newId } from "./disk";
@@ -250,6 +250,15 @@ export class Servers {
 		return asking;
 	}
 
+	/** A server refused a level of thinking that its list has: these are left. */
+	lost({ provider, model }: ModelRef, thinking: Thinking[]) {
+		const known = this.store.offers(provider);
+		if (!known) return;
+		const models = known.models.map((one) => (one.id === model ? { ...one, thinking } : one));
+		this.store.models.change((all) => ({ ...all, [provider]: { ...known, models } }));
+		this.changed();
+	}
+
 	/** What is known of a model. A server not asked yet is asked now, for a few seconds; an old answer is made new beside the work. */
 	async info(ref: ModelRef, signal: AbortSignal): Promise<ModelInfo> {
 		const known = this.store.model(ref);
@@ -262,6 +271,16 @@ export class Servers {
 		return this.store.model(ref)?.info ?? {
 			id: ref.model, name: ref.model, context: 0, maxOutput: 0, takes: [], tools: true, thinking: [], price: null,
 		};
+	}
+
+	/** The models that a name means, on the provider that it begins with or on all. `silent`: those that couldn't say what they have. */
+	async named(words: string): Promise<{ found: ModelRef[]; silent: string[] }> {
+		const silent: string[] = [];
+		const all = this.store.providers.get();
+		const own = all.filter(({ id }) => words.trim().startsWith(`${id}/`));
+		const offered = await Promise.all((own.length ? own : all).map(async ({ id }) =>
+			({ provider: id, models: await this.models(id, false).catch(() => (silent.push(id), [])) })));
+		return { found: modelsNamed(words, offered), silent };
 	}
 
 	/** The one of the settings, else the one the user chose last, else the first with tools that is known. */

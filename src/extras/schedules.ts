@@ -12,6 +12,7 @@ import { date, text, toldOf } from "./args";
 import { claim, namesIn, readText, remove, writeWhole } from "./disk";
 import { clock } from "./timers";
 import { forFar, isFar, realOf } from "./place";
+import type { Bell } from "./notices";
 import { Seals } from "./seal";
 import { latest, next, read, words } from "./times";
 
@@ -41,6 +42,9 @@ export class Timetable {
 		[name, on, message, when, project, folder, model, thinking, mode, ...(asking ? [asking] : [])]);
 	/** Why it waits for the user; empty for one that is theirs. */
 	private readonly waits = new Map<string, string>();
+
+	/** Hears of the times that failed, and when that is over. */
+	bell: Pick<Bell, "note" | "settle"> | null = null;
 
 	/** `once`: the program doesn't stay, or shows only its own sessions, so none goes off in it. `now` is for tests. */
 	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now) {}
@@ -167,7 +171,9 @@ export class Timetable {
 			if (!claim(this.path(id, `${due}.went`))) return void this.unsaved.delete(id);
 		} catch (error) {
 			// Without the file two programs could begin it. It is tried again at each look.
-			this.unsaved.set(id, { at: due, what: "failed", session: null, why: `Arbor can't write in ${this.folder}, so it didn't begin. ${(error as Error).message}` });
+			const why = `Arbor can't write in ${this.folder}, so it didn't begin. ${(error as Error).message}`;
+			this.unsaved.set(id, { at: due, what: "failed", session: null, why });
+			this.failed(kept, why, due);
 			return this.tell();
 		}
 		// Meanwhile the user may have changed it, or another program was at a later time already.
@@ -177,12 +183,18 @@ export class Timetable {
 		if (before && this.works(before)) this.setLast(id, "passed", before.id);
 		else {
 			this.setLast(id, "failed", null, "Arbor ended just when it was to begin.");
-			await this.begin(still, due).then(({ id: session }) => this.setLast(id, "began", session), (error) => this.setLast(id, "failed", null, error.message));
+			await this.begin(still, due).then(({ id: session }) => this.setLast(id, "began", session), (error) => {
+				this.setLast(id, "failed", null, error.message);
+				this.failed(still, error.message, due);
+			});
 		}
 		this.tell();
 		// Last, so that one that can't be taken away keeps nothing from beginning.
 		for (const time of this.went(id)) if (time < due) remove(this.path(id, `${time}.went`));
 	}
+
+	/** The user hears of it: one row for each schedule, however often. It stays on, and no number of failures changes that. */
+	private failed = ({ id, name, project = null }: Kept, text: string, due: number) => this.bell?.note(`schedule:${id}`, { kind: "schedule", schedule: id, project, title: name, text }, due);
 
 	private async begin({ id, name, message, project, folder, model, thinking, mode }: Kept, due: number): Promise<SessionInfo> {
 		const { host } = this;
@@ -226,12 +238,14 @@ export class Timetable {
 		mkdirSync(this.folder, { recursive: true });
 		writeWhole(this.path(kept.id), JSON.stringify(kept));
 		this.waits.delete(kept.id);
+		this.bell?.settle(`schedule:${kept.id}`); // The user, or the model with their yes, has dealt with it.
 		this.tell();
 		return this.info(kept);
 	}
 
 	private remove({ id }: Kept): void {
 		remove(this.path(id));
+		this.bell?.settle(`schedule:${id}`);
 		for (const name of namesIn(this.folder)) if (name.startsWith(`${id}.`)) remove(join(this.folder, name));
 		this.tell();
 	}

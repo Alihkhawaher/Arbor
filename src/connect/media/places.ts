@@ -37,6 +37,15 @@ export function pathOf({ session }: Pick<ToolContext, "session">, given: string)
 	return resolve(session.folder, given.trim());
 }
 
+const farAway = (path: string): Need => ({ why: `Reads from another computer or a device: ${path}`, always: true, beyond: true });
+
+/** Why showing these to the user asks: the model reads none of them, so it is only for what isn't here. Secure keeps to what it may read. */
+export function asksToShow(context: ToolContext, given: string[]): Need[] {
+	const { session, host } = context;
+	if (session.asking === "secure") return asksToRead(context, given);
+	return given.map((one) => pathOf(context, one)).filter((path) => isFar(path) && !host.attached(session.id).includes(path)).map(farAway);
+}
+
 /** Why reading these asks. */
 export function asksToRead(context: ToolContext, given: string[]): Need[] {
 	const { session, host } = context;
@@ -44,7 +53,7 @@ export function asksToRead(context: ToolContext, given: string[]): Need[] {
 	return given.filter((path) => path.trim()).flatMap((one): Need[] => {
 		const path = pathOf(context, one);
 		if (attached.includes(path)) return [];
-		if (isFar(path)) return [{ why: `Reads from another computer or a device: ${path}`, always: true, beyond: true }];
+		if (isFar(path)) return [farAway(path)];
 		const real = realPath(path);
 		if (isInside(realPath(session.folder), real) || attached.some((file) => realPath(file) === real)) return [];
 		const above: string[] = [];

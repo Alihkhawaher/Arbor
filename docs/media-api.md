@@ -73,6 +73,9 @@ In place of `endpoint` a server may give `kind` (`image`, `speech`, `transcribe`
 worth something. The list is asked for again when it is older than five minutes. A tool is offered when there is a model for its
 work. When a server says nothing of its models, only those with OpenAI's own names are known.
 
+A kind of work may be turned off while the server runs. Its models leave the list, and a request for it is a 501 that says so
+(`not_supported_error`). Arbor doesn't send such a request again until the model is back in the list.
+
 ## Pictures
 
 `POST /images/generations`, JSON: `model`, `prompt`, `n`, `size` (`"1024x1024"` or `"auto"`), `quality`, `background`,

@@ -68,13 +68,13 @@ export class Hand {
 
 	/** Looks at a call that the user then says no to: it doesn't run. */
 	async refused(name: string, args: Record<string, unknown> = {}, context = this.context()): Promise<string[]> {
-		const { needs = [] } = await (this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool).check(args, context);
+		const { needs = [] } = await (this.tools.tools.find((tool) => tool.name === (name === "show" ? "show_visual" : `browser_${name}`)) as Tool).check(args, context);
 		return needs.map(({ why }) => why);
 	}
 
 	/** Looks at a call, then does it: the user says yes to everything. `between`: what happens while they think. */
 	async whole(name: string, args: Record<string, unknown>, context = this.context(), between?: () => Promise<unknown>): Promise<ToolResult> {
-		const tool = this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool;
+		const tool = this.tools.tools.find((tool) => tool.name === (name === "show" ? "show_visual" : `browser_${name}`)) as Tool;
 		const { needs = [], title } = await tool.check(args, context);
 		[this.needs, this.title] = [needs, title];
 		await between?.();
@@ -101,7 +101,7 @@ export const web: MadeUpWeb = new MadeUpWeb({
 	"/moved": (_, answer) => answer.writeHead(302, { location: web.at("/", "router.lan") }).end(),
 	"/frames": page(`<p>Outside<iframe src="/inner" style="margin:30px"></iframe><iframe id=far style="margin:50px;border:7px solid"></iframe><script>far.src = "http://127.0.0.1:" + location.port + "/inner"</script>`),
 	"/inner": page(`<p>Inside</p><button onclick="this.textContent = 'Pressed ' + location.hostname">Press me on <script>document.write(location.hostname)</script></button>`),
-	"/windows": page(`<a href="/more" target=_blank>New tab</a><button onclick="open('/more')">New window</button>`),
+	"/windows": page(`<a href="/more" target=_blank>New tab</a><button onclick="window.open('/more')">New window</button>`),
 	"/load": page(`<a href="/tea.csv" download>Get it</a>`),
 	"/tea.csv": (_, answer) => answer.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="..tea list.csv"' }).end("green;2"),
 	"/asks": page(`<button onclick="alert('Hello'); this.after(confirm('Sure?') ? ' it was yes' : ' it was no')">Ask</button>`),

@@ -16,6 +16,7 @@ import { arbor, begun, firstProjects, front, go, place, run, sessions, useAsked,
 import { stateOf } from "../session/items";
 import { type Asked, NewProject, Rename, SessionAsked, sessionItems } from "../session/session";
 import { type Child, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
+import { Bell } from "./notices";
 import { foundRows, type Hand, iconOf, rowsOf, sameRows, type SideRow } from "./rows";
 import { Small, Top, Waiting } from "./top";
 
@@ -114,6 +115,7 @@ export function Sessions() {
 			{ label: "Rename", keys: "F2", onPick: () => setAsked({ what: "rename", project }) },
 			{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(project.folder, null)) },
 			{ label: "Change its folder…", onPick: () => void run(arbor.shell.pickFolder().then((folder) => (folder ? arbor.backend.saveProject({ ...project, folder }) : null))) },
+			{ label: "Look for private things", onPick: () => go({ page: "privacy", folder: project.folder }) },
 			"-",
 			{ label: "Remove the project", keys: "Del", risky: true, onPick: () => setAsked({ what: "remove", project }) },
 		];
@@ -141,7 +143,7 @@ export function Sessions() {
 		const came = () => {
 			pressed();
 			timer = setTimeout(() => {
-				if (document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".sessions > .field input"))?.focus();
+				if (document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".side-head input"))?.focus();
 			}, 100);
 		};
 		addEventListener("focus", came);
@@ -198,7 +200,10 @@ export function Sessions() {
 	const count = (state: SessionInfo["state"]) => all.filter((info) => info.state === state).length;
 	return (
 		<nav className="sessions" aria-label="Arbor">
-			<Field value={words} onChange={setWords} label="Find a session" placeholder="Find a session" icon={<Search size={16} />} onEnter={() => rows.length > 0 && found && press(rows[0])} />
+			<div className="side-head">
+				<Field value={words} onChange={setWords} label="Find a session" placeholder="Find a session" icon={<Search size={16} />} onEnter={() => rows.length > 0 && found && press(rows[0])} />
+				<Bell />
+			</div>
 			<div className="scrolls">
 				{!found && (
 					<>

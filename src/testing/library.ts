@@ -1,12 +1,13 @@
 /** A whole program made up of data, for the page: a library that lends seeds, and nobody real. It keeps what is asked of it. */
 
 import type {
-	Backend, BrowserPage, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, Message, ModelInfo, Place, Program, Project, Provider,
+	Backend, BrowserPage, BrowserRule, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, Message, ModelInfo, Place, Program, Project, Provider,
 	Schedule, ScheduleInfo, SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
 } from "../api";
 import { applyChange, type Change, ModelError, noSpelling } from "../api";
 import { madeUpSession } from "./host";
-import { madeUpFiles, madeUpHistory, madeUpVault } from "./shelves";
+import { madeUpPrivacy } from "./program";
+import { madeUpFiles, madeUpHistory, madeUpNotices, madeUpVault } from "./shelves";
 
 const NOW = Date.now();
 const MINUTE = 60_000;
@@ -199,6 +200,10 @@ const setting = (key: string, page: string, label: string, help: string, kind: S
 const SETTINGS: Setting[] = [
 	setting("models.default", "Models", "Model for new sessions", "Each session can have another one.", { type: "model" }, ""),
 	setting("models.longestAnswer", "Models", "Longest answer", "0: as long as the model likes.", { type: "number", min: 0, max: 200_000, step: 1000, unit: "tokens" }, 0),
+	setting("models.adviser", "Models", "Adviser's model", "The stronger one that /advisor asks, in all sessions.", { type: "model" }, ""),
+	setting("sessions.folder", "Sessions", "Folder for new sessions", "Each one without a project gets a folder of its own in it.", { type: "folder" }, ""),
+	setting("search.level", "Web search", "Web search", "Full also reads pages.", { type: "choice", choices: [{ value: "off", label: "Off" }, { value: "basic", label: "Basic" }, { value: "full", label: "Full" }] }, "full"),
+	setting("browser.ads", "Browser", "Leave out ads and trackers", "Pages come faster without them.", { type: "switch" }, true),
 	setting("asks.read", "Approvals", "Read files", "Look at files and folders, and search them.", { type: "switch" }, true),
 	setting("asks.edit", "Approvals", "Edit files", "Change files in the session's folder. Every change can be taken back.", { type: "switch" }, false),
 	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
@@ -334,7 +339,8 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			return MODELS[provider] ?? [];
 		},
 		stats: async () => Array.from({ length: 24 }, (_, index) => used({ at: NOW - (24 - index) * MINUTE, prompt: 4000 + index * 2600, cached: index === 9 ? 0 : 3800 + index * 2500, writeSpeed: 34 - index / 8, time: 4000 + index * 900 })),
-		context: async (id) => ({ window: 200_000, compactAt: Math.min(190_000, Math.max(44_000, info(id).limit ?? 180_000)), least: 44_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
+		sendNow: async () => {}, rewind: async () => ({ back: [{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true }], stays: [], beyond: [], why: "" }),
+		context: async (id) => ({ window: 200_000, compactAt: Math.min(190_000, Math.max(44_000, info(id).limit ?? 180_000)), least: 44_000, stays: Math.min(45_000, info(id).stays ?? 30_000), mostStays: 45_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
 		totals: async () => Array.from({ length: 20 }, (_, index): Total => ({
 			day: new Date(NOW - Math.floor(index / 2) * 24 * 60 * MINUTE).toISOString().slice(0, 10), model: index % 2 ? { provider: "harbour", model: "lighthouse-large" } : SMALL,
 			requests: 40 + ((index * 37) % 90), prompt: 900_000 + ((index * 7919) % 11) * 300_000, cached: 700_000 + ((index * 7919) % 11) * 250_000, written: 30_000 + index * 900, time: 900_000, cost: index % 2 ? 1.2 + index / 10 : null,
@@ -370,6 +376,9 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		id: index, session: index % 3 ? "slow" : "late", title: index % 3 ? "Why the search is slow with umlauts" : "Loans end a day late", at: NOW - index * 50 * MINUTE, kind: (["user", "answer", "tool", "network"] as const)[index % 4],
 		text: ["Why does Rücken take 4 s and Rucksack 20 ms?", "The index has no letters with dots, so each search for one reads every row.", "npm run bench -- umlaut", "GET https://seeds.example.org/search?q=r%C3%BCcken 200, 4.1 s"][index % 4], cut: index % 4 === 1,
 	}));
+	const rules: BrowserRule[] = [
+		{ id: "r2", text: "tides.example##.banner", by: "model", at: NOW - 60 * MINUTE, site: "tides.example" }, { id: "r1", text: "||ads.tides.example^", by: "user", at: NOW - 90 * MINUTE, site: "" },
+	];
 	const pages: BrowserPage[] = [{ id: "p1", session: "late", url: "http://localhost:5173/loans", title: "Loans", loading: false, back: true, forward: false }];
 	const connectors: Connector[] = [
 		{ name: "mail", about: "Sends the library's mail", folder: "/made-up/connectors/mail", on: true, missing: ["mail/password"], gaps: [], actions: [
@@ -410,6 +419,11 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, showFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
 			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
+			guide: async () => "# The guide\n\nIt says how.\n\n## The first time\n\n1. Connect a model.\n",
+			news: async () => [
+				{ version: "5.0.0", day: "2026-12-31", fresh: ["**A bell** for what finished.", "**Rules** of the browser's own."], better: ["**The page** is quicker."], fixed: [] },
+				{ version: "4.9.0", day: "2026-12-01", fresh: [], better: [], fixed: ["**Dates** at the end of a month."] },
+			],
 			saveChat: async (id, as) => (made.begins.where === "browser" ? `data:text/${as};charset=utf-8,${encodeURIComponent((await backend.chatFile(id, as)).text)}` : null),
 		} satisfies Shell,
 		workspace: {
@@ -437,7 +451,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			},
 			restart: async () => {}, signIn: async () => {},
 		} as Program["mcp"],
-		vault: madeUpVault((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER),
+		vault: madeUpVault((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER), notices: madeUpNotices((event) => made.tell(event)), privacy: madeUpPrivacy,
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
 		memory: {
 			old: async () => null, takeOld: async () => {},
@@ -451,6 +465,22 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["memory"],
 		browser: {
 			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
+			async sound(id, on) {
+				for (const page of pages) if (page.id === id) page.sound = on;
+				made.tell({ type: "changed", what: "browser" });
+			},
+			async showAds(id, shown) {
+				for (const page of pages) if (page.id === id && page.ads) page.ads = shown ? { count: 0, by: [], shown } : { count: 3, by: [{ name: "ads.example", count: 3 }], shown };
+				made.tell({ type: "changed", what: "browser" });
+			},
+			rules: async () => [...rules],
+			async addRule(text, site) {
+				if (/\s/.test(text)) throw new Error("A rule has no space in it.");
+				const rule: BrowserRule = { id: `r${rules.length + 1}`, text, by: "user", at: NOW, site };
+				rules.unshift(rule);
+				return rule;
+			},
+			removeRule: async (id) => void rules.splice(rules.findIndex((rule) => rule.id === id), 1),
 			async offered(id) {
 				for (const page of pages) if (page.id === id) delete page.offer;
 				made.tell({ type: "changed", what: "browser" });

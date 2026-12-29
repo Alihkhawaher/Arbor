@@ -54,6 +54,7 @@ const CMDLETS: Record<string, string> = {
 	"out-file tee-object tee": FILE, "expand-archive compress-archive": ARCHIVE, "export-csv epcsv export-clixml": TABLE,
 	"iwr irm invoke-webrequest invoke-restmethod curl wget": WEB, "new-item ni": "path name itemtype type value target credential",
 	"ren rni rename-item": "path literalpath newname credential",
+	"get-childitem gci ls dir": "path literalpath filter include exclude depth attributes", "join-path": "path childpath additionalchildpath",
 	"set-content sc add-content ac": "path literalpath value filter include exclude credential encoding stream",
 };
 const OTHERS = "path literalpath destination filter include exclude credential fromsession tosession stream";

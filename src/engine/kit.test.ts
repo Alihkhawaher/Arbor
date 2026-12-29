@@ -105,6 +105,7 @@ export async function kit(
 		make: async (_, item) => (copies.push(`make ${item}`), null),
 		restore: async (_, item) => (copies.push(`restore ${item}`), BACK),
 		undo: async () => (copies.push("undo"), BACK),
+		look: async () => BACK,
 		forget: async (id) => void copies.push(`forget ${id}`),
 		changedIn: async () => null,
 		bringBack: async () => ({ can: false, says: "", change: "" }),

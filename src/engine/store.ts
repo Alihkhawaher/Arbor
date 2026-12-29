@@ -7,10 +7,14 @@ import { firstLine, Lines, newId, Programs, putAside, readBack, readOn, Shared, 
 import { dayOf } from "./prompt";
 import { COMMANDS } from "./talk";
 
-/** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
-export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure" };
+/** What is kept of a session. `own`: Arbor made its folder. The rest of `SessionInfo` is only known to the program it works in. */
+export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure"; own?: true };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
+/** So many requests say how fast a server reads. */
+const SPEEDS = 10;
+/** So many requests of a chat are looked at for that, as the model may have been another one for long. */
+const MOST_LOOKED = 500;
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
 /**
  * `saved` is another one each time, as a new key changes nothing else that is kept here. `keyFor`: the host that its keys were given for,
@@ -37,6 +41,8 @@ export class Store {
 	readonly models: Shared<Known>;
 	/** The hooks the user said yes to, and the files their commands name: the hash of each, by its path. */
 	readonly hooks: Shared<Record<string, string>>;
+	/** A seal for each session that the user put into Bypass (`bypass.ts`). */
+	readonly bypass: Shared<Record<string, unknown>>;
 	/** The files with an old name that the user was told of. */
 	readonly oldNames: Shared<string[]>;
 	/** What sessions do that work in another program. */
@@ -58,6 +64,7 @@ export class Store {
 		this.allowed = file("allowed.json", []);
 		this.models = file("models.json", {}, true);
 		this.hooks = file("hooks-allowed.json", {});
+		this.bypass = file("bypass.json", {}, true);
 		this.oldNames = file("oldnames.json", [], true);
 		this.programs = new Programs(data);
 		this.#list = new Lines(join(data, "sessions", "list.jsonl"));
@@ -223,6 +230,25 @@ export class Store {
 		const all: Usage[] = [];
 		readBack(join(this.folder(session), "usage.jsonl"), (line) => void all.push(line));
 		return all.reverse();
+	}
+
+	/**
+	 * How many tokens a second a model's server reads that its cache doesn't have; 0 when nobody knows yet. From the newest requests of this
+	 * chat, then the last one of each other chat. A long prompt counts for more, as a short one says more about the way there.
+	 */
+	readSpeed({ provider, model }: ModelRef, session?: string): number {
+		let [tokens, seconds, left, looked] = [0, 0, SPEEDS, 0];
+		const isEnough = ({ model: of, prompt, cached, readSpeed }: Usage) => {
+			const read = prompt - cached;
+			if (of?.provider !== provider || of.model !== model || !(readSpeed > 0) || !(read > 0)) return false;
+			tokens += read;
+			seconds += read / readSpeed;
+			return --left === 0;
+		};
+		// The page asks after each request: a long chat isn't read as a whole for it, nor the others where it says enough.
+		if (session && this.has(session)) readBack(join(this.folder(session), "usage.jsonl"), (one: Usage) => isEnough(one) || ++looked === MOST_LOOKED);
+		if (left) this.sessions().flatMap(({ id, usage }) => (usage && id !== session ? [usage] : [])).sort((a, b) => b.at - a.at).some(isEnough);
+		return seconds ? tokens / seconds : 0;
 	}
 
 	#readSums(): { totals: Total[]; lines: number } {

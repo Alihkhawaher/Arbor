@@ -43,10 +43,11 @@ test("two engines on one folder see each other's sessions, settings, projects an
 	await until(async () => !(await one.backend.sessions()).length, 5_000);
 }, 20_000);
 
-test("a message for a session that works in another window reaches it there, and can allow nothing", async () => {
+test("a message for a session that works in another window reaches it there, as words from elsewhere", async () => {
 	let go = () => {};
 	const wait = tool("wait", { run: () => new Promise((done) => (go = () => done({ ok: true, text: "" }))) });
-	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
+	const seen: boolean[] = [];
+	const act = tool("do", { run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
 	const one = await kit(
 		[{ calls: [{ name: "wait", args: {} }] }, { calls: [{ name: "do", args: {} }] }, { text: "Done." }],
 		[wait, act],
@@ -58,10 +59,9 @@ test("a message for a session that works in another window reaches it there, and
 	await two.backend.send(id, { text: "From the other window", files: [] });
 	expect(two.models.requests).toHaveLength(0);
 	go();
-	const item = await one.waits(id);
-	expect(JSON.stringify(one.models.requests[1])).toContain("From the other window");
-	await one.backend.answer(id, item.id, yes);
 	await one.rests(id);
+	expect(JSON.stringify(one.models.requests[1])).toContain("From the other window");
+	expect(seen).toEqual([true]);
 	expect(readdirSync(join(one.data, "sessions", id, "inbox"))).toEqual([]);
 }, 20_000);
 

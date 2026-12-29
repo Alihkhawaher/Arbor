@@ -1,9 +1,14 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import type { Args, Check, Need, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
+import {
+	type Args, type Asking, type Check, covers, type FindPrivate, type ModelRef, type SessionInfo, type State, type Tool, type ToolContext, type ToolResult,
+	type ToolSource,
+} from "../api";
+import { ADVISER, Advisers } from "./adviser";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
+import { reason } from "./disk";
 import { lastWords, Log, sentAs } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
@@ -19,6 +24,8 @@ const MOST_LISTED = 30;
 const ONE_PART = 12_000;
 const MOST_MODELS = 60;
 
+/** As the user sees them. */
+const NAMES: Record<Asking, string> = { secure: "Secure", auto: "Auto", bypass: "Bypass" };
 const STATES: Record<State, string> = {
 	idle: "rests",
 	working: "works",
@@ -40,14 +47,17 @@ const schema = (properties: Record<string, string>, required: string[] = []) => 
 	properties: Object.fromEntries(Object.entries(properties).map(([key, description]) => [key, { type: "string", description }])),
 	required, additionalProperties: false,
 });
+const listed = (models: ModelRef[]) => models.slice(0, MOST_MODELS).map(({ provider, model }) => `- ${provider}/${model}`).join("\n");
 const fine = (words: string, session?: string): ToolResult => ({ ok: true, text: words, ...(session && { session }) });
 
 export class SessionTools implements ToolSource {
 	readonly #recent = new Map<string, number[]>();
 	readonly #tools: Tool[];
+	readonly advisers: Advisers;
 
-	constructor(private readonly core: Core) {
-		this.#tools = [...this.#make(), core.rules.tool];
+	constructor(private readonly core: Core, find?: FindPrivate) {
+		this.advisers = new Advisers(core, find, (words) => this.#allModels(words), (session) => this.#limit("messages", session, MOST_SENT));
+		this.#tools = [...this.#make(), this.advisers.tool, core.rules.tool];
 	}
 
 	tools(): Tool[] {
@@ -68,12 +78,36 @@ export class SessionTools implements ToolSource {
 
 	/** In Secure only its parent, and what works in its folder. */
 	#sees({ id, folder, asking, parent }: SessionInfo, other: SessionInfo): boolean {
-		return asking !== "secure" || [id, parent].includes(other.id) || isIn(samePath(folder), samePath(other.folder));
+		return asking !== "secure" || [id, parent].includes(other.id) || (other.adviser === true && other.parent === id) || isIn(samePath(folder), samePath(other.folder));
+	}
+
+	/** Whether this session may tell it nothing. The one that started it always hears it. */
+	#isAbove(to: SessionInfo, { id, asking, parent }: SessionInfo): boolean {
+		return to.id !== id && to.id !== parent && !covers(asking, to.asking);
+	}
+
+	/** What a new session may do. */
+	#permission(args: Args, { asking }: SessionInfo): Asking {
+		const wanted = text(args, "permission").toLowerCase() || asking;
+		if (!Object.hasOwn(NAMES, wanted)) throw new Error(`"${wanted}" is no permission. There are: ${Object.keys(NAMES).join(", ")}.`);
+		if (!covers(asking, wanted as Asking))
+			throw new Error(`Not started: this session is in ${NAMES[asking]}, and one that it starts may do no more than itself. Leave \`permission\` out for the same. Only the user gives a session more, in that session.`);
+		return wanted as Asking;
 	}
 
 	#find(id: string, session: SessionInfo): SessionInfo {
 		if (!this.core.store.has(id) || !this.#sees(session, this.core.info(id))) throw new Error(`There is no session "${id}". list_sessions names them.`);
 		return this.core.info(id);
+	}
+
+	/** When a message is for an adviser: the one it names, or whichever this session has. */
+	#adviser(args: Args, session: SessionInfo): SessionInfo | typeof ADVISER | null {
+		const id = text(args, "session");
+		if (/^\/?advis[eo]r$/i.test(id)) return ADVISER;
+		const to = this.core.store.has(id) ? this.core.info(id) : null;
+		if (!to?.adviser) return null;
+		if (to.parent !== session.id) throw new Error("Not sent: that is the adviser of another session, and its answers go there. Ask your own.");
+		return to;
 	}
 
 	#list({ session }: ToolContext): string {
@@ -83,7 +117,9 @@ export class SessionTools implements ToolSource {
 			const what = [
 				one.id === session.id ? "this is you" : STATES[one.state],
 				one.id === session.parent && "started you",
-				one.parent === session.id && "your sub session",
+				one.parent === session.id && (one.adviser ? "your adviser" : "your sub session"),
+				one.adviser && one.parent !== session.id && "an adviser, which only the session that asked it can write to",
+				!one.adviser && this.#isAbove(one, session) && "may do more than you, so you can't write to it",
 			];
 			return `- ${one.id}: "${line(one.title)}", ${what.filter(Boolean).join(", ")}, last used ${dayOf(one.updated)}, in ${one.folder}`;
 		});
@@ -91,9 +127,23 @@ export class SessionTools implements ToolSource {
 		return rows.join("\n") + (rest ? `\n${rest} older ones are not listed.` : "");
 	}
 
+	/** Of all providers, for `/models`. One whose server doesn't answer is named with the reason. */
+	async #allModels(words: string): Promise<string> {
+		const { core } = this;
+		const lists = await Promise.all(core.store.providers.get().map(async ({ id, name }) => {
+			const list = await this.#models(id, words).catch((error) => `Its server gave no list: ${reason(error)}`);
+			return `${name}:\n${list}`;
+		}));
+		return lists.join("\n\n") || "No provider is set up.";
+	}
+
 	async #models(provider: string, words: string): Promise<string> {
 		const { core } = this;
 		const providers = core.store.providers.get();
+		if (!provider && words.trim()) {
+			const { found } = await core.servers.named(words);
+			return found.length ? listed(found) : "No provider has a model of that name.";
+		}
 		if (!provider) {
 			const rows = providers.map(({ id, name }) => `- ${id}: ${name}`);
 			return rows.length
@@ -117,19 +167,16 @@ export class SessionTools implements ToolSource {
 		return rows.join("\n") || "No model there has these words in its name.";
 	}
 
-	/** The model a new session is asked for, or an error that names what there is. */
+	/** The model a new session is asked for, as "provider/model" or by its name alone, or an error that names what there is. */
 	async #model(name: string) {
-		if (!name) return undefined;
+		if (!name.trim()) return undefined;
+		const { found, silent } = await this.core.servers.named(name);
+		if (found.length === 1) return found[0];
+		if (found.length) throw new Error(`Several models fit "${name}". Write one of them:\n${listed(found)}`);
+		const without = silent.length ? ` These providers didn't say what they have: ${silent.join(", ")}.` : "";
 		const ref = readRef(name);
-		if (!ref) throw new Error(`"${name}" is no model: write provider/model, as list_models gives it.`);
-		const models = await this.core.servers.models(ref.provider, false).catch((error) => {
-			if (this.core.store.providers.get().some(({ id }) => id === ref.provider)) throw error;
-			return null;
-		});
-		if (!models) throw new Error(`There is no provider "${ref.provider}".\n${await this.#models("", "")}`);
-		if (!models.some(({ id }) => id === ref.model))
-			throw new Error(`${ref.provider} has no model "${ref.model}".\n${await this.#models(ref.provider, "")}`);
-		return ref;
+		const of = this.core.store.providers.get().some(({ id }) => id === ref?.provider) ? ref!.provider : "";
+		throw new Error(`No model fits "${name}".${without}\n${await this.#models(of, "").catch(() => "")}`.trimEnd());
 	}
 
 	#depth(id: string): number {
@@ -187,12 +234,14 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "send_to_session", kind: "session",
-				about: "Sends a message to another session. One that rests begins a turn with it, one that works gets it at its next step. An answer comes to you as a message, so don't wait for it.",
+				about: "Sends a message to another session that may do no more than you, or to the one that started you. One that rests begins a turn with it, one that works gets it at its next step. An answer comes to you as a message, so don't wait for it.",
 				schema: schema(
 					{ session: "Its id, from list_sessions.", message: "All it needs to know: it doesn't see your chat." },
 					["session", "message"],
 				),
 				check: (args, { session }) => {
+					const adviser = this.#adviser(args, session);
+					if (adviser) return this.advisers.look(session, text(args, "message"));
 					const to = this.#find(text(args, "session"), session);
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");
@@ -206,12 +255,16 @@ export class SessionTools implements ToolSource {
 						to.mode === "plan" ||
 						to.id === session.parent ||
 						"That session isn't in plan mode and could change files on your message.";
-					const freer = session.asking === "secure" && to.asking !== "secure" && to.id !== session.parent;
-					const needs: Need[] = freer ? [{ why: "That session isn't in Secure and could do more than this one", beyond: true }] : [];
-					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan, needs };
+					if (this.#isAbove(to, session))
+						throw new Error(`Not sent: that session is in ${NAMES[to.asking]} and may do more than this one, which is in ${NAMES[session.asking]}. If it has to know, tell the user, who can write there.`);
+					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan };
 				},
-				run: async (args, { session }) => {
+				run: async (args, context) => {
+					const { session } = context;
 					const id = text(args, "session");
+					const adviser = this.#adviser(args, session);
+					// From a chat that began before there was `/advisor` as a tool, the command may stand before the question.
+					if (adviser) return this.advisers.ask(context, text(args, "message").replace(/^\/advis[eo]r\b\s*/i, ""), adviser === ADVISER ? undefined : adviser);
 					this.#limit("messages", session.id, MOST_SENT);
 					const { state } = core.info(id);
 					core.send(id, { text: text(args, "message"), files: [] }, { by: "session", session: session.id });
@@ -225,11 +278,12 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "start_session", kind: "session",
-				about: "Starts another session beside this one for a task of its own, with a fresh view. Its last answer comes to you as a message when it is done: go on with something else, or end your turn. Without `model` and `folder` it has yours.",
+				about: "Starts another session beside this one for a task of its own, with a fresh view. Its last answer comes to you as a message when it is done: go on with something else, or end your turn. Without `model`, `folder` and `permission` it has yours.",
 				schema: schema(
 					{
 						message: "The task, with all it needs to know: it doesn't see your chat.", title: "A short name for it.",
-						model: "As provider/model, from list_models.", folder: "The folder it works in.",
+						model: "As provider/model, or by its name alone, such as Opus 5.5.", folder: "The folder it works in.",
+						permission: "What it may do without asking the user: bypass, auto or secure (only its folder). Yours or a lower one.",
 					},
 					["message"],
 				),
@@ -238,11 +292,12 @@ export class SessionTools implements ToolSource {
 					if (!message) throw new Error("The message is empty.");
 					if (this.#depth(session.id) >= DEEPEST)
 						throw new Error("This session is a sub session of a sub session already. Do the work here.");
+					const permission = this.#permission(args, session);
 					const model = await this.#model(text(args, "model"));
 					const folder = resolve(session.folder, text(args, "folder"));
 					const away = samePath(folder) !== samePath(session.folder);
 					return {
-						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}`,
+						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}${permission !== session.asking ? ` in ${NAMES[permission]}` : ""}`,
 						detail: message,
 						inPlan: true,
 						needs: away
@@ -270,6 +325,7 @@ export class SessionTools implements ToolSource {
 							folder: resolve(session.folder, text(args, "folder")),
 							...(title && { title }),
 							...(model && { model }),
+							asking: this.#permission(args, session),
 						},
 						{ text: text(args, "message"), files: [] },
 						{ by: "session", session: session.id },
@@ -282,8 +338,8 @@ export class SessionTools implements ToolSource {
 			},
 			{
 				name: "list_models", kind: "session",
-				about: "Lists the providers the user has set up, or the models of one.",
-				schema: schema({ provider: "Its id.", words: "Only models with these words in their name." }),
+				about: "Lists the providers the user has set up, or the models of one, or finds a model by its name on all of them.",
+				schema: schema({ provider: "Its id. Without it `words` are looked for on every provider.", words: "Only models with these words in their name." }),
 				check: (args) => reads(`List the models${text(args, "provider") && ` of ${text(args, "provider")}`}`),
 				run: async (args) => fine(await this.#models(text(args, "provider"), text(args, "words"))),
 			},

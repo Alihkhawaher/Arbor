@@ -12,7 +12,7 @@ const WAKES = 1000;
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser", history: "History", files: "Files",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser", history: "History", files: "Files", privacy: "Private things", notices: "Notifications", news: "What's New", guide: "Guide",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
@@ -67,7 +67,7 @@ export class Tabs implements vscode.Disposable {
 	}
 
 	/** Shows a place: in the tab that has it already, else in a new one. */
-	async open(place: Place): Promise<void> {
+	async open(place: Place, column = vscode.ViewColumn.Active): Promise<void> {
 		const mine = ++this.asked;
 		let there = this.at(place);
 		const names = there ? [] : this.asleep(place);
@@ -80,7 +80,7 @@ export class Tabs implements vscode.Disposable {
 		}
 		if (!there) {
 			const options = { enableFindWidget: true };
-			this.fill(vscode.window.createWebviewPanel(TAB, "Arbor", vscode.ViewColumn.Active, options), place, randomUUID(), null);
+			this.fill(vscode.window.createWebviewPanel(TAB, "Arbor", column, options), place, randomUUID(), null);
 			return;
 		}
 		if (JSON.stringify(there.place) !== JSON.stringify(place)) {
@@ -189,7 +189,8 @@ export class Tabs implements vscode.Disposable {
 				tab.brought = null;
 				return brought;
 			},
-			openPlace: async (place) => this.open(place),
+			// The chat stays in sight beside the page that its agent works on.
+			openPlace: async (to) => this.open(to, to.page === "browser" && tab.place.page === "chat" ? vscode.ViewColumn.Beside : undefined),
 		});
 		panel.onDidChangeViewState(() => {
 			// VS Code throws a hidden page away and loads it again when it is shown.
@@ -275,6 +276,6 @@ function sessionOf(place: Place): string | null {
 function same(one: Place, other: Place): boolean {
 	if (one.page !== other.page) return false;
 	if (one.page === "chat") return sessionOf(one) !== null && sessionOf(one) === sessionOf(other);
-	if (one.page === "browser" && other.page === "browser") return one.id === other.id;
+	if (one.page === "browser" && other.page === "browser") return one.session || other.session ? one.session === other.session : one.id === other.id;
 	return sessionOf(one) === sessionOf(other);
 }

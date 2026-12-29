@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
+import { ask, command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -87,7 +87,44 @@ const SCREENS: Record<string, Screen> = {
 	},
 	asks: { at: chat("long"), set: (made) => void ((made.chats.long = numbered([...Array.from({ length: 12 }, () => made.chats.done.slice(1, 5)).flat(), made.chats.late.at(-1)!])), (made.list = [...made.list, { ...made.list.find(({ id }) => id === "late")!, id: "long" }])), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.until("document.querySelector('.to-end span')")) },
 	any: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("for f in src/*.ts; do grep -n due $f; done", { state: "waits", ask: { type: "approval", why: ["Runs a command"], again: "in this session", commands: true } })])) },
-	near: { at: chat("late"), set: (made) => { made.values = { ...made.values, "look.shows": [], "look.context": false }; made.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 145_000, media: 480, summary: 0 } }); } },
+	own: {
+		at: chat("done"), set: (made) => void (made.chats.done = numbered([
+			ask("Two things:\n1. **First** run `npm test`\n2. then look at the picture", ["/made-up/assets/shelf.png", "/made-up/notes.txt"]),
+			{ type: "message", from: { by: "itself" }, files: [], text: "The timer you set at 2026-03-02 08:05 went off: Look whether `due.ts` is right" },
+			{ type: "message", from: { by: "itself" }, files: [], text: "The command `npm run due` that was left running failed with exit code 1, after 12 seconds. All its output is in /made-up/due.log; it ends so:\nno such day" },
+			tool("media", "Show the opening hours", { files: ["/made-up/shown/page.png"], show: { caption: "The opening hours", url: "https://seeds.example.org/hours" } }),
+		])),
+	},
+	draw: {
+		at: chat("done"), then: async (browser) => {
+			await browser.click("[aria-label='Add files or pictures']");
+			await browser.until("document.querySelector('.composer .file-chip.seen img')");
+			await browser.click(".composer .file-chip.seen button");
+			await browser.until("document.querySelector('.sight svg')");
+		},
+	},
+	rewind: {
+		at: chat("done"),
+		set: (made) => void (made.backend.rewind = async () => ({
+			back: [{ kind: "file", name: "src/due.ts", path: "src/due.ts", state: "changed", added: 2, removed: 1, kept: true }, { kind: "file", name: "notes.md", path: "notes.md", state: "gone", added: 0, removed: 9, kept: true }],
+			stays: [{ path: "src/loan.ts", why: "changed" }], beyond: ["Pushed to code.example/seeds"], why: "",
+		})),
+		then: async (browser) => {
+			await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+			await browser.until("document.querySelector('.mine [aria-label^=Rewind]')");
+			await browser.run("document.querySelector('.mine [aria-label^=Rewind]').click()");
+			await browser.until("document.querySelector('.rewind [role=list]')");
+		},
+	},
+	grips: { at: chat("done"), then: async (browser) => (await browser.click(".fill"), await browser.until("document.querySelector('.grips')")) },
+	slash: {
+		at: chat("done"), then: async (browser) => {
+			await browser.run("document.querySelector('.composer textarea').focus()");
+			await browser.type("/");
+			await browser.until("document.querySelector('.float [role=option]')");
+		},
+	},
+	near: { at: chat("late"), set: (made) => { made.values = { ...made.values, "look.shows": [], "look.context": false }; made.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, stays: 0, mostStays: 0, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 145_000, media: 480, summary: 0 } }); } },
 	simple: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.shows": [] }) },
 	unfolded: { at: chat("late"), set: (made) => SCREENS.simple.set?.(made), then: async (browser) => (await browser.click(".step-line"), await browser.rest()) },
 	everything: { at: chat("done"), set: (made) => void (made.values = { ...made.values, "look.shows": ["steps", "commands", "changes", "numbers"] }) },
@@ -141,6 +178,9 @@ const SCREENS: Record<string, Screen> = {
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },
 	entry: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('[aria-label=Secrets] .row')].find((each) => each.textContent.includes('4242')).querySelector('button').click()"); await browser.until("document.querySelector('dialog code')"); } },
 	newlogin: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('.button')].find((each) => each.textContent === 'New').click()"); await browser.until("document.querySelector('dialog input')"); } },
+	bell: { at: { page: "sessions" }, then: async (browser) => (await browser.click(".bell button"), await browser.rest()) },
+	notices: { at: { page: "notices" } },
+	versions: { at: { page: "news" } },
 	history: { at: { page: "history" }, then: async (browser) => { await browser.until("document.querySelector('.done')"); await browser.run("document.querySelectorAll('.done > button')[3].click()"); await browser.until("document.querySelector('.done .buttons')"); } },
 	folder: { at: { page: "files", folder: null }, then: async (browser) => { await browser.until("document.querySelectorAll('.files-list .row').length > 5"); await browser.click(".files-list .row:nth-child(6)"); } },
 	schedules: { at: { page: "schedules" } },
@@ -177,6 +217,12 @@ const SCREENS: Record<string, Screen> = {
 	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
 	page: { at: { page: "browser", id: "p1" } },
+	shield: {
+		at: { page: "browser", id: "p1" },
+		set: async (made) => void Object.assign((await made.browser.pages())[0], { sound: false, hand: "model", ads: { count: 12, by: [{ name: "ads.example", count: 9 }, { name: "looks.example", count: 3 }], shown: false } }),
+		then: async (browser) => (await browser.until("document.querySelector('.quiet-count')"), await browser.click(".quiet-count button")),
+	},
+	aside: { at: chat("late"), set: (made) => void (made.begins.where = "browser"), then: (browser) => browser.click("[aria-label='Open the browser beside this chat']") },
 	browsing: { at: chat("late"), set: (made) => void (made.chats.late = numbered([say("I look at the page."), tool("browser", "Open http://localhost:5173/loans", { took: 900 }), tool("browser", "Look at localhost:5173: console", { took: 90 })])) },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},

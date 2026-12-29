@@ -7,7 +7,7 @@ import { build } from "../build";
 import { version } from "../package.json";
 import { tempFolder } from "../testing";
 import { code, home, madeUpContext, until, Uri } from "./made-up.test";
-import { pack } from "./pack";
+import { hasNews, pack } from "./pack";
 import about from "./package.json";
 
 /** Reads a zip file by its table, as VS Code does. */
@@ -65,6 +65,12 @@ test("the package holds what it needs and nothing else", () => {
 	expect(files.get("extension/NOTICE.txt")).toEqual(readFileSync(join(top, "NOTICE")));
 });
 
+test("no package without a line about its version", () => {
+	const news = "# What's new\n\n## 5.1.0 · 1 January 2027\n\n**New**\n\n- **A thing.** It is there.\n\n## 5.0.1 · 2 December 2026\n\n**New**\n";
+	expect(() => hasNews("5.1.0", news)).not.toThrow();
+	for (const version of ["5.0.1", "5.1", "5.1.1"]) expect(() => hasNews(version, news)).toThrow(`Nothing says what is new in ${version}.`);
+});
+
 test("the package is whole: it starts from nothing but its own files, and shows the example", async () => {
 	const { bytes } = pack(await build());
 	expect(bytes.length).toBeLessThan(3_000_000);
@@ -77,7 +83,8 @@ test("the package is whole: it starts from nothing but its own files, and shows 
 	const at = join(folder, "extension");
 	const own = tempFolder();
 	mkdirSync(join(own, ".arbor/connect"), { recursive: true });
-	writeFileSync(join(own, ".arbor/connect/mcp.json"), '{"mcpServers":{}}'); // Else it asks a server on the internet for its tools.
+	writeFileSync(join(own, ".arbor/connect/mcp.json"), '{"mcpServers":{}}'); // Else it asks servers on the internet for their tools.
+	writeFileSync(join(own, ".arbor/connect/mcp-kept.json"), '{"/brought":["exa","firecrawl"]}');
 	process.env.HOME = process.env.USERPROFILE = own;
 	Object.assign(code, { panels: [], said: [] });
 	const extension = createRequire(join(at, "package.json"))(join(at, about.main)) as typeof import("./index");

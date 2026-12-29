@@ -3,12 +3,14 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { Args, Host, Message, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
+import type { Args, Host, Message, Need, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, neededText, oneLine, schema, stopIfAsked } from "./args";
 import type { Changes } from "./changes";
 import { lookAt, type Look } from "./guard";
-import { keepFolder, settle, type Kept } from "./kept";
+import type { Bin } from "./gone";
+import { keepFolder, keepGone, keepOwn, settle, type Kept } from "./kept";
 import type { Copies } from "./losses";
+import type { OwnPrivacy } from "./privacy";
 import { Run } from "./run";
 import { shellFor, type ShellProgram } from "./shells";
 import { survivorsIn, writeDown } from "./survivors";
@@ -18,12 +20,18 @@ const TAIL = 2_000; // Characters of its output in the message at its end.
 
 interface Left { session: string; stop(): Promise<void> }
 
+/** What the user has to have seen before it runs. */
+const warns = ({ session }: ToolContext) => ({ always, final }: Need) => final || (always && session.asking !== "bypass");
+
 export class Commands {
 	/** Why each command asked, by session and command: what is new when it runs wasn't seen by anybody. */
 	private readonly asked = new Map<string, Set<string>>();
 	private readonly left = new Set<Left>();
 
-	constructor(private readonly copies: Copies, private readonly changes: Changes) {}
+	constructor(
+		private readonly copies: Copies, private readonly changes: Changes, private readonly bin: Bin | null = null,
+		private readonly privacy: Pick<OwnPrivacy, "holds"> = { holds: async () => null },
+	) {}
 
 	private shell = ({ host }: Pick<ToolContext, "host">) => shellFor(String(host.setting("commands.shell")));
 
@@ -44,7 +52,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			check: async (args, context) => {
 				const command = neededText(args, "command");
 				const { needs, inPlan, changes, to } = await this.look(command, args, context);
-				const why = needs.filter((need) => need.always).map((need) => need.why);
+				const why = needs.filter(warns(context)).map((need) => need.why);
 				this.asked.set(`${context.session.id} ${command}`, new Set(why));
 				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes, to };
 			},
@@ -53,7 +61,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 	}
 
 	private look = (command: string, args: Args, context: ToolContext): Promise<Look> =>
-		lookAt(command, this.shell(context).kind, context, this.copies, isTrue(args, "run_in_background"));
+		lookAt(command, this.shell(context).kind, context, this.copies, isTrue(args, "run_in_background"), this.bin);
 
 	private async run(args: Args, context: ToolContext): Promise<ToolResult> {
 		const { session, host, signal } = context;
@@ -63,25 +71,33 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const known = this.asked.get(key);
 		this.asked.delete(key);
 		// Files may have come or changed since the user said yes.
-		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
+		const fresh = look.needs.filter(warns(context)).find((need) => !known?.has(need.why));
 		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
+		const held = look.steps ? await this.privacy.holds(look.steps.all, look.steps.sure, command, context) : null;
+		if (held !== null) return { ok: false, text: held };
 		const undo = [...look.undo];
-		if (look.copy.length) {
-			const kept = await this.copies.now(session, look.copy, signal).catch((error: Error) => {
-				throw new Error(`Nothing was run: it may take away files, and no copy of them could be made: ${error.message}`);
-			});
-			undo.push(kept);
+		const kept: Kept[] = [];
+		const end = async (goesOn = false) => (await Promise.all(kept.map((one) => settle(this.changes, one, context, goesOn)))).filter(Boolean).join(" ");
+		const failed = (what: string) => async (error: Error) => {
+			await end();
+			throw new Error(`Nothing was run: it may ${what}, and no copy of them could be made: ${error.message}`);
+		};
+		const { copy, over = [], own = [] } = look;
+		if (copy.length || over.length) {
+			const isHeld = await this.copies.hasGit?.(session) ?? true;
+			const hold = async (paths: string[]) => void (isHeld ? undo.push(await this.copies.now(session, paths, signal)) : kept.push(await keepOwn(this.changes, session.id, paths)));
+			// Nothing waits for a copy of what is only written over.
+			await (over.length ? hold([...copy, ...over]).catch(() => (copy.length ? hold(copy) : undefined)) : hold(copy)).catch(failed("take away files"));
 		}
-		const kept = !look.keeps ? null : await keepFolder(this.changes, session.id, look.keeps).catch((error: Error) => {
-			throw new Error(`Nothing was run: it may change the user's skills, and no copy of them could be made: ${error.message}`);
-		});
+		if (own.length) await keepGone(this.changes, session.id, own).then((one) => kept.push(one), failed("take away files"));
+		if (look.keeps) await keepFolder(this.changes, session.id, look.keeps).then((one) => kept.push(one), failed("change the user's skills"));
 		const id = randomUUID().slice(0, 8);
 		const begin = () => {
 			stopIfAsked(context);
 			return Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`), look.inPlan === true);
 		};
 		const run = await (async () => begin())().catch(async (error) => {
-			if (kept) await settle(this.changes, kept, context);
+			await end();
 			throw error;
 		});
 		const start = Date.now();
@@ -107,12 +123,12 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const text = run.text().trimEnd();
 		if (!isOver) {
 			isWaited = false;
-			const changed = kept && await settle(this.changes, kept, context, true);
-			this.leave(run, id, command, session, context, start, kept);
+			const changed = await end(true);
+			this.leave(run, id, command, session, context, start, end);
 			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
 			return { ok: true, left: true, text: `${text}\n[${changed ? `${changed} ` : ""}${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
 		}
-		const changed = kept ? await settle(this.changes, kept, context) : "";
+		const changed = await end();
 		if (run.stopped) return { ok: false, text: `${text}\n[${[run.trouble || "The user stopped it.", changed].filter(Boolean).join(" ")}]`.trimStart() };
 		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
 		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news, changed].filter(Boolean);
@@ -120,7 +136,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 	}
 
 	/** It goes on without the call, and wakes the session at its end. */
-	private leave(run: Run, id: string, command: string, session: SessionInfo, context: ToolContext, start: number, kept: Kept | null): void {
+	private leave(run: Run, id: string, command: string, session: SessionInfo, context: ToolContext, start: number, end: () => Promise<string>): void {
 		const { host, foreign } = context;
 		run.keep();
 		const left: Left = { session: session.id, stop: async () => {
@@ -137,7 +153,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		});
 		void run.over.then(async () => {
 			done();
-			const changed = kept ? await settle(this.changes, kept, context) : "";
+			const changed = await end();
 			// Nobody is there to read it when the program ends or the session is gone.
 			if (!this.left.delete(left)) return;
 			const how = isStopped ? "was stopped by the user" : run.code === 0 ? "ended well" : run.code === null ? "was stopped"

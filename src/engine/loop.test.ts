@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSy
 import { join } from "node:path";
 import { applyChange, ModelError, type ModelMessage, type ModelRequest } from "../api";
 import { type madeUpModels, madeUpSeals, PROVIDER, tempFolder } from "../testing";
+import { Store } from "./store";
 import { end, fails, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
 
 afterEach(end);
@@ -89,6 +90,44 @@ test("the same bytes go out over turns, a stop, a switch of the mode and a resta
 	expect(notes[1]).toContain("New since this chat began: newer");
 });
 
+test("what a tool shows is for the user: it stands in the row, also after a restart, and the model gets the text alone", async () => {
+	const folder = tempFolder();
+	const file = join(folder, "a.png");
+	writeFileSync(file, "made up");
+	const show = { caption: "The tides", url: "https://example.com/" };
+	const run = (name: string, more = {}) => tool(name, { run: async () => ({ ok: true, text: `${name} is done`, files: [file], ...more }) });
+	const it = await kit([{ calls: [call("shows"), call("reads")] }, { text: "There." }], [run("shows", { show }), run("reads")]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const last = it.models.requests.at(-1)!.messages.at(-1)!;
+	expect(last.role === "results" && last.results.map(({ text, files }) => [text, files.length])).toEqual([["shows is done", 0], ["reads is done", 1]]);
+	const rows = async (from: Kit) => (await from.tools(id)).map((item) => [item.files.length, item.show]);
+	expect(await rows(it)).toEqual([[1, show], [1, undefined]]);
+	await it.engine.close();
+	expect(await rows(await kit([], [], { data: it.data }))).toEqual([[1, show], [1, undefined]]);
+});
+
+test("what the tools name is told at the chat's end when it is another, once, and its beginning stays", async () => {
+	let now = "one";
+	const told: (string | null)[] = [];
+	const news = (_session: unknown, before: string | null) => (told.push(before), before === now ? null : { now, says: `It is ${now}.` });
+	const it = await kit([{ text: "A." }, { text: "B." }, { text: "C." }, { text: "D." }], [tool("read")], { source: { news } });
+	const id = await it.start("First");
+	await it.rests(id);
+	const say = async (text: string) => {
+		await it.backend.send(id, { text, files: [] });
+		await it.rests(id);
+		return said(it.models.requests.at(-1)!);
+	};
+	expect(await say("Second")).toBe("Second");
+	now = "two";
+	expect(await say("Third")).toBe("Third\n\n[It is two.]");
+	expect(await say("Fourth")).toBe("Fourth");
+	expect(told).toEqual([null, "one", "one", "two"]);
+	samePrefix(it);
+	expect((await it.rows(id)).join()).not.toContain("It is two");
+});
+
 test("calls that share no file run side by side, all others in order", async () => {
 	const log: string[] = [];
 	const slow = (name: string, changes: (path: string) => string[] | undefined) =>
@@ -167,8 +206,12 @@ test("a message sent meanwhile goes in at the next step, or is taken back", asyn
 	await it.backend.send(id, { text: "Two", files: [] });
 	await it.backend.send(id, { text: "Three", files: [] });
 	const { queued } = await it.info(id);
-	expect(queued.map(({ text }) => text)).toEqual(["Two", "Three"]);
+	expect(queued.map(({ text, by }) => [text, by])).toEqual([["Two", undefined], ["Three", undefined]]);
 	expect(await it.backend.unqueue(id, queued[1].id)).toEqual({ text: "Three", files: [] });
+	await it.host.send(id, { text: "Four", files: [] }, { by: "session", session: "other" });
+	const other = (await it.info(id)).queued[1];
+	expect(other.by).toBe("session");
+	await it.backend.unqueue(id, other.id);
 	expect(await it.backend.unqueue(id, queued[1].id)).toBeNull();
 	go();
 	await it.rests(id);
@@ -888,4 +931,48 @@ test("a stop is heard while a part gives its words for the prompt, and while a k
 		expect((await it.rests(id)).state).toBe("idle");
 		expect(await it.rows(id)).toEqual(["message: Go", "note: Stopped."]);
 	}
+});
+
+test("a level of thinking that the server refuses: a note, and the session and the list have what is left", async () => {
+	const it = await kit([{ text: "One." }, { text: "Two." }]);
+	const { send } = it.models;
+	it.models.send = async (server, request, signal, piece) => {
+		if (request.thinking === "high") piece({ type: "level", now: "off", left: ["off"], text: "It doesn't know that level." });
+		return send(server, request, signal, piece);
+	};
+	const id = await it.start("Go", { thinking: "high" });
+	expect((await it.rests(id)).thinking).toBe("off");
+	expect(await it.rows(id)).toEqual(["message: Go", "text: One.", "note: It doesn't know that level."]);
+	expect((await it.backend.models(PROVIDER.id, false))[0].thinking).toEqual(["off"]);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	expect(it.models.requests.map(({ thinking }) => thinking)).toEqual(["high", "off"]);
+});
+
+test("how fast a server reads: the newest requests of the chat, then other chats, each by its length", async () => {
+	const read = (prompt: number, readSpeed: number, cached = 0) => ({ text: "Yes.", usage: { prompt, cached, readSpeed } });
+	const it = await kit([read(900, 100), read(1_000, 500, 100), read(1_000, 0), read(500, 500, 500)]);
+	const ref = { provider: PROVIDER.id, model: "small" };
+	const store = new Store(it.data); // As another window has it.
+	const speed = (of = ref, id?: string) => (store.follow(), store.readSpeed(of, id));
+	expect(speed()).toBe(0);
+	const other = await it.start("One");
+	await it.rests(other);
+	expect(speed()).toBe(100);
+	const id = await it.start("Two");
+	await it.rests(id);
+	// 900 tokens in 9 s and 900 in 1.8.
+	expect(speed(ref, id)).toBeCloseTo(1_800 / 10.8, 6);
+	// One without a speed, and one that all came from the cache, say nothing.
+	for (const text of ["Three", "Four"]) {
+		await it.backend.send(id, { text, files: [] });
+		await it.rests(id);
+	}
+	expect(speed(ref, id)).toBeCloseTo(1_800 / 10.8, 6);
+	expect(speed({ ...ref, model: "large" }, id)).toBe(0);
+	// Ten are enough: what was before them, here and elsewhere, says nothing any more.
+	const [last] = store.stats(id);
+	for (let n = 0; n < 10; n++) store.count(id, { ...last, prompt: 3_000, cached: 0, readSpeed: 700 });
+	expect(speed(ref, id)).toBeCloseTo(700, 6);
+	store.close();
 });

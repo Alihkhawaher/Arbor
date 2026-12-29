@@ -57,7 +57,7 @@ describe("inline", () => {
 		["see https://x.org/a?b=1. And (https://x.org/b).", "see <a https://x.org/a?b=1>https://x.org/a?b=1</a>. And (<a https://x.org/b>https://x.org/b</a>)."],
 		["<https://x.org> <me@x.org>", "<a https://x.org>https://x.org</a> <a mailto:me@x.org>me@x.org</a>"],
 		["\\*not\\* C:\\temp", "*not* C:\\temp"],
-		["one  \ntwo\nthree<br>four", "one  <br>two three<br>four"],
+		["one  \ntwo\nthree<br>four", "one<br>two three<br>four"],
 		["<b>x</b> <script>alert(1)</script>", "<b>x</b> <script>alert(1)</script>"],
 		["[ ] and [x]", "[ ] and [x]"],
 	];
@@ -371,10 +371,11 @@ describe("a whole message for the clipboard", () => {
 		expect(dressed).toContain('<code style="font-family: Consolas, monospace">a</code>');
 		expect(dressed).toContain('<table border="1"');
 	});
-	test("what the user typed stays as it was typed", () => {
-		const typed = "Look at **this**\n  and <that>\n\n1) x";
+	test("what the user typed keeps its lines, and as text its signs too", () => {
+		const typed = "Look at **this**\n  and <that>\n\n- x";
 		expect(text(typed, true)).toBe(typed);
-		expect(html(typed, true)).toBe("<p>Look at **this**<br>  and &lt;that&gt;</p>\n<p>1) x</p>");
+		expect(html(typed, true)).toBe("<p>Look at <strong>this</strong><br>  and &lt;that&gt;</p>\n<ul>\n<li>x</li>\n</ul>");
+		expect(html("So:\n```sh\na \\\n  b\n```\nand\nthen", true)).toBe("<p>So:</p>\n<pre><code>a \\\n  b</code></pre>\n<p>and<br>then</p>");
 		// A reply to pieces: quotations, as the page shows them.
 		expect(html("> One\n>\n> two\n\nWhy?", true)).toBe("<blockquote>\n<p>One</p>\n<p>two</p>\n</blockquote>\n<p>Why?</p>");
 		expect(text("> One\n\nWhy?", true)).toBe("> One\n\nWhy?");

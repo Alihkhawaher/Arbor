@@ -155,7 +155,12 @@ export function parseInline(text: string, open = false): Inline[] {
 				at++;
 			}
 		} else if (sign === "\n") {
-			const hard = text.slice(from, at).endsWith("  ");
+			const words = text.slice(from, at);
+			const hard = words.endsWith("  ");
+			if (hard) {
+				if (words.trim()) parts.push(words.trimEnd());
+				from = at;
+			}
 			add(hard ? { type: "break" } : " ", at + 1);
 		} else if (sign === "h") {
 			const to = bare(text, at);
