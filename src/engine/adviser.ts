@@ -54,6 +54,11 @@ export class Advisers {
 		return knows ? "" : `"/advisor" in this message is a command of Arbor's that asks a stronger model. If the user wants that from you, it goes by ${way}.`;
 	}
 
+	/** The row of a question. The first one in a chat is there to read what may go out: that is no failure, and it doesn't say that something was sent. */
+	look({ id }: SessionInfo, question: string): Check {
+		return { title: this.core.talk(id).advised ? "Ask the adviser" : "Read what may go to an adviser", detail: question, inPlan: true, changes: [] };
+	}
+
 	/** A question of the agent's. Every one goes this way, whichever tool it came by. */
 	async ask(context: ToolContext, words: string, to?: SessionInfo): Promise<ToolResult> {
 		const { core } = this;
@@ -63,7 +68,7 @@ export class Advisers {
 		if (!question) throw new Error("The question is missing.");
 		if (!talk.advised) {
 			talk.advised = true;
-			return { ok: false, text: BEFORE };
+			return { ok: true, text: BEFORE };
 		}
 		const found = (await this.find?.(question)) ?? [];
 		if (found.length) {
@@ -138,10 +143,11 @@ export class Advisers {
 			name: GIVES, kind: "session",
 			about: `Gives one of Arbor's commands, as the user does with a slash: ${agents.map(({ name, words, about }) => `/${[name, words].filter(Boolean).join(" ")} (${about})`).join("; ")}. Ask the adviser when a decision is hard to take back, or when two tries have failed.`,
 			schema: { type: "object", properties: { command: { type: "string", description: 'The command with what belongs to it, such as "/models large". A question to the adviser has all it needs in it: it sees neither your chat nor files.' } }, required: ["command"], additionalProperties: false },
-			check: ({ command }): Check => {
+			check: ({ command }, { session }): Check => {
 				const { name, words } = read(command);
-				const title = name === "advisor" ? "Ask the adviser" : name === "models" ? `List the models${words && ` with "${words.slice(0, 60)}"`}` : `Look at /${name}`;
-				return { title, detail: name === "advisor" ? words : "", inPlan: true, changes: [] };
+				if (name === "advisor") return this.look(session, words);
+				const title = name === "models" ? `List the models${words && ` with "${words.slice(0, 60)}"`}` : `Look at /${name}`;
+				return { title, inPlan: true, changes: [] };
 			},
 			run: async ({ command }, context) => {
 				const { name, words } = read(command);

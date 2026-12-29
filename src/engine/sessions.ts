@@ -241,7 +241,7 @@ export class SessionTools implements ToolSource {
 				),
 				check: (args, { session }) => {
 					const adviser = this.#adviser(args, session);
-					if (adviser) return { title: "Ask the adviser", detail: text(args, "message"), inPlan: true, changes: [] };
+					if (adviser) return this.advisers.look(session, text(args, "message"));
 					const to = this.#find(text(args, "session"), session);
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");

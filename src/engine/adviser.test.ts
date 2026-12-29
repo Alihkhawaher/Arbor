@@ -31,7 +31,8 @@ test("the first question comes back with what may go out, the second goes to a s
 	const id = await it.start("Build the shop of the Hat Company");
 	await until(async () => (await it.rows(id)).includes("text: So I do it."));
 	const [first, second] = await it.tools(id);
-	expect([first.state, second.state]).toEqual(["failed", "done"]);
+	// Nothing failed, and the row doesn't say that it was sent.
+	expect([first.state, first.title, second.state]).toEqual(["done", "Read what may go to an adviser", "done"]);
 	expect(first.output).toContain("Not sent yet.");
 	expect([second.title, second.detail]).toEqual(["Ask the adviser", "Which way, with A or B?"]);
 	const [asked, ...more] = ofAdviser(it);
@@ -57,7 +58,7 @@ test("the next question goes to the same adviser, one for another model to its o
 	await it.rests(id);
 	const all = await advisers(it);
 	expect(all.map(({ model }) => model?.model).toSorted()).toEqual([MODEL.id, "other"].toSorted());
-	expect((await it.tools(id)).map(({ state }) => state)).toEqual(["failed", "done", "done", "done"]);
+	expect((await it.tools(id)).map(({ state }) => state)).toEqual(["done", "done", "done", "done"]);
 	const mine = all.find(({ model }) => model?.model === MODEL.id)!;
 	await it.rests(mine.id);
 	const before = (await it.rows(id)).length;
@@ -158,6 +159,7 @@ test("a chat from before the tool asks by send_to_session, and hears so when the
 	expect(it.models.requests.some((request) => words(request).includes('send_to_session, with \\"adviser\\" as the session'))).toBe(true);
 	expect(words(ofAdviser(it)[0])).toContain("Which?");
 	expect(words(ofAdviser(it)[0]).includes("/advisor")).toBe(false);
+	expect((await it.tools(id)).map(({ title, state }) => [title, state])).toEqual([["Read what may go to an adviser", "done"], ["Ask the adviser", "done"]]);
 });
 
 test("another session can't write to an adviser, as its answers go to the one that has it; Secure and Plan may ask their own", async () => {
