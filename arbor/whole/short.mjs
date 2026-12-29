@@ -8,13 +8,13 @@ import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
 import { home, tree } from "./scenarios/moved.mjs"
 import { startServer } from "./server.mjs"
-import { build, OUT, World } from "./world.mjs"
+import { OUT, World } from "./world.mjs"
 
 const [older, vsix] = process.argv.slice(2)
 const SHOTS = join(OUT, "pictures/short")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 mkdirSync(SHOTS, { recursive: true })
-const built = await build(resolve(import.meta.dirname, "../../src"))
+const built = {}
 const w = await new World("short", built, { server: { key: "made-up-key-1123" } }).make({ start: false })
 const code = new Code(w)
 const shot = async (name, window = code.window) => window?.picture(join(SHOTS, `${name}.png`)).catch((error) => console.log(error.message))

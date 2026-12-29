@@ -99,11 +99,12 @@ export class World {
 		return existsSync(join(this.project, file)) ? readFileSync(join(this.project, file), "utf8") : null
 	}
 
+	/** The home lies in this repository, and would have none around it on a user's computer: git doesn't look above it. */
 	env() {
 		const own = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ARBOR|CLINE|ANTHROPIC|OPENAI|CLAUDE|OPENROUTER|GEMINI|GOOGLE|AWS|VSCODE|ELECTRON)_?/i.test(name)))
 		const roaming = { APPDATA: join(this.home, "AppData/Roaming"), LOCALAPPDATA: join(this.home, "AppData/Local") }
 		const temp = join(this.home, "AppData/Local/Temp")
-		return { ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1" }
+		return { ...own, HOME: this.home, USERPROFILE: this.home, ...roaming, TEMP: temp, TMP: temp, TMPDIR: temp, NO_COLOR: "1", GIT_CEILING_DIRECTORIES: this.home }
 	}
 
 	/** Starts the program and connects to it. */
