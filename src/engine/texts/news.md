@@ -1,5 +1,15 @@
 # What's new in Arbor
 
+## 5.0.14 · 29 December 2026
+
+**Better**
+
+- **Your first key** is saved with one start of PowerShell instead of three, so a new or slow computer waits much less.
+
+**Fixed**
+
+- **The walkthrough** at the first start no longer covers a page of Arbor that you have already opened.
+
 ## 5.0.13 · 29 December 2026
 
 **New**

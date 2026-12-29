@@ -728,6 +728,33 @@ test("the walkthrough opens once, and only for a new user", async () => {
 	expect((await begin(code.panels[0])).place.session).toBe("example");
 });
 
+test("the walkthrough covers no page that is open already, and doesn't come later either", async () => {
+	const opened = () => code.ran.filter(([command]) => command === "workbench.action.openWalkthrough").length;
+	/** A new user whose program is slow to start. `meanwhile` is what happens until it is there. */
+	const slow = async (kept: ReturnType<typeof memento>, meanwhile: () => unknown) => {
+		const { program } = madeUpProgram([]);
+		let ready = () => {};
+		const there = new Promise<void>((done) => (ready = done));
+		activate(madeUpContext(memento(), kept), async () => (await there, program));
+		await meanwhile();
+		ready();
+		await pause(20);
+	};
+	// One that was opened just now: VS Code doesn't list it yet.
+	const kept = memento();
+	await slow(kept, () => code.run("arbor.new"));
+	expect([code.panels.length, opened(), kept.get("welcomed")]).toEqual([1, 0, true]);
+	await start([], madeUpContext(memento(), kept));
+	expect(opened()).toBe(0);
+	// One from before a restart that nobody has looked at yet: only VS Code knows it.
+	const tab = (type: string) => [{ viewColumn: 1, tabs: [{ label: "A tab", input: new TabInputWebview(`mainThreadWebview-${type}`) }] }];
+	await slow(memento(), () => (code.groups = tab("arbor.page")));
+	expect(opened()).toBe(0);
+	// A tab of somebody else's doesn't count.
+	await slow(memento(), () => (code.groups = tab("other.page")));
+	expect(opened()).toBe(1);
+});
+
 test("the end stops the program", async () => {
 	const { made } = await start();
 	await deactivate();

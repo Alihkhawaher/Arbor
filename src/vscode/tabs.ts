@@ -90,6 +90,11 @@ export class Tabs implements vscode.Disposable {
 		there.panel.reveal();
 	}
 
+	/** One of ours is open. VS Code lists a new one a moment late, and one from before a restart is here only when it is back. */
+	get some(): boolean {
+		return this.tabs.size > 0 || vscode.window.tabGroups.all.some(({ tabs }) => tabs.some(isOurs));
+	}
+
 	private at(place: Place): Tab | undefined {
 		return [...this.tabs.values()].find((tab) => same(tab.place, place));
 	}
