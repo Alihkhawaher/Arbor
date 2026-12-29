@@ -342,21 +342,48 @@ inBrowser("the user and the browser", () => {
 		expect(await fault(browser.frame(id, 0))).toContain("no longer open");
 	}, 40_000);
 
-	test("pictures come although the browser refused their start, as it does while one page takes another's place", async () => {
+	test("pictures come although their start was refused, or agreed to and forgotten, as happens while one page takes another's place", async () => {
+		const { browser } = hand.tabs;
+		for (const lost of [() => Promise.reject(new Error("Not attached to an active page")), () => Promise.resolve({})]) {
+			const { id } = await browser.open(web.at("/more"));
+			const page = hand.tabs.pages.get(id)!;
+			await until(async () => (await browser.pages()).find((one) => one.id === id && !one.loading && one.title === "Made up"));
+			const { call } = page["browser"];
+			let starts = 0;
+			page["browser"].call = function (...asked) {
+				return asked[1] === "Page.startScreencast" && !starts++ ? lost() : call.apply(this, asked);
+			};
+			try {
+				expect(await browser.frame(id, 0)).toBe(null);
+				expect(await until(() => browser.frame(id, 0))).toBeTruthy();
+				expect(starts).toBe(2);
+				await browser.go(id, { url: web.at("/draw") });
+				await until(async () => starts > 2);
+			} finally {
+				page["browser"].call = call;
+				await browser.close(id);
+			}
+		}
+	}, 40_000);
+
+	test("pictures that nobody wants any more aren't begun again, though their start was refused", async () => {
 		const { browser } = hand.tabs;
 		const { id } = await browser.open(web.at("/more"));
 		const page = hand.tabs.pages.get(id)!;
-		await until(async () => (await browser.pages()).find((one) => one.id === id && !one.loading));
+		await until(async () => (await browser.pages()).find((one) => one.id === id && !one.loading && one.title === "Made up"));
 		const { call } = page["browser"];
-		let refused = 0;
+		let starts = 0;
 		page["browser"].call = function (...asked) {
-			if (asked[1] !== "Page.startScreencast" || refused++) return call.apply(this, asked);
-			return Promise.reject(new Error("Not attached to an active page"));
+			return asked[1] === "Page.startScreencast" && !starts++ ? Promise.reject(new Error("Not attached to an active page")) : call.apply(this, asked);
 		};
 		try {
-			expect(await browser.frame(id, 0)).toBe(null);
+			await browser.frame(id, 0);
+			page["film"](false);
+			await new Promise((done) => setTimeout(done, 700));
+			expect(starts).toBe(1);
+			expect(page["picture"]).toBe(null);
+			// Whoever looks again gets them.
 			expect(await until(() => browser.frame(id, 0))).toBeTruthy();
-			expect(refused).toBe(2);
 		} finally {
 			page["browser"].call = call;
 			await browser.close(id);
