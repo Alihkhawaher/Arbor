@@ -49,16 +49,25 @@ export interface Signing { at: string; to: string; user: boolean; password: bool
 export interface Paying extends Pick<Signing, "at" | "to" | "button" | "does" | "frame"> { fields: string[] }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
+/** `kind`: as the browser calls it, or "Popup" for the first address of a window that the page at `page` opened. `from`: the page or the frame that asks. */
+export interface Asked { url: string; kind: string; page: string; from: string }
+/** `by`: the network or the own rule. `instead`: what the page gets in its place, so that it works all the same; `body` in base64. */
+export interface Left { by: string; instead?: { type: string; body: string } }
+
 /** What a page needs of the browser around it. */
 export interface Around {
 	changed(): void;
 	frame(page: string): void;
 	/** The passwords typed on any page: one can come back on another. */
 	hidden: Hidden;
-	/** The ad network that a page wants something from and goes without, or the own rule that leaves it out. `type`: what kind of request, as the browser calls it. */
-	network(url: string, type: string, page: Page): string | undefined;
-	/** Which addresses the browser asks about for the own rules, and the script that hides places by them. */
-	rules(page: Page): { watch: string[]; hides: string };
+	/** Whether a page goes without what it wants; undefined: it gets it. */
+	judge(asked: Asked, page: Page): Promise<Left | undefined>;
+	/** The styles that hide what the Windows app's lists name in this page, or in its frame at `at`. `words`: classes and ids that came up there. Null: none. */
+	hides(page: Page, at: string, words?: string[]): Promise<string | null>;
+	/** Another page begins to load here. */
+	comes(): unknown;
+	/** Which addresses the browser asks about, the script that hides places by the own rules, and the Windows app's for the places of its lists. */
+	rules(page: Page): { watch: string[]; hides: string; script: string };
 	ads(page: Page): BrowserPage["ads"];
 	/** Whether a script of the model's ran in one of the other pages of its session: it may reach into this one. */
 	reached(page: Page): boolean;
@@ -70,6 +79,9 @@ export interface Around {
 
 /** In place of the browser's own words for a request that Arbor didn't let through. */
 export const LEFT_OUT = "left out (ad)";
+/** The world of the script that the Windows app gives for hiding, and what that calls there. The page can reach neither. */
+const HIDING = "arbor-hiding";
+const TELLS = "arborTell";
 
 export class Page {
 	url = "about:blank";
@@ -121,6 +133,10 @@ export class Page {
 	private focused = "";
 	/** While the model presses something: the script by which each new frame begins shut, of each session. */
 	private readonly shut = new Map<string, Promise<string>>();
+	/** Who opened this window, until its first address is judged. */
+	opener: Page | null = null;
+	/** The sessions that have the Windows app's script. */
+	private readonly taught = new Set<string>();
 	/** The script that hides places, of each session. */
 	private readonly hiding = new Map<string, Promise<string>>();
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
@@ -195,7 +211,12 @@ export class Page {
 
 	/** What isn't fetched and what is hidden, by the rules as they are now. */
 	private rule(session: string): void {
-		const { watch, hides } = this.around.rules(this);
+		const { watch, hides, script } = this.around.rules(this);
+		if (script && !this.taught.has(session)) {
+			this.taught.add(session);
+			this.browser.tell(session, "Runtime.addBinding", { name: TELLS, executionContextName: HIDING });
+			this.browser.tell(session, "Page.addScriptToEvaluateOnNewDocument", { source: script, worldName: HIDING, runImmediately: true });
+		}
 		this.browser.tell(session, "Fetch.enable", { patterns: [{ urlPattern: "file:*" }, ...WATCHED, ...watch.map((urlPattern) => ({ urlPattern }))] });
 		this.hiding.get(session)?.then((identifier) => identifier && this.browser.tell(session, "Page.removeScriptToEvaluateOnNewDocument", { identifier }));
 		this.hiding.set(session, this.browser.call(session, "Page.addScriptToEvaluateOnNewDocument", { source: hides, worldName: WORLD, runImmediately: true }).then(({ identifier }) => identifier, () => ""));
@@ -212,6 +233,7 @@ export class Page {
 		for (const [id, { parent }] of this.sessions) if (parent === session) this.leave(id);
 		this.drop((frame) => frame.session === session);
 		this.hiding.delete(session);
+		this.taught.delete(session);
 		this.browser.drop(session);
 		this.cut((request) => request.session === session);
 		for (const go of this.leaving) go();
@@ -261,6 +283,7 @@ export class Page {
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
 		"Runtime.bindingCalled": ({ name, payload, executionContextId }, session) => {
+			if (name === TELLS) return void this.hide(session, executionContextId, payload);
 			if (name !== BINDING) return;
 			const [, what, text] = /^(\w+) (.*)$/s.exec(payload) ?? [];
 			if (what === "secret") {
@@ -291,6 +314,7 @@ export class Page {
 			this.taken.clear();
 			this.out.clear();
 			this.loader = frame.loaderId;
+			if (/^https?:/.test(url)) this.opener = null;
 			if (this.around.reached(this)) this.mark("script");
 			this.crashed = false;
 			if (this.filming) this.film(true);
@@ -311,24 +335,42 @@ export class Page {
 			if (frameId === this.target) this.went(url);
 		},
 		"Fetch.requestPaused": ({ requestId, request, networkId, frameId, resourceType }, session) => {
-			const frame = resourceType === "Document";
-			const network = frame && frameId === this.target ? undefined : this.around.network(request.url, resourceType, this);
-			if (network) {
-				this.out.set(network, (this.out.get(network) ?? 0) + 1);
-				this.around.changed();
+			const [frame, { url, opener, loader }] = [resourceType === "Document", this];
+			const refuse = () => this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+			// Also when something goes wrong in here: a request that is held up for good would keep the page loading.
+			const go = () => {
+				if (this.opens(request.url)) return this.browser.tell(session, "Fetch.continueRequest", { requestId });
+				refuse();
+				const word = "The page wanted a file that leads to another computer. It wasn't fetched: that needs the user's yes, for which browser_open asks.";
+				if (!this.news.includes(word)) this.news.push(word);
+			};
+			if (frame && frameId === this.target) {
+				if (!opener) return go();
+				this.opener = null;
+				void this.around.judge({ url: request.url, kind: "Popup", page: opener.url, from: opener.url }, opener).then((left) => {
+					if (!left) return go();
+					refuse();
+					opener.lacks(left.by);
+					this.close();
+				}).catch(go);
+				return;
+			}
+			const from = this.whose(frame ? this.places.get(frameId)?.parent || this.target : frameId);
+			void this.around.judge({ url: request.url, kind: resourceType, page: url, from }, this).then((left) => {
+				if (!left) return go();
+				// Another page may be here by now.
+				if (loader === this.loader) this.lacks(left.by);
 				const found = this.request(session, networkId);
 				if (found) found.failed = LEFT_OUT;
-				const site = siteOf(this.url);
-				const named = this.spared.get(site);
-				if (named !== null) this.spared.set(site, (named ?? new Set()).add(network));
+				if (left.instead) {
+					const origin = Object.entries<string>(request.headers).find(([name]) => name.toLowerCase() === "origin")?.[1];
+					const responseHeaders = Object.entries({ "content-type": left.instead.type, ...(origin && { "access-control-allow-origin": origin }) }).map(([name, value]) => ({ name, value }));
+					return this.browser.tell(session, "Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders, body: left.instead.body });
+				}
 				// A frame without an answer stays empty; one that failed would show the browser's own words about it.
 				if (frame) return this.browser.tell(session, "Fetch.fulfillRequest", { requestId, responseCode: 204 });
-				return this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
-			}
-			if (this.opens(request.url)) return this.browser.tell(session, "Fetch.continueRequest", { requestId });
-			this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
-			const word = "The page wanted a file that leads to another computer. It wasn't fetched: that needs the user's yes, for which browser_open asks.";
-			if (!this.news.includes(word)) this.news.push(word);
+				refuse();
+			}).catch(go);
 		},
 		"Page.javascriptDialogOpening": ({ type, message }, session) => {
 			const yes = this.accept || type === "alert" || type === "beforeunload";
@@ -381,13 +423,32 @@ export class Page {
 		},
 	};
 
+	/** It goes without something of this network, or by this rule. */
+	private lacks(by: string): void {
+		this.out.set(by, (this.out.get(by) ?? 0) + 1);
+		this.around.changed();
+		const site = siteOf(this.url);
+		const named = this.spared.get(site);
+		if (named !== null) this.spared.set(site, (named ?? new Set()).add(by));
+	}
+
+	/** The Windows app's script asks what is hidden where it runs: at first for the site, then for each class and id that comes up. */
+	private async hide(session: string, contextId: number, asked: string): Promise<void> {
+		try {
+			const { hides, words } = JSON.parse(asked);
+			const css = await this.around.hides(this, hides, words);
+			if (css === null || (words && !css)) return;
+			this.browser.tell(session, "Runtime.evaluate", { contextId, expression: `arborHide(${JSON.stringify(css)})` });
+		} catch {} // What can't be read hides nothing.
+	}
+
 	private drop(which: (frame: Frame) => boolean): void {
 		for (const [id, frame] of this.frames) if (which(frame)) this.frames.delete(id);
 	}
 
 	private load(loading: boolean): void {
 		this.loading = loading;
-		if (loading) this.around.changed();
+		if (loading) [this.around.changed(), this.around.comes()];
 		else void this.look();
 	}
 

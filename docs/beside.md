@@ -52,6 +52,14 @@ are not in it. Its page is drawn in a tab of Arbor's, where the user sees what t
     leaves an address out, `@@||cdn.example^` lets one through, `shop.example##.banner` hides a place on a page, `shop.example#@#.banner` shows it again.
     After a `$` may stand the kind (`script`, `image`, `xhr`, `frame` and so on), `third-party`, and `domain=`. What can't be read, or would be nearly every
     address, is refused with the reason. They stand in `~/.arbor/extras/browser/rules.txt`, over each who added it, when and on which site; the file may be edited by hand.
+  - **With Arbor's Windows app** on the same computer, 0.1.26 or later, that decides, by its lists of many thousand rules, so both Arbors leave out and hide the
+    same. Arbor starts it without a window beside its browser, and it ends with the browser. It knows more: which windows are ads, and what a page gets in
+    place of a script that it wouldn't work without. The sites with ads and the own rules are then one set for both: at the first time each gets what
+    the other has, and later what is changed in one counts in the other from the next page on. As they were before stands in
+    `before-windows-app.txt`, beside the rules. A site let in on a private page is told to nobody. A rule that the app can't follow stays here, without effect while it is there.
+  - **Nothing waits for it:** pages load before it is there, and what it doesn't answer in a quarter of a second is decided by the short list. One that says nothing at all
+    isn't asked for half a minute, and then only once it has spoken again; while it writes a rule or a site down, only until that is done. When it is silent, ends or is taken off the computer, on a Mac and on Linux, the short list
+    counts, with the sites and own rules as they were last.
   - **The model** does all of this as well, with `browser_ads` and without a question. The user sees each rule and whose it is, and the history has it.
 - **Files of another computer** (`\\server\...`) ask each time, but in Bypass, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless a page of that computer was opened, with the user's yes or in Bypass.
