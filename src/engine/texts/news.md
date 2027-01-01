@@ -1,5 +1,11 @@
 # What's new in Arbor
 
+## 5.0.17 · 1 January 2027
+
+**Fixed**
+
+- **Your subscription works with the Claude or the Codex app alone.** On Windows, Arbor said that Claude Code or Codex isn't on the computer when only the app had brought it along. Now it uses the newest one of the app. One that you installed yourself still comes first.
+
 ## 5.0.16 · 29 December 2026
 
 **New**
