@@ -12,7 +12,7 @@ Arbor itself doesn't think. A **model** does, and it runs on a server: at a prov
 
 **1. Choose where your model comes from.**
 
-- *You pay for Claude or ChatGPT by the month.* Choose Anthropic or OpenAI and press *Use your Claude subscription* or *Use your ChatGPT subscription*. The program of that provider, Claude Code or Codex, has to be on this computer, with you signed in there. If it isn't, Arbor says what to install.
+- *You pay for Claude or ChatGPT by the month.* Choose Anthropic or OpenAI and press *Use your Claude subscription* or *Use your ChatGPT subscription*. The program of that provider, Claude Code or Codex, has to be on this computer. If it isn't, Arbor says what to install. Then Arbor asks which account it is to use: the one that the program is signed in to, or another one that you sign in to in your browser.
 - *You have a key*, from OpenRouter, OpenAI, Anthropic, Google and others. Choose the provider and paste the key into its field. *Get a key* leads to the provider's page for it. With a key you mostly pay for what you use.
 - *You want it free and at home.* Install LM Studio, Ollama or llama.cpp, load a model that can use tools, and start its server there. Then give Arbor its address:
 

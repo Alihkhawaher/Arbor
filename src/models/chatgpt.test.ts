@@ -28,7 +28,7 @@ function begin(how: Json = {}, values: Record<string, string> = {}) {
 	const server: Server = { provider: { id: "mine", name: "Mine", known: "chatgpt-plan", values, secrets: [] }, secrets: {} };
 	const pieces: Piece[] = [];
 	return {
-		pieces, server, heard, become, account: () => all.account!("chatgpt-plan"),
+		pieces, server, heard, become, account: () => all.accounts!.of("chatgpt-plan"),
 		asked: (method: string) => heard().filter(({ line }) => line?.method === method).map(({ line }) => line.params),
 		list: () => all.list(server, new AbortController().signal),
 		send: (messages: ModelMessage[], more: Partial<ModelRequest> = {}, signal = new AbortController().signal) => all.send(server, {
@@ -184,16 +184,19 @@ test("whose plan it is: read anew each time, and a program that waits with anoth
 		return answer.text.split(" of ")[1];
 	};
 	const first = await next();
-	expect(await it.account()).toEqual({ name: "anna@example.com", about: "Uses Codex, signed in as anna@example.com",
-		change: "Another account? Type codex login in a terminal, then open this again." });
+	expect(await it.account()).toEqual({ name: "anna@example.com", program: "Codex", about: "Uses Codex, signed in as anna@example.com" });
 	expect(await next()).toBe(first);
 	it.become(by("ben@example.com"));
 	expect((await it.account())?.name).toBe("ben@example.com");
 	expect(await next()).not.toBe(first);
-	for (const how of [by(null), { account: null }, { account: { type: "apiKey" } }, { ...by("anna@example.com"), version: "0.1.0" }]) {
+	for (const how of [{ account: null }, { account: { type: "apiKey" } }]) {
 		it.become(how);
 		expect(await it.account()).toBeNull();
 	}
+	it.become(by(null));
+	expect(await it.account()).toMatchObject({ name: "" });
+	it.become({ ...by("anna@example.com"), version: "0.1.0" });
+	expect(await it.account().catch(({ message }) => message)).toContain("too old");
 	expect(JSON.stringify([chat, it.pieces, it.server, it.heard().map(({ line }) => line)])).not.toContain("@example.com");
 });
 

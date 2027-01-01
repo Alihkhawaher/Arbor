@@ -17,19 +17,20 @@ import { priceAt } from "./families";
 import { OF_A_FILE, OF_A_LEVEL, OF_SIZE } from "./fail";
 import { type Ask, type Limits, type Loaded, load, suspects } from "./files";
 import { gemini } from "./gemini";
+import { homesIn, ownAccounts } from "./accounts";
 import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
 import { plan } from "./plan";
-import { type Find, ofApp, typed } from "./program";
+import { type Find, ofApp } from "./program";
 import { responses } from "./responses";
 import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
 import { originOf, Target } from "./target";
 
 const MB = 1_000_000;
-/** Of each subscription: its program, the app that may have brought it along, and the words to sign in. */
-const PROGRAMS = { "claude-plan": ["Claude Code", "Claude", "claude auth login"], "chatgpt-plan": ["Codex", "Codex", "codex login"] };
+/** Of each subscription: its program, and the app that may have brought it along. */
+const PROGRAMS = { "claude-plan": ["Claude Code", "Claude"], "chatgpt-plan": ["Codex", "Codex"] };
 const usesOf = ([program, app]: string[], command?: string[] | null) => (ofApp(command) ? `Uses the ${program} of the ${app} app` : `Uses ${program}`);
 /** The levels as the user reads them. */
 const CALLS: Record<Thinking, string> = { default: "", off: "off", low: "low", medium: "medium", high: "high", max: "highest" };
@@ -48,9 +49,11 @@ function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
 const priced = (at: Target, model: ModelInfo, { said }: Out): ModelInfo =>
 	({ ...model, price: priceAt(at.line.id, model, said.prompt) });
 
-/** `claude` and `codex`: the programs for the user's subscriptions; the tests have made-up ones. */
-export function models(claude?: Find, codex?: Find): Models {
-	const plans = { "claude-plan": plan(claude), "chatgpt-plan": chatgpt(codex) };
+/** `claude` and `codex`: the programs for the user's subscriptions; the tests have made-up ones. `folder`: for Arbor's own sign-ins. */
+export function models(claude?: Find, codex?: Find, folder = ""): Models {
+	const homeOf = homesIn(folder);
+	const plans = { "claude-plan": plan(claude, homeOf), "chatgpt-plan": chatgpt(codex, homeOf) };
+	const { take, forget, close, ...own } = ownAccounts(plans, homeOf);
 	const planOf = ({ provider }: Server) => plans[provider.known as keyof typeof plans];
 	const tokens: Tokens = new Map();
 	const llamas = new Map<string, boolean>(); // By address and key: asked once, so that a conversation's requests stay alike.
@@ -167,12 +170,11 @@ export function models(claude?: Find, codex?: Find): Models {
 			const command = await plans[one.id as keyof typeof plans]?.find();
 			return ofApp(command) ? { ...one, about: usesOf(PROGRAMS[one.id as keyof typeof plans], command) } : one;
 		})),
-		async account(id) {
-			const [at, its] = [await plans[id as keyof typeof plans]?.account(), PROGRAMS[id as keyof typeof plans]];
-			return at ? { name: at.name, about: `${usesOf(its, at.command)}, signed in as ${at.name}`,
-				change: `Another account? ${typed(at.command, its[2])}, then open this again.` } : null;
-		},
-		origin: originOf, close: () => Object.values(plans).forEach(({ close }) => close()),
+		accounts: { ...own, async of(id, account) {
+			const [at, its] = [await plans[id as keyof typeof plans]?.account(homeOf(account)), PROGRAMS[id as keyof typeof plans]];
+			return at && at.name !== null ? { name: at.name, program: its[0], about: `${usesOf(its, at.command)}, signed in as ${at.name}` } : null;
+		} }, take, forget,
+		origin: originOf, close: () => (Object.values(plans).forEach(({ close }) => close()), close().then(() => {})),
 		async list(server, signal): Promise<ModelInfo[]> {
 			const models = await (planOf(server)?.list(server, signal) ?? asked(server, signal, listOf));
 			return models.map((model) => ({ ...model, thinking: leftOf(server, model) }));

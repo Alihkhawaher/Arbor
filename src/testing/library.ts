@@ -323,7 +323,6 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			made.tell({ type: "changed", what: "projects" });
 		},
 		knownProviders: async () => KNOWN,
-		account: async () => null,
 		providers: async () => made.providersNow,
 		async saveProvider(provider, secrets) {
 			const saved = { ...provider, id: provider.id || "workshop", secrets: Object.keys(secrets) };
@@ -452,6 +451,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			},
 			restart: async () => {}, signIn: async () => {},
 		} as Program["mcp"],
+		accounts: { of: async () => null },
 		vault: madeUpVault((event) => made.tell(event)), vaultSync: madeUpSync((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER), notices: madeUpNotices((event) => made.tell(event)), privacy: madeUpPrivacy,
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
 		memory: {

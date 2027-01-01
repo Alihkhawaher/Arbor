@@ -79,8 +79,8 @@ export const ofApp = (command?: string[] | null) => /[\\/](Claude[\\/]claude-cod
 export const typed = (command: string[], words: string, other = `Paste “${words.replace(/^\S+/, `& "${command[0]}"`)}” into PowerShell`) =>
 	ofApp(command) ? other : `Type ${words} in a terminal`;
 
-/** Without what would make it pay with a key or ask another server, and with all off that it would do by itself. */
-export function environment(most: number): NodeJS.ProcessEnv {
+/** `home`: the folder of an own sign-in. Without what would make it pay with a key or ask another server, and with all off that it would do by itself. */
+export function environment(most: number, home?: string): NodeJS.ProcessEnv {
 	const own = Object.entries(process.env).filter(([name]) => /^CLAUDE_CONFIG_DIR$/i.test(name) || !/^(ANTHROPIC|CLAUDE)|OAUTH/i.test(name));
 	const on = [
 		"DISABLE_AUTO_COMPACT", "DISABLE_COMPACT", "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING",
@@ -92,19 +92,29 @@ export function environment(most: number): NodeJS.ProcessEnv {
 		...Object.fromEntries(own), ...Object.fromEntries(on.map((name) => [name, "1"])),
 		ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_MAX_RETRIES: "0", // The engine tries again.
 		MAX_MCP_OUTPUT_TOKENS: "1000000", CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: "200000",
-		...(most ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(most) } : {}),
+		...(most ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(most) } : {}), ...(home ? { CLAUDE_CONFIG_DIR: home } : {}),
 	};
 }
 
 /** The same for Codex: only where its settings and sign-in are stays. */
-export const codexEnvironment = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env)
-	.filter(([name]) => /^CODEX_(HOME|SQLITE_HOME|CA_CERTIFICATE)$/i.test(name) || !/^(OPENAI|CODEX)_/i.test(name)));
+export const codexEnvironment = (home?: string): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env)
+	.filter(([name]) => /^CODEX_(HOME|SQLITE_HOME|CA_CERTIFICATE)$/i.test(name) || !/^(OPENAI|CODEX)_/i.test(name))), ...(home ? { CODEX_HOME: home, CODEX_SQLITE_HOME: home } : {}) });
 
-/** What it says about its sign-in, which it alone has; null when that can't be read. */
-export const signIn = ([file, ...before]: string[], signal: AbortSignal) => new Promise<Json>((done) => {
-	execFile(file, [...before, "auth", "status"], { env: environment(0), windowsHide: true, timeout: START, signal, cwd: homedir() },
-		(_, out) => done(parse(out) ?? null));
+/** What Claude Code says to these words: one that answers at once and ends. */
+export const saidTo = ([file, ...before]: string[], words: string[], signal: AbortSignal, home?: string) => new Promise<string>((done) => {
+	execFile(file, [...before, ...words], { env: environment(0, home), windowsHide: true, timeout: START, signal, cwd: homedir() }, (_, out) => done(out));
 });
+
+/** Has the user sign in to Claude Code in the folder `home`. It opens the browser itself and ends when that is done, or when it failed. */
+export const logIn = ([file, ...before]: string[], home: string, signal: AbortSignal) => new Promise<void>((done) => {
+	const child = spawn(file, [...before, "auth", "login"], { env: environment(0, home), windowsHide: true, signal, cwd: homedir() });
+	child.on("error", () => child.pid ?? done()).on("exit", () => done()); // The signal ends it alone, and not the user's browser.
+	child.stdin.on("error", () => {});
+	for (const stream of [child.stdout, child.stderr]) stream.resume(); // It writes the page's address there, which is nobody's business.
+});
+
+/** One with a sign-in of Arbor's own. */
+export const signedOutHere = (name: string) => new ModelError("key", `${name}: its account isn't signed in any more. Press "Use another account" in its form, under Providers in the settings.`);
 
 /** One that runs. While nobody waits for it, it doesn't keep Arbor from ending; and when Arbor ends, it does too. */
 export abstract class Program {

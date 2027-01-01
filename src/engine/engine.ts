@@ -791,7 +791,7 @@ export class Core {
 		);
 		await Promise.race([Promise.allSettled([...this.#sent, this.bypass.settled()]), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
-		this.models.close?.();
+		await this.models.close?.();
 		await this.history.close();
 		this.store.close();
 		this.#isClosed = true;

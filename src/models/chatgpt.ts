@@ -7,7 +7,7 @@ import { all, isObject, type Json, num, str } from "./common";
 import { refusal } from "./fail";
 import { complete } from "./families";
 import type { Block } from "./messages";
-import { codexEnvironment, type Find, findCodex, typed } from "./program";
+import { codexEnvironment, type Find, findCodex, signedOutHere, typed } from "./program";
 import { BEYOND, GO_ON, levelsOf, lineOf, thinkingFor } from "./table";
 
 const OLDEST = "0.180.0"; // The one that this was made with.
@@ -17,7 +17,8 @@ const ARGS = ["app-server", ...[
 	"model_auto_compact_token_limit=100000000", "tool_output_token_limit=1000000", // Arbor shortens both by itself.
 ].flatMap((setting) => ["-c", setting])];
 
-const signedOut = (name: string, command: string[]) => new ModelError("key",
+const ITSELF: Provider = { id: "", name: "ChatGPT", known: "chatgpt-plan", values: {}, secrets: [] }; // For what no provider asks.
+const signedOut = (name: string, command: string[], home?: string) => home ? signedOutHere(name) : new ModelError("key",
 	`${name}: Codex isn't signed in. ${typed(command, "codex login")} and sign in with ChatGPT. Arbor never sees that sign-in.`);
 const tooLong = (name: string) => new ModelError("tooLong", `${name}: the conversation is too long for this model.`);
 const urlOf = ({ source }: Block) => `data:${source.media_type};base64,${source.data}`;
@@ -36,10 +37,11 @@ function itemsOf({ role, content }: Turn): Json[] {
 class CodexChat extends Chat {
 	private at: Json = null; // The thread and the turn that runs.
 	private effort: string | undefined;
+	private login = ""; // The sign-in that the user is at.
 	private limits: Json = {}; // How much of the plan is used, as far as it said.
 
-	constructor(private readonly command: string[], private readonly provider: Provider, folder = "") {
-		super("Codex", command, ARGS, folder, codexEnvironment());
+	constructor(private readonly command: string[], private readonly provider: Provider, folder = "", home?: string) {
+		super("Codex", command, ARGS, folder, codexEnvironment(home));
 	}
 
 	protected heard({ id, method, params, result, error }: Json) {
@@ -56,19 +58,47 @@ class CodexChat extends Chat {
 	}
 
 	protected stop() {
+		if (this.login) this.write({ id: "cancel", method: "account/login/cancel", params: { loginId: this.login } });
 		if (this.at?.turnId) this.write({ id: "end", method: "turn/interrupt", params: this.at });
 	}
 
-	/** Its first words, and who is signed in. */
-	async meet(signal: AbortSignal) {
+	/** Its first words. */
+	private async hello(signal: AbortSignal) {
 		const { name } = this.provider;
 		const { userAgent } = await this.call("initialize",
 			{ clientInfo: { name: "arbor", title: "Arbor", version: "1" }, capabilities: { experimentalApi: true } }, signal);
 		if (isOlder(/\/(\d[\w.-]*)/.exec(str(userAgent))?.[1] ?? "0", OLDEST)) throw new ModelError("refused",
 			`${name}: this Codex is too old for Arbor. ${typed(this.command, "codex update", "Update the Codex app")}, then try again. ${OLDEST} or newer is needed.`);
 		this.write({ method: "initialized" });
+	}
+
+	/** Has the user sign in, and waits for it. */
+	async signIn(open: (page: string) => void, signal: AbortSignal) {
+		await this.hello(signal);
+		const { loginId, authUrl } = await this.call("account/login/start", { type: "chatgpt" }, signal);
+		this.login = str(loginId);
+		const { protocol, username, hostname } = new URL(URL.canParse(str(authUrl)) ? authUrl : "about:blank");
+		if (protocol !== "https:" || username || !/(^|\.)(openai|chatgpt)\.com$/.test(hostname)) throw new ModelError("refused", "Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
+		open(authUrl);
+		for (;;) {
+			const { method, params } = await this.next(signal);
+			if (method !== "account/login/completed" || params?.loginId !== loginId) continue;
+			this.login = "";
+			return; // Whether it went well is asked afterwards.
+		}
+	}
+
+	async signOut(signal: AbortSignal) {
+		await this.hello(signal);
+		await this.call("account/logout", undefined, signal);
+	}
+
+	/** Who is signed in. */
+	async meet(signal: AbortSignal) {
+		const { name } = this.provider;
+		await this.hello(signal);
 		const { account } = await this.call("account/read", {}, signal);
-		if (!account) throw signedOut(name, this.command);
+		if (!account) throw signedOut(name, this.command, this.home);
 		if (account.type !== "chatgpt") throw new ModelError("key", `${name}: Codex is signed in with a key or another service, not with ChatGPT, `
 			+ `so it would be paid by use. ${typed(this.command, "codex logout")}, then the same with login, and choose ChatGPT.`);
 		this.account = str(account.email);
@@ -161,7 +191,7 @@ class CodexChat extends Chat {
 		const [{ name }, info] = [this.provider, error?.codexErrorInfo];
 		const [[code, more]] = Object.entries<Json>(isObject(info) ? info : { [str(info)]: null });
 		const status = num(more?.httpStatusCode);
-		if (code === "unauthorized" || status === 401) return signedOut(name, this.command);
+		if (code === "unauthorized" || status === 401) return signedOut(name, this.command, this.home);
 		if (/^(usageLimit|sessionBudget|\w+SpendLimit)Exceeded$/.test(code)) return new ModelError("credit",
 			`${name}: your plan's limit is reached${until(num(this.full()?.resetsAt))}. Choose another model until then, or wait. ${str(error.message)}`.trim());
 		if (code === "contextWindowExceeded") return tooLong(name);
@@ -172,17 +202,21 @@ class CodexChat extends Chat {
 }
 
 /** `find`: the tests have a program of their own. */
-export const chatgpt = (find: Find = findCodex) => byProgram({
+export const chatgpt = (find: Find = findCodex, homeOf: Parameters<typeof byProgram>[1] = () => undefined) => byProgram({
 	find, tool: "", missing: "Codex isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Codex app. Install it as "
 		+ "https://developers.openai.com/codex/cli says, type codex in a terminal and sign in there with ChatGPT. Then try again here.",
 	limits: { all: 15_000_000, picture: Infinity, side: Infinity, count: Infinity, few: Infinity, fewSide: Infinity },
-	async account(command, signal) {
-		const chat = new CodexChat(command, { name: "" } as Provider);
-		await chat.meet(signal).finally(() => chat.end());
-		return chat.account;
-	},
-	open: (command, provider, start) => new CodexChat(command, provider, start?.folder), models: ({ data }, provider) => modelsOf(provider, all(data)),
-});
+	account: (command, signal, home) => once(command, home, (chat) => chat.meet(signal).then(() => chat.account)),
+	signIn: (command, home, signal, open) => once(command, home, (chat) => chat.signIn(open, signal)),
+	signOut: (command, signal, home) => once(command, home, (chat) => chat.signOut(signal)),
+	open: (command, provider, start, home) => new CodexChat(command, provider, start?.folder, home), models: ({ data }, provider) => modelsOf(provider, all(data)),
+}, homeOf);
+
+/** A program for one thing, outside of any chat. */
+function once<T>(command: string[], home: string | undefined, work: (chat: CodexChat) => Promise<T>): Promise<T> {
+	const chat = new CodexChat(command, ITSELF, "", home);
+	return work(chat).finally(() => chat.end());
+}
 
 const modelsOf = (provider: Provider, list: Json[]): ModelInfo[] => list.filter((one) => str(one?.model) && !one.hidden).map((one) => {
 	const id = str(one.model);

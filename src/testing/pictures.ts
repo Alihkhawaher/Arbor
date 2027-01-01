@@ -3,7 +3,7 @@
  * bun src/testing/pictures.ts [part of a picture's name], into .tools/look/.
  */
 import { join } from "node:path";
-import type { Place, VaultSync } from "../api";
+import type { Accounts, Place, VaultSync } from "../api";
 import { models } from "../models";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
@@ -26,20 +26,38 @@ const synced = (state: Partial<Awaited<ReturnType<VaultSync["state"]>>>): Screen
 	at: { page: "vault" }, set: (made) => void (made.vaultSync = { state: async () => ({ can: true, why: "", now: null, last: null, ...state }), start: async () => {}, cancel: async () => {}, seen: async () => {} }),
 });
 
-const whose = (change: string) => ({ name: "anna@example.com", about: change.includes("Paste") ? "Uses the Claude Code of the Claude app, signed in as anna@example.com" : "Uses Codex, signed in as anna@example.com", change: `Another account? ${change}, then open this again.` });
-const PASTE = 'Paste “& "C:\\Users\\anna\\AppData\\Roaming\\Claude\\claude-code\\2.1.358\\claude.exe" auth login” into PowerShell';
-/** One with a subscription, in the list. */
-const planned: Screen = {
-	at: { page: "settings", at: "Models" },
-	set: (made) => void ((made.providersNow = [...made.providersNow, { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: {}, secrets: [] }]),
-		(made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known], account: async () => whose(PASTE) })),
-	then: (browser) => browser.until("document.querySelector('.settings [aria-label=Providers]')?.textContent.includes('anna@')"),
+/** Somebody is signed in on this computer, and a sign-in goes on for good. */
+const accounts: Accounts = {
+	of: async () => ({ name: "anna@example.com", program: "Claude Code", about: "Uses the Claude Code of the Claude app, signed in as anna@example.com" }),
+	start: async () => ({ account: "made-up", page: "" }), done: () => new Promise(() => {}), cancel: async () => {},
 };
-
-/** The form of a new provider, found by these words. `fails`: its subscription is tried, and this comes of it. `change`: how to take another account than the made-up one. */
-const newProvider = (words: string, fails?: string, change?: string): Screen => ({
+const pressIn = async (browser: Browser, ...all: string[]) => {
+	for (const what of all) {
+		const button = `[...document.querySelectorAll('dialog button')].find((each) => each.textContent.trim().startsWith("${what}"))`;
+		await browser.until(button);
+		await browser.run(`${button}.click()`);
+		if (what === "Another account") browser.settled = () => true; // That sign-in never ends.
+	}
+	await browser.rest();
+};
+/** One with a subscription, in the list; `presses`: in its own form. */
+const planned = (...presses: string[]): Screen => ({
 	at: { page: "settings", at: "Models" },
-	set: (made) => void (made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known], ...(fails && { models: () => Promise.reject(new Error(fails)) }), ...(change && { account: async () => whose(change) }) }),
+	set: (made) => void ((made.providersNow = [...made.providersNow, { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: {}, secrets: [], account: "made-up" }]), (made.accounts = accounts),
+		(made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known] })),
+	then: async (browser) => {
+		await browser.until("document.querySelector('.settings [aria-label=Providers]')?.textContent.includes('anna@')");
+		if (!presses.length) return;
+		await browser.run("[...document.querySelectorAll('.settings [aria-label=Providers] .row button')].at(-1).click()");
+		await browser.until("document.querySelector('dialog form')?.textContent.includes('anna@')");
+		await pressIn(browser, ...presses.filter(Boolean));
+	},
+});
+
+/** The form of a new provider, found by these words. `fails`: its subscription is tried, and this comes of it. `presses`: after the one on its subscription. */
+const newProvider = (words: string, fails?: string, presses?: string[]): Screen => ({
+	at: { page: "settings", at: "Models" },
+	set: (made) => void ((made.backend = { ...made.backend, knownProviders: async () => [...models(() => null, () => null).known], ...(fails && { models: () => Promise.reject(new Error(fails)) }) }), presses && (made.accounts = accounts), fails && (made.accounts = { ...accounts, of: () => Promise.reject(new Error(fails)) })),
 	then: async (browser) => {
 		const press = (what: string) => browser.run(`[...document.querySelectorAll('button')].find((each) => each.textContent.trim().startsWith('${what}')).click()`);
 		await press("Add one");
@@ -51,6 +69,7 @@ const newProvider = (words: string, fails?: string, change?: string): Screen => 
 		await browser.rest();
 		await browser.key("Enter");
 		await browser.until("document.querySelector('dialog form').textContent.includes('Use your')");
+		if (presses) await pressIn(browser, "Use your", ...presses);
 		if (fails) await press("Use your"), await browser.until("document.querySelector('dialog .field-wrong')");
 	},
 });
@@ -113,14 +132,11 @@ const SCREENS: Record<string, Screen> = {
 	planlist: newProvider("subscription", ""),
 	plankey: newProvider("anthropic"),
 	planopenai: newProvider("chatgpt"),
-	planwhose: newProvider("anthropic", undefined, PASTE),
-	planwhoseopenai: newProvider("chatgpt", undefined, "Type codex login in a terminal"),
-	planrow: planned,
-	planown: { ...planned, then: async (browser, made) => {
-		await planned.then!(browser, made);
-		await browser.run("[...document.querySelectorAll('.settings [aria-label=Providers] .row button')].at(-1).click()");
-		await browser.until("document.querySelector('dialog form')?.textContent.includes('anna@')");
-	} },
+	planwhich: newProvider("anthropic", undefined, []),
+	planwaits: newProvider("anthropic", undefined, ["Another account"]),
+	planrow: planned(),
+	planown: planned(""),
+	planother: planned("Use another"),
 	planfails: newProvider("anthropic", "Claude Code isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Claude app. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here."),
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },

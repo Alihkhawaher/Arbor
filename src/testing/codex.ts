@@ -4,12 +4,16 @@ import { madeUp } from "./claude";
 
 /** Speaks as `codex app-server` does. It writes down how it was started and every line that it gets, and answers by the last words. */
 const FAKE = String.raw`
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const [log, ...args] = process.argv.slice(2);
 const how = JSON.parse(readFileSync(log + ".how", "utf8"));
 const note = (what) => appendFileSync(log, JSON.stringify({ pid: process.pid, ...what }) + "\n");
 note({ args, env: process.env, cwd: process.cwd() });
+// Who is signed in: on this computer, or in a folder of its own, where its sign-in puts a file.
+const home = process.env.CODEX_HOME;
+const own = how.login && home ? home + "/signed" : "";
+const account = () => own ? existsSync(own) ? { type: "chatgpt", planType: "plus", email: readFileSync(own, "utf8") } : null : how.account === undefined ? { type: "chatgpt", planType: "plus" } : how.account;
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\n");
 const waits = new Map();
 let [count, turns, seen, tools] = [0, 0, 0, []];
@@ -54,7 +58,16 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 	const reply = (result) => say({ id, result });
 	if (!method) return waits.get(id)(line.result);
 	if (method === "initialize") reply({ userAgent: "arbor/" + (how.version ?? "0.180.0") + " (Made up; x86_64)" });
-	else if (method === "account/read") reply({ account: how.account === undefined ? { type: "chatgpt", planType: "plus" } : how.account, requiresOpenaiAuth: true });
+	else if (method === "account/read") reply({ account: account(), requiresOpenaiAuth: true });
+	else if (method === "account/logout") reply((rmSync(own), {}));
+	else if (method === "account/login/cancel") reply({ status: "canceled" });
+	else if (method === "account/login/start") {
+		const { as, does, page } = how.login;
+		reply({ type: "chatgpt", loginId: "login1", authUrl: page ?? "https://auth.openai.com/oauth/authorize?state=made-up-state" });
+		if (does === "never") return;
+		if (does !== "refused") writeFileSync(own, as);
+		setTimeout(() => say({ method: "account/login/completed", params: { loginId: "login1", success: does !== "refused", error: null } }), 100);
+	}
 	else if (method === "model/list") reply({ data: how.models ?? [], nextCursor: null });
 	else if (method === "thread/start") {
 		tools = params.dynamicTools;
