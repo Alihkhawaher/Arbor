@@ -6,7 +6,7 @@
  * opens one, and here only Cancel is pressed; behind that stands a made-up browser.
  */
 import { execFileSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { Code, must } from "./code.mjs"
@@ -52,7 +52,11 @@ const lay = ({ made, plan, exe, apps, how }, one, minutes) => {
 	const built = join(w.folder, "programs", plan, exe), file = join(apps, one, exe)
 	if (!existsSync(built)) {
 		execFileSync("bun", ["-e", `import { ${made} } from ${JSON.stringify(join(import.meta.dirname, "../../src/testing/index.ts"))}; ${made}(${JSON.stringify(dirname(built))})`], { stdio: ["ignore", "ignore", "inherit"], windowsHide: true })
-		const text = readFileSync(join(dirname(built), "program.mjs"), "utf8")
+		// A sign-in that nobody ends, ends when `log.in` says who it is: so it can be done while no page looks.
+		const [never, done] = made === "madeUpClaude" ? ["setInterval(() => {}, 1000);", "process.exit(0)"]
+			: ["return;", 'say({ method: "account/login/completed", params: { loginId: "login1", success: true, error: null } })']
+		const text = readFileSync(join(dirname(built), "program.mjs"), "utf8").replace(`if (does === "never") ${never}`, () => `if (does === "never") { const late = setInterval(() => { if (existsSync(log + ".in")) clearInterval(late), writeFileSync(own, readFileSync(log + ".in", "utf8")), ${done}; }, 100); ${made === "madeUpCodex" ? "return; " : ""}}`)
+		must(text.includes("log + \".in\""), "the made-up program is another one now")
 		writeFileSync(join(dirname(built), "whole.mjs"), `import { dirname, join } from "node:path"\nprocess.argv.splice(2, 0, join(dirname(process.execPath), "log"))\n${text}`)
 		build(join(dirname(built), "whole.mjs"), built)
 	}
@@ -63,7 +67,7 @@ const lay = ({ made, plan, exe, apps, how }, one, minutes) => {
 	utimesSync(file, at, at)
 }
 /** From now on this one is signed in there; without one nobody is. `as`: who signs in when Arbor asks for another account; without one nobody ever does. */
-const signIn = ({ apps, how }, one, email, as) => writeFileSync(join(apps, one, "log.how"), JSON.stringify({ ...how(one, email), login: { as, page: PAGE, ...(as ? {} : { does: "never" }) } }))
+const signIn = ({ apps, how }, one, email, as) => (rmSync(join(apps, one, "log.in"), { force: true }), writeFileSync(join(apps, one, "log.how"), JSON.stringify({ ...how(one, email), login: { as, page: PAGE, ...(as ? {} : { does: "never" }) } })))
 const pidOf = (said) => Number(/(\d+)\.$/.exec(said)[1])
 const heard = ({ apps }, one) => { const log = join(apps, one, "log"); return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [] }
 
@@ -198,11 +202,22 @@ const cancelled = async (at, one) => {
 	await only(...stay)
 	await until("its program is gone", () => !runs(pid), 5000)
 }
-const another = async (at, one, mail) => {
-	signIn(one, one.newest, ANNA, mail)
-	await at.click("dialog [role=group] button", "Another account")
-	await catchPage(one)
-	await taken(at)
+/** Signs in as this one, and gives the page with the list. `chat`: a chat is in front of the settings meanwhile, so VS Code has thrown the form away. */
+const another = async (at, one, mail, chat) => {
+	if (!chat) {
+		signIn(one, one.newest, ANNA, mail)
+		await at.click("dialog [role=group] button", "Another account")
+		await catchPage(one)
+		await taken(at)
+		return at
+	}
+	const pid = await waiting(at, one)
+	await backTo(...chat)
+	await wait(1000)
+	writeFileSync(join(one.apps, one.newest, "log.in"), mail)
+	await until(`${mail} is signed in`, () => Object.values(signIns()).includes(mail), 10_000)
+	await until("the sign-in's program is gone", () => !runs(pid), 10_000)
+	return list()
 }
 const rowSays = (at, one, nth, mail) => until(`${mail} in the list`, async () => { const row = await rowOf(at, one, nth); return row.includes(mail) && /1 model/.test(row) && row }, 20_000).catch(async (error) => { throw new Error(`${error.message}: ${await rowOf(at, one, nth)}`) })
 
@@ -242,13 +257,15 @@ async function accounts() {
 			const at = await list(), row = await rowSays(at, one, 1, ANNA)
 			return [row, await ask(one, mine, "How high is the birch", "And how old is it", "this computer")]
 		})
-		await step(`${plan}: another account beside it; cancelled first, which leaves nothing`, async () => {
-			const { at } = await form(one)
+		await step(`${plan}: another account beside it${plan === "ChatGPT" ? ", signed in while a chat is in front" : ""}; cancelled first, which leaves nothing`, async () => {
+			let { at } = await form(one)
 			await at.click("dialog button", `Use your ${plan} subscription`)
 			await until("the question", () => at.has("dialog [role=group] button", ANNA), 20_000)
 			await shot(`${plan}-which`)
 			await cancelled(at, one)
-			await another(at, one, BEN)
+			at = await another(at, one, BEN, plan === "ChatGPT" && [mine, last[mine]])
+			const count = (await at.names(LIST)).filter((name) => name.startsWith(`${plan}, with`)).length
+			must(count === 2, { count })
 			const rows = [await rowSays(at, one, 1, ANNA), await rowSays(at, one, 2, BEN)]
 			await openRow(at, one, 2)
 			await until("ben in its form", () => at.sees(`Signed in as ${BEN}`), 20_000)
@@ -265,7 +282,7 @@ async function accounts() {
 			must(by === BEN, by)
 			return [by, await ask(one, mine, last[mine], "Is it still the same", "this computer")]
 		})
-		await step(`${plan}: another account for one that is there, in the middle of a chat, and back`, async () => {
+		await step(`${plan}: another account for one that is there${plan === "Claude" ? ", signed in while a chat is in front" : ""}, in the middle of a chat, and back`, async () => {
 			// The settings are a new page each time that a chat was in front of them.
 			const change = async () => { const at = await list(); await openRow(at, one); await at.click("dialog button", "Use another account"); await until("the question", () => at.has("dialog [role=group] button", ANNA), 20_000); return at }
 			let at = await change()
@@ -273,7 +290,7 @@ async function accounts() {
 			await at.click("dialog button", "Keep it as it is")
 			await until("anna is still there", () => at.sees(`Signed in as ${ANNA}`), 20_000)
 			await at.click("dialog button", "Use another account")
-			await another(at, one, DORA)
+			at = await another(at, one, DORA, plan === "Claude" && [mine, last[mine]])
 			const row = await rowSays(at, one, 1, DORA)
 			await only(...others, BEN, DORA)
 			const by = await ask(one, mine, last[mine], "Who asks for it now", DORA)
@@ -306,19 +323,6 @@ async function accounts() {
 		const out = heard(one, one.newest).filter(({ args, line }) => args?.[1] === "logout" || line?.method === "account/logout").length
 		must(out, "its program wasn't told to sign out")
 		return [await rowSays(at, one, 1, ANNA), await ask(one, first(one), last[first(one)], "And at the end", "this computer")]
-	})
-	await step("A look at a chat while a sign-in waits: it still waits in the form, or nothing is left of it", async () => {
-		const [one] = PLANS, { at } = await form(one)
-		await at.click("dialog button", `Use your ${one.plan} subscription`)
-		const before = Object.keys(signIns()).length, pid = await waiting(at, one)
-		await backTo(first(one), last[first(one)])
-		await wait(3000)
-		const again = await me.opened("Arbor: Settings", (page) => page.has("textbox", "Find a setting"))
-		await wait(1500)
-		await shot("left-alone")
-		const found = { waits: /Waits for your sign-in/.test(await again.text()), folders: Object.keys(signIns()).length - before, runs: runs(pid) }
-		must(found.waits || (!found.folders && !found.runs), found)
-		return found
 	})
 	await unseen("Who asks for it now")
 }
