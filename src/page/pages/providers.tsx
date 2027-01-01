@@ -14,6 +14,14 @@ import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { type Child, useEffect, useId, useRef, useState } from "../view";
 
+/** Of a subscription: who is signed in, and how to take another account. That comes a moment later; until then, and without one, `about`. */
+function Whose({ id, about }: { id: string; about?: string }) {
+	const [at] = useAsked(() => arbor.backend.account(id));
+	return at || about ? <p className="quiet">{at ? `${at.about}. ${at.change}` : about}</p> : null;
+}
+/** The account alone, for the list. */
+const Account = ({ id, about }: { id: string; about?: string }) => <>{useAsked(() => arbor.backend.account(id))[0]?.name ?? about}</>;
+
 /** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. `onChanged`: something is typed that isn't saved, or no more. */
 export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void; onChanged?: (changed: boolean) => void }) {
 	const [typed] = useState(() => formOf<{ id: string; name: string | null; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
@@ -79,7 +87,8 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 					options={p.known.filter((each) => !p.known.some((one) => one.plan === each.id)).map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
 				/>
 			)}
-			{other && <div><Button disabled={state.busy} onPress={() => turn(other.id)}>{plan ? `Use your ${plan.name.split(",")[0]} subscription` : "Use a key instead"}</Button>{plan && <p className="quiet">{plan.about}</p>}</div>}
+			{other && <div><Button disabled={state.busy} onPress={() => turn(other.id)}>{plan ? `Use your ${plan.name.split(",")[0]} subscription` : "Use a key instead"}</Button>{plan && <Whose key={plan.id} id={plan.id} about={plan.about} />}</div>}
+			{p.provider && byKey && <Whose id={id} />}
 			{other && plan && <p>Or use a key:</p>}
 			{known.fields.map((field) => (
 				<div key={`${id} ${field.key}`}>
@@ -135,12 +144,15 @@ export function Providers() {
 				<Button icon={<Plus size={16} />} onPress={() => setOpen("new")}>Add one</Button>
 			</div>
 			<List label="Providers">
-				{offered?.map(({ provider, models, problem, loads }) => (
-					<Row
+				{offered?.map(({ provider, models, problem, loads }) => {
+					const about = provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name;
+					// While a form is open the list asks nobody, and after it anew: the user may have taken another account.
+					const isPlan = !open && known?.some(({ plan }) => plan === provider.known);
+					return <Row
 						key={provider.id} title={titleOf(provider)} lead={<Mark state={problem ? "failed" : loads ? "working" : "done"} />} onPress={() => setOpen(provider)}
-						detail={problem || (loads && LOADS) || provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name} end={problem || loads ? undefined : many(models.length, "model")}
-					/>
-				))}
+						detail={problem || (loads && LOADS) || (isPlan ? <Account id={provider.known} about={about} /> : about)} end={problem || loads ? undefined : many(models.length, "model")}
+					/>;
+				})}
 			</List>
 			{offered?.length === 0 && <p className="quiet">None yet: add the server your models run on.</p>}
 			{open && (

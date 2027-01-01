@@ -1,5 +1,11 @@
 # What's new in Arbor
 
+## 5.0.18 · 2 January 2027
+
+**New**
+
+- **See whose subscription Arbor uses.** The account of Claude Code or Codex stands beside the button for a subscription, in the provider's own form and in the list of providers, with how to take another one. Claude Code has a sign-in of its own, so it can be another account than the Claude app's.
+
 ## 5.0.17 · 1 January 2027
 
 **Fixed**

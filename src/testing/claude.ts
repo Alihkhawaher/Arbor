@@ -14,7 +14,7 @@ const [log, ...args] = process.argv.slice(2);
 const how = JSON.parse(readFileSync(log + ".how", "utf8"));
 const note = (what) => appendFileSync(log, JSON.stringify({ pid: process.pid, ...what }) + "\n");
 note({ args, env: process.env, cwd: process.cwd() });
-if (args[0] === "auth") { console.log(JSON.stringify({ authMethod: how.auth ?? "claude.ai" })); process.exit(how.auth === "none" ? 1 : 0); }
+if (args[0] === "auth") { console.log(JSON.stringify({ authMethod: how.auth ?? "claude.ai", email: how.email })); process.exit(how.auth === "none" ? 1 : 0); }
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\n");
 const waits = new Map();
 let count = 0;
@@ -78,7 +78,7 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 		await mcp({ method: "notifications/initialized" });
 		tools = (await mcp({ id: 1, method: "tools/list" })).result.tools;
 		return say({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
-			claude_code_version: how.version ?? "2.1.355", account: { subscriptionType: "max", ...how.account }, models: how.models ?? [] } } });
+			claude_code_version: how.version ?? "2.1.355", account: { subscriptionType: "max", email: how.email, ...how.account }, models: how.models ?? [] } } });
 	}
 	seen.push(line.message);
 	if (line.type === "assistant") return;
@@ -86,7 +86,7 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 	await answer(tools);
 }).on("close", () => process.exit(0));
 `;
-/** `how`: its version, account, models, its own tools, and which words fail. `heard`: how it was started, and each line that it got. */
+/** `how`: its version, account, mail address, models, its own tools, and which words fail. `heard`: how it was started, and each line that it got. */
 export const madeUpClaude = (folder: string, how: object = {}) => madeUp(FAKE, folder, how);
 
 export function madeUp(program: string, folder: string, how: object) {
@@ -96,6 +96,7 @@ export function madeUp(program: string, folder: string, how: object) {
 	writeFileSync(`${log}.how`, JSON.stringify(how));
 	return {
 		command: [process.execPath, file, log],
+		become: (now: object) => writeFileSync(`${log}.how`, JSON.stringify(now)), // For those that start from now on.
 		heard: (): any[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []),
 	};
 }
