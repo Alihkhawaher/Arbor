@@ -73,11 +73,13 @@ class CodexChat extends Chat {
 	}
 
 	/** Has the user sign in, and waits for it. */
-	async signIn(open: (address: string) => boolean, signal: AbortSignal) {
+	async signIn(open: (page: string) => void, signal: AbortSignal) {
 		await this.hello(signal);
 		const { loginId, authUrl } = await this.call("account/login/start", { type: "chatgpt" }, signal);
 		this.login = str(loginId);
-		if (!open(str(authUrl))) throw new ModelError("refused", "Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
+		const { protocol, username, hostname } = new URL(URL.canParse(str(authUrl)) ? authUrl : "about:blank");
+		if (protocol !== "https:" || username || !/(^|\.)(openai|chatgpt)\.com$/.test(hostname)) throw new ModelError("refused", "Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
+		open(authUrl);
 		for (;;) {
 			const { method, params } = await this.next(signal);
 			if (method !== "account/login/completed" || params?.loginId !== loginId) continue;
@@ -205,7 +207,7 @@ export const chatgpt = (find: Find = findCodex, homeOf: Parameters<typeof byProg
 		+ "https://developers.openai.com/codex/cli says, type codex in a terminal and sign in there with ChatGPT. Then try again here.",
 	limits: { all: 15_000_000, picture: Infinity, side: Infinity, count: Infinity, few: Infinity, fewSide: Infinity },
 	account: (command, signal, home) => once(command, home, (chat) => chat.meet(signal).then(() => chat.account)),
-	hosts: ["openai.com", "chatgpt.com"], signIn: (command, home, signal, open) => once(command, home, (chat) => chat.signIn(open, signal)),
+	signIn: (command, home, signal, open) => once(command, home, (chat) => chat.signIn(open, signal)),
 	signOut: (command, signal, home) => once(command, home, (chat) => chat.signOut(signal)),
 	open: (command, provider, start, home) => new CodexChat(command, provider, start?.folder, home), models: ({ data }, provider) => modelsOf(provider, all(data)),
 }, homeOf);

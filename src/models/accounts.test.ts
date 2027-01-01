@@ -18,8 +18,8 @@ afterAll(async () => {
 
 const BIRCH: ModelInfo = { id: "birch", name: "Birch", context: 200_000, maxOutput: 0, takes: [], tools: true, thinking: [], price: null };
 const KINDS = [
-	{ known: "claude-plan", make: madeUpClaude, page: "https://claude.ai/oauth/authorize?state=made-up-state", code: true, here: { email: "anna@example.com" }, out: ["auth", "logout"].join(" ") },
-	{ known: "chatgpt-plan", make: madeUpCodex, page: "https://auth.openai.com/oauth/authorize?state=made-up-state", code: false, here: { account: { type: "chatgpt", planType: "plus", email: "anna@example.com" } }, out: "account/logout" },
+	{ known: "claude-plan", make: madeUpClaude, page: "", here: { email: "anna@example.com" }, out: ["auth", "logout"].join(" ") },
+	{ known: "chatgpt-plan", make: madeUpCodex, page: "https://auth.openai.com/oauth/authorize?state=made-up-state", here: { account: { type: "chatgpt", planType: "plus", email: "anna@example.com" } }, out: "account/logout" },
 ] as const;
 let count = 0;
 function begin({ known, make, here }: (typeof KINDS)[number], login: object = { as: "ben@example.com" }) {
@@ -40,6 +40,10 @@ function begin({ known, make, here }: (typeof KINDS)[number], login: object = { 
 		},
 	};
 }
+/** Claude Code's sign-in is given back before the program has begun. */
+const until = async (isSo: () => unknown) => {
+	while (!isSo()) await sleep(20);
+};
 const why = (work: Promise<unknown>): Promise<string> => work.then(() => "It passed.", (error) => String(error.message));
 
 for (const kind of KINDS) {
@@ -48,7 +52,7 @@ for (const kind of KINDS) {
 		const it = begin(kind);
 		const signIn = async () => {
 			const started = await it.accounts.start(known);
-			expect(started).toEqual({ account: started.account, page: kind.page, code: kind.code });
+			expect(started).toEqual({ account: started.account, page: kind.page });
 			expect(started.account).toMatch(/^[0-9a-f]{24}$/);
 			expect(it.api.take!(started.account, known)).toBe(false); // Not yet.
 			await it.accounts.done(started.account);
@@ -97,30 +101,17 @@ for (const kind of KINDS) {
 		} finally {
 			patience.signIn = before;
 		}
+		const begun = () => it.did().filter((what) => /login(\/start)?$/.test(what)).length;
+		const so = begun();
 		const last = await it.accounts.start(known);
 		const over = why(it.accounts.done(last.account));
+		await until(() => begun() > so);
 		// Signed in, but no provider was saved with it.
 		it.signAs({ as: "ben@example.com" });
 		await it.accounts.done((await it.accounts.start(known)).account);
 		await it.api.close!();
 		expect([await over, it.homes()]).toEqual(["The sign-in was cancelled.", []]);
 		expect(it.did().filter((what) => what === kind.out)).toHaveLength(1);
-	}, 60_000);
-
-	test(`${known}: only a page of the maker's is given on, and no error has it`, async () => {
-		for (const page of ["https://claude.ai.example/oauth", "http://claude.ai/oauth", "https://openai.com@shop.example/", "file:///a", "https://notopenai.com/"]) {
-			const before = patience.page;
-			patience.page = 1_000;
-			try {
-				const it = begin(kind, { does: "never", page });
-				const given = await it.accounts.start(known).then(({ page }) => page, ({ message }) => message);
-				if (known === "claude-plan") expect(given).toBe("");
-				else expect(given).toBe("Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
-				await it.api.close!();
-			} finally {
-				patience.page = before;
-			}
-		}
 	}, 60_000);
 
 	test(`${known}: a name that Arbor didn't make leads nowhere`, async () => {
@@ -151,6 +142,7 @@ for (const kind of KINDS) test(`${kind.known}: a cancelled sign-in ends the prog
 	writeFileSync(browser, "setInterval(() => {}, 1000);");
 	const it = begin(kind, { does: "never", ...(kind === KINDS[0] && { browser }) });
 	const { account } = await it.accounts.start(kind.known);
+	if (kind === KINDS[0]) await until(() => it.heard().some(({ browser }) => browser));
 	const opened = it.heard().find((one) => one.browser)?.browser;
 	try {
 		await it.accounts.cancel(account);
@@ -163,14 +155,13 @@ for (const kind of KINDS) test(`${kind.known}: a cancelled sign-in ends the prog
 	}
 }, 30_000);
 
-test("Claude Code: when the browser didn't open, the code that the page gives is typed in", async () => {
-	const it = begin(KINDS[0], { as: "ben@example.com", does: "code" });
-	const { account } = await it.accounts.start("claude-plan");
-	await it.accounts.code(account, "two\nlines"); // It is one word, and goes nowhere else.
-	await it.accounts.code(account, " good-code ");
-	await it.accounts.done(account);
-	expect((await it.accounts.of("claude-plan", account))?.name).toBe("ben@example.com");
-});
+test("Codex: only a page of OpenAI's is opened, and no error has another one", async () => {
+	for (const page of ["https://openai.com.example/oauth", "http://auth.openai.com/oauth", "https://openai.com@shop.example/", "file:///a", "https://notopenai.com/", ""]) {
+		const it = begin(KINDS[1], { does: "never", page });
+		expect(await why(it.accounts.start("chatgpt-plan"))).toBe("Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
+		expect(it.homes()).toEqual([]);
+	}
+}, 60_000);
 
 test("without the program, or with one that is too old, nothing is begun and that is said", async () => {
 	const own = join(folder, "none");

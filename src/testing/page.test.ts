@@ -2131,7 +2131,7 @@ describe("the page", () => {
 	const PLAN = { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
 	const pressed = (words: string) => `[...document.querySelectorAll('dialog button')].find((each) => each.textContent.startsWith('${words}'))`;
 	/** Settings > Models with accounts: `names` by the sign-in, "" for this computer's. `end`: what comes of the next sign-in. */
-	const withAccounts = async (names: Record<string, string>, providers: MadeUpLibrary["providersNow"], code = true) => {
+	const withAccounts = async (names: Record<string, string>, providers: MadeUpLibrary["providersNow"], page = "") => {
 		const asked: string[] = [];
 		const signing: { end: (error?: Error) => void } = { end: () => {} };
 		await openAt({ page: "settings", at: "Models" }, (program) => {
@@ -2139,9 +2139,9 @@ describe("the page", () => {
 			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: async () => [MODEL] };
 			program.accounts = {
 				of: async (known, account) => (asked.push(known), known === "claude-plan" && (account || "") in names ? { name: names[account || ""], program: "Claude Code", about: `Uses Claude Code, signed in as ${names[account || ""]}` } : null),
-				start: async (known) => (made.calls.push(["accounts.start", known]), { account: "new", page: "https://claude.ai/made-up", code }),
+				start: async (known) => (made.calls.push(["accounts.start", known]), { account: "new", page }),
 				done: () => new Promise((done, fail) => (signing.end = (error) => (error ? fail(error) : done()))),
-				code: async (...given) => void made.calls.push(["accounts.code", ...given]), cancel: async (account) => (made.calls.push(["accounts.cancel", account]), signing.end(new Error("Cancelled."))),
+				cancel: async (account) => (made.calls.push(["accounts.cancel", account]), signing.end(new Error("Cancelled."))),
 			};
 		});
 		return { asked, signing, said: () => run<string>("document.querySelector('dialog form').textContent"), row: () => run<string>("document.querySelector('.settings [aria-label=Providers] .row').textContent") };
@@ -2183,22 +2183,15 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "accounts.cancel")).toEqual(["new"]);
 		await run(`${pressed("Another account")}.click()`);
-		await browser.until(pressed("The browser didn"));
+		await browser.until(pressed("Cancel"));
+		while (made.calls.filter(([call]) => call === "accounts.start").length < 2) await wait(20);
+		await wait(50);
 		signing.end(new Error("Nobody was signed in."));
 		await browser.until("document.querySelector('dialog .field-wrong')?.textContent === 'Nobody was signed in.'");
 
-		// The browser didn't open: the page, and its code.
 		await run(`${pressed("Another account")}.click()`);
-		await browser.until(pressed("The browser didn"));
-		expect(lastCall(made, "shell.openLink")).toBeUndefined();
-		await run(`${pressed("The browser didn")}.click()`);
-		await browser.until(pressed("Open the page"));
-		await run(`${pressed("Open the page")}.click()`);
-		await browser.click("dialog input[aria-label=Code]");
-		await browser.type("made-up-code");
-		await browser.key("Enter");
-		while (!lastCall(made, "accounts.code")) await wait(20);
-		expect([lastCall(made, "shell.openLink"), lastCall(made, "accounts.code"), lastCall(made, "backend.saveProvider")]).toEqual([["https://claude.ai/made-up"], ["new", "made-up-code"], undefined]);
+		await browser.until(pressed("Cancel"));
+		expect([await run(pressed("The browser didn")), lastCall(made, "shell.openLink"), lastCall(made, "backend.saveProvider")]).toEqual([undefined, undefined, undefined]); // The program opens it.
 		const cancelled = made.calls.filter(([call]) => call === "accounts.cancel").length;
 		signing.end();
 		await browser.until("!document.querySelector('dialog')");
@@ -2207,7 +2200,7 @@ describe("the page", () => {
 	});
 
 	inPage("one press takes the account of this computer, and a form that is closed ends its sign-in", async () => {
-		await withAccounts({ "": "anna@example.com" }, [], false);
+		await withAccounts({ "": "anna@example.com" }, [], "https://auth.openai.com/made-up");
 		const ask = async () => {
 			await press("Add one", "document.querySelector('.settings')");
 			await browser.until("document.querySelector('dialog button[type=submit]')");
@@ -2218,7 +2211,11 @@ describe("the page", () => {
 		await ask();
 		await run(`${pressed("Another account")}.click()`);
 		await browser.until(pressed("The browser didn"));
-		expect(lastCall(made, "shell.openLink")).toEqual(["https://claude.ai/made-up"]); // This program leaves that to Arbor.
+		const opened = () => made.calls.filter(([call]) => call === "shell.openLink").map(([, page]) => page);
+		while (!opened().length) await wait(20); // This program leaves that to Arbor.
+		await run(`${pressed("The browser didn")}.click()`);
+		while (opened().length < 2) await wait(20);
+		expect(new Set(opened())).toEqual(new Set(["https://auth.openai.com/made-up"]));
 		await browser.key("Escape");
 		await browser.until("!document.querySelector('dialog')");
 		await browser.rest();
@@ -2251,7 +2248,9 @@ describe("the page", () => {
 		await run(`${pressed("Use another account")}.click()`);
 		await browser.until(pressed("Another account"));
 		await run(`${pressed("Another account")}.click()`);
-		await browser.until(pressed("The browser didn"));
+		await browser.until(pressed("Cancel"));
+		while (!lastCall(made, "accounts.start")) await wait(20);
+		await wait(50);
 		names.new = "eve@example.com";
 		signing.end();
 		await browser.until("document.querySelector('.settings [aria-label=Providers] .row').textContent.includes('eve@example.com')");

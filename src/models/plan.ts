@@ -142,10 +142,11 @@ const byKey = (name: string, command: string[]) => new ModelError("key", `${name
 export const plan = (find: Find = findClaude, homeOf: Parameters<typeof byProgram>[1] = () => undefined) => byProgram({
 	find, limits: LIMITS, tool: TOOL, missing: `Claude Code isn't on this computer, or Arbor doesn't find it. ${HOW}`,
 	account: (command, signal, home) => statusOf(command, signal, home).then((said) => said?.authMethod === "claude.ai" ? str(said.email) : null),
-	hosts: ["claude.ai", "claude.com", "anthropic.com"], signOut: (command, signal, home) => saidTo(command, ["auth", "logout"], signal, home),
-	async signIn(command, home, signal, open, at) {
+	signOut: (command, signal, home) => saidTo(command, ["auth", "logout"], signal, home),
+	async signIn(command, home, signal, open) {
 		if (isOlder(/\d[\w.-]*/.exec(await saidTo(command, ["--version"], signal, home))?.[0] ?? "0", OLDEST)) throw tooOld("Claude", command);
-		await logIn(command, home, signal, open, at);
+		open("");
+		await logIn(command, home, signal);
 	},
 	open: (command, provider, start, home) => new ClaudeChat(command, provider, start, home), models: (told) => modelsOf(all(told.models)),
 }, homeOf);

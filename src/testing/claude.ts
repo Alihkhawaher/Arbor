@@ -24,13 +24,12 @@ if (args[0] === "--version") { console.log((how.version ?? "2.1.355") + " (Made 
 if (args[1] === "logout") { rmSync(own); process.exit(0); }
 if (args[1] === "status") { console.log(JSON.stringify({ authMethod: auth ?? "claude.ai", email })); process.exit(auth === "none" ? 1 : 0); }
 if (args[1] === "login") {
-	const { as, does, page, browser } = how.login;
+	const { as, does, browser } = how.login;
 	if (browser) note({ browser: spawn(process.execPath, [browser], { detached: true, stdio: ["ignore", "inherit", "inherit"] }).pid }); // Detached, as else Windows ends it with any end of the program. It holds what that writes to.
 	const end = (well) => { if (well) writeFileSync(own, as); process.exit(well ? 0 : 1); };
-	console.log("Opening browser to sign in\u2026\nIf the browser didn't open, visit: \x1b[4m" + (page ?? "https://claude.ai/oauth/authorize?state=made-up-state") + "\x1b[0m\n");
+	console.log("Opening browser to sign in\u2026\nIf the browser didn't open, visit: \x1b[4m" + "https://claude.ai/oauth/authorize?state=made-up-state" + "\x1b[0m\n");
 	process.stdout.write("Paste code here if prompted > ");
-	if (does === "code") createInterface({ input: process.stdin }).on("line", (line) => end(line === "good-code"));
-	else if (does === "never") setInterval(() => {}, 1000);
+	if (does === "never") setInterval(() => {}, 1000);
 	else setTimeout(() => end(does !== "refused"), 100);
 	await new Promise(() => {});
 }

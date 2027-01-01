@@ -85,8 +85,8 @@ asks Claude. What is used counts for the plan's limits.
   where they have the program. Being signed in to the Claude app may not be enough for its Claude Code.
 - **Which account.** A press on the button asks: the account that Claude Code uses on this computer, if somebody is signed in there with a
   plan, or another one. For another one Arbor starts Claude Code's own sign-in (`claude auth login`), which opens the browser; when that is done
-  the form goes on by itself. If no browser opened, *The browser didn't open?* gives the page, and takes the code that it ends with. *Cancel*, closing
-  the form, the end of Arbor and ten minutes without an end leave nothing behind, and a provider keeps the account that it had.
+  the form goes on by itself. *Cancel*, closing the form, the end of Arbor and ten minutes without an end leave nothing behind: Claude Code ends,
+  but not the browser that it opened, and a provider keeps the account that it had.
 - **Another account is a sign-in of Arbor's own.** Claude Code gets a folder for it, `accounts/<name>` in Arbor's data folder
   (`CLAUDE_CONFIG_DIR`), so the terminal, the Claude app and this computer's sign-in stay as they are, and two providers work side by side
   with two accounts. The provider keeps only the folder's name, which Arbor made; one without it uses this computer's sign-in. *Use another
@@ -94,8 +94,8 @@ asks Claude. What is used counts for the plan's limits.
 - **Whose subscription it is** stands beside the button, in the provider's own form and in the list: the mail address, asked anew each time one
   of these is opened, which takes a second, and at no other time. It is only shown: it is kept nowhere and told to no model. A program that waits
   for a chat's next message with another account than the one just read isn't used any more.
-- **The sign-in is Claude Code's.** What it keeps in such a folder Arbor never reads, copies or shows, and the page of a sign-in and its code
-  are in no error and no log; only an https page of Claude's or Anthropic's is opened. On Windows and Linux that file isn't locked, so an agent
+- **The sign-in is Claude Code's.** What it keeps in such a folder Arbor never reads, copies or shows, and the page of a
+  sign-in is in no error and no log. On Windows and Linux that file isn't locked, so an agent
   that would read it, by a tool or a command that names it, asks first, in Bypass too ([asking.md](asking.md)), and no search of Arbor's looks into it. Nor
   does Arbor give Claude Code a key: whatever in the environment would make it pay with one, or ask another server, is taken out.
 - **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a
@@ -123,7 +123,7 @@ that stands above holds for it too, but for this:
 
 - **Before the first use**: install Codex as its [page](https://developers.openai.com/codex/cli) says, type `codex` in a terminal and sign
   in there with ChatGPT. When it isn't there, is too old (before 0.180.0), isn't signed in, or is signed in with a key, the form says so.
-- **Another account**: Codex gives the page for the sign-in, and Arbor opens it, only on OpenAI's or ChatGPT's own hosts. Its folder is `CODEX_HOME`.
+- **Another account**: Codex gives the page for the sign-in, and Arbor opens it, only by https on OpenAI's or ChatGPT's own hosts; *The browser didn't open?* does so again. Its folder is `CODEX_HOME`.
 - **Only Arbor's tools.** Arbor begins each chat in the way that Codex has for tools of another program alone: no commands, no changing of
   files, no web search, no MCP servers, no `AGENTS.md`, no hooks but those that a company prescribes. Codex must answer that it did so,
   or Arbor doesn't use it. The chat isn't kept among those of Codex.

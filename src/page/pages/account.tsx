@@ -2,7 +2,6 @@
 
 import type { KnownProvider, Provider, SignIn } from "../../api";
 import { Button, Link } from "../parts/button";
-import { Field } from "../parts/field";
 import { Mark } from "../parts/mark";
 import { arbor, run, useAsked } from "../program";
 import { useEffect, useRef, useState } from "../view";
@@ -25,7 +24,6 @@ export function WhichAccount({ known, onChoose, onCancel }: { known: KnownProvid
 	const gone = useRef(false);
 	const [at, setAt] = useState<Partial<SignIn> | null>(null);
 	const [problem, setProblem] = useState("");
-	const [code, setCode] = useState<string | null>(null); // Null: the browser did open.
 	const failed = (error: unknown) => setProblem(error instanceof Error ? error.message : String(error));
 	const [here] = useAsked(() => arbor.accounts.of(known.id).catch((error) => {
 		// Without the program there is nothing to choose: for a new provider trying it says what to do, and one that is there keeps what it has.
@@ -38,13 +36,13 @@ export function WhichAccount({ known, onChoose, onCancel }: { known: KnownProvid
 	};
 	useEffect(() => () => ((gone.current = true), end()), []);
 	const signIn = async () => {
-		setAt({}), setProblem(""), setCode(null);
+		setAt({}), setProblem("");
 		const own = (begun.current = arbor.accounts.start(known.id));
 		try {
 			const started = await own;
 			if (begun.current !== own) return;
 			setAt(started);
-			if (!started.code) void run(arbor.shell.openLink(started.page));
+			if (started.page) void run(arbor.shell.openLink(started.page));
 			await arbor.accounts.done(started.account);
 			if (begun.current !== own) return;
 			begun.current = null; // It is the provider's now.
@@ -59,13 +57,8 @@ export function WhichAccount({ known, onChoose, onCancel }: { known: KnownProvid
 		<div>
 			<p className="with-mark" role="status"><Mark state="working" />Waits for your sign-in</p>
 			<p>Sign in in your browser. The page takes the account your browser is signed in to; switch there for another one.</p>
-			{at.page && code === null && <p><Link onPress={() => setCode("")}>The browser didn't open?</Link></p>}
-			{at.page && code !== null && <p><Link onPress={() => void run(arbor.shell.openLink(at.page!))}>Open the page</Link>{at.code && ", sign in there, and paste here the code that it gives:"}</p>}
-			{at.code && code !== null && <Field label="Code" mono value={code} onChange={setCode} onEnter={() => void run(arbor.accounts.code(at.account!, code))} />}
-			<div className="buttons">
-				{at.code && code !== null && <Button disabled={!code.trim()} onPress={() => void run(arbor.accounts.code(at.account!, code))}>Use the code</Button>}
-				<Button kind="plain" onPress={() => (end(), setAt(null))}>Cancel</Button>
-			</div>
+			{at.page && <p><Link onPress={() => void run(arbor.shell.openLink(at.page!))}>The browser didn't open?</Link></p>}
+			<div className="buttons"><Button kind="plain" onPress={() => (end(), setAt(null))}>Cancel</Button></div>
 		</div>
 	);
 	return (

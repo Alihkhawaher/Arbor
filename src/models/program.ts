@@ -106,17 +106,11 @@ export const saidTo = ([file, ...before]: string[], words: string[], signal: Abo
 });
 
 /** Has the user sign in to Claude Code in the folder `home`. It opens the browser itself and ends when that is done, or when it failed. */
-export const logIn = ([file, ...before]: string[], home: string, signal: AbortSignal, open: (address: string) => boolean, at: { code?: (code: string) => void }) => new Promise<void>((done) => {
+export const logIn = ([file, ...before]: string[], home: string, signal: AbortSignal) => new Promise<void>((done) => {
 	const child = spawn(file, [...before, "auth", "login"], { env: environment(0, home), windowsHide: true, signal, cwd: homedir() });
-	child.on("error", () => child.pid ?? done()).on("exit", () => done());
+	child.on("error", () => child.pid ?? done()).on("exit", () => done()); // The signal ends it alone, and not the user's browser.
 	child.stdin.on("error", () => {});
-	at.code = (code) => void child.stdin.write(`${code}\n`);
-	let said = "";
-	for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text: string) => {
-		said = (said + text).slice(-20_000);
-		// Without a terminal's colours. The last address may not be whole yet.
-		said.replace(/\x1b(?:\[[\d;?]*[A-Za-z]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, "").match(/https:\/\/\S+(?=\s)/g)?.find(open);
-	});
+	for (const stream of [child.stdout, child.stderr]) stream.resume(); // It writes the page's address there, which is nobody's business.
 });
 
 /** One with a sign-in of Arbor's own. */

@@ -99,8 +99,7 @@ export interface Kind {
 	tool: string; // Stands before each tool's name in the program.
 	open(command: string[], provider: Provider, start: Start | null, home?: string): Chat;
 	account(command: string[], signal: AbortSignal, home?: string): Promise<string | null>; // The mail address, empty when it isn't said; null: nobody is signed in with a plan.
-	hosts: string[]; // Where its maker has the user sign in.
-	signIn(command: string[], home: string, signal: AbortSignal, open: (address: string) => boolean, at: { code?: (code: string) => void }): Promise<void>; // `open`: false when it isn't the maker's.
+	signIn(command: string[], home: string, signal: AbortSignal, open: (page: string) => void): Promise<void>; // `open`: the page, or "" when the program opens it.
 	signOut(command: string[], signal: AbortSignal, home: string): Promise<unknown>;
 	models(told: Json, provider: Provider): ModelInfo[];
 }
@@ -190,9 +189,9 @@ export function byProgram(kind: Kind, homeOf: (account?: string) => string | und
 				chat.end();
 			}
 		},
-		account, hosts: kind.hosts,
-		async signIn(home: string, signal: AbortSignal, page: (address: string) => boolean, at: { code?: (code: string) => void }) {
-			await kind.signIn(await find(), home, signal, page, at);
+		account,
+		async signIn(home: string, signal: AbortSignal, open: (page: string) => void) {
+			await kind.signIn(await find(), home, signal, open);
 			signal.throwIfAborted();
 			if ((await account(home)).name === null) throw new ModelError("key", "Nobody was signed in with a subscription. Try it again.");
 		},

@@ -29,7 +29,7 @@ const synced = (state: Partial<Awaited<ReturnType<VaultSync["state"]>>>): Screen
 /** Somebody is signed in on this computer, and a sign-in goes on for good. */
 const accounts: Accounts = {
 	of: async () => ({ name: "anna@example.com", program: "Claude Code", about: "Uses the Claude Code of the Claude app, signed in as anna@example.com" }),
-	start: async () => ({ account: "made-up", page: "https://claude.ai/made-up", code: true }), done: () => new Promise(() => {}), code: async () => {}, cancel: async () => {},
+	start: async () => ({ account: "made-up", page: "" }), done: () => new Promise(() => {}), cancel: async () => {},
 };
 const pressIn = async (browser: Browser, ...all: string[]) => {
 	for (const what of all) {
@@ -134,7 +134,6 @@ const SCREENS: Record<string, Screen> = {
 	planopenai: newProvider("chatgpt"),
 	planwhich: newProvider("anthropic", undefined, []),
 	planwaits: newProvider("anthropic", undefined, ["Another account"]),
-	plancode: newProvider("anthropic", undefined, ["Another account", "The browser didn"]),
 	planrow: planned(),
 	planown: planned(""),
 	planother: planned("Use another"),
