@@ -21,14 +21,16 @@ import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
 import { plan } from "./plan";
-import { type Find, ofApp } from "./program";
+import { type Find, ofApp, typed } from "./program";
 import { responses } from "./responses";
 import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
 import { originOf, Target } from "./target";
 
 const MB = 1_000_000;
-const APPS: Record<string, string> = { "claude-plan": "Uses the Claude Code of the Claude app", "chatgpt-plan": "Uses the Codex of the Codex app" };
+/** Of each subscription: its program, the app that may have brought it along, and the words to sign in. */
+const PROGRAMS = { "claude-plan": ["Claude Code", "Claude", "claude auth login"], "chatgpt-plan": ["Codex", "Codex", "codex login"] };
+const usesOf = ([program, app]: string[], command?: string[] | null) => (ofApp(command) ? `Uses the ${program} of the ${app} app` : `Uses ${program}`);
 /** The levels as the user reads them. */
 const CALLS: Record<Thinking, string> = { default: "", off: "off", low: "low", medium: "medium", high: "high", max: "highest" };
 
@@ -161,8 +163,15 @@ export function models(claude?: Find, codex?: Find): Models {
 	}
 
 	return {
-		known, knownHere: () => Promise.all(known.map(async (one) =>
-			ofApp(await plans[one.id as keyof typeof plans]?.find()) ? { ...one, about: APPS[one.id] } : one)),
+		known, knownHere: () => Promise.all(known.map(async (one) => {
+			const command = await plans[one.id as keyof typeof plans]?.find();
+			return ofApp(command) ? { ...one, about: usesOf(PROGRAMS[one.id as keyof typeof plans], command) } : one;
+		})),
+		async account(id) {
+			const [at, its] = [await plans[id as keyof typeof plans]?.account(), PROGRAMS[id as keyof typeof plans]];
+			return at ? { name: at.name, about: `${usesOf(its, at.command)}, signed in as ${at.name}`,
+				change: `Another account? ${typed(at.command, its[2])}, then open this again.` } : null;
+		},
 		origin: originOf, close: () => Object.values(plans).forEach(({ close }) => close()),
 		async list(server, signal): Promise<ModelInfo[]> {
 			const models = await (planOf(server)?.list(server, signal) ?? asked(server, signal, listOf));

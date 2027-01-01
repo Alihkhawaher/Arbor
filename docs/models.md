@@ -84,6 +84,11 @@ asks Claude. What is used counts for the plan's limits.
   that is away, is left out until it answers or Arbor starts again. On macOS and Linux Arbor doesn't look in the apps, as it isn't known for sure
   where they have the program. Being signed in to the Claude app may not be enough for its Claude Code; as that one isn't in the PATH, the
   form then gives a whole line to paste into PowerShell.
+- **Whose subscription it is** stands beside the button, in the provider's own form and in the list of providers: the mail address that Claude
+  Code is signed in with, and in the forms how to take another account. Claude Code's sign-in is apart from the Claude app's, so the two can
+  differ. Arbor asks Claude Code for it each time one of these is opened, which takes a second, and at no other time. The address is only
+  shown: it is kept nowhere and told to no model. A program that waits for a chat's next message with another account than the one just read isn't
+  used any more. When nobody is signed in with a plan, or Claude Code doesn't say who, the forms and the list are as without it.
 - **The sign-in is Claude Code's.** Arbor has no button for it, and never reads, copies or asks for it. Nor does it give Claude Code a
   key: whatever in the environment would make it pay with one, or ask another server, is taken out.
 - **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a

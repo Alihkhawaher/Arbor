@@ -2127,6 +2127,56 @@ describe("the page", () => {
 		expect(await said()).not.toContain("subscription");
 	});
 
+	inPage("whose subscription it is stands beside its button, in its own form and in the list, asked anew each time and only there", async () => {
+		const asked: string[] = [];
+		let name = "anna@example.com";
+		const change = "Another account? Type claude auth login in a terminal, then open this again.";
+		const MINE = { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			program.providersNow = [];
+			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: async () => [MODEL],
+				account: async (known) => (asked.push(known), known === "claude-plan" && name ? { name, about: `Uses Claude Code, signed in as ${name}`, change } : null) };
+		});
+		const said = () => run<string>("document.querySelector('dialog form').textContent");
+		const row = () => run<string>("document.querySelector('.settings [aria-label=Providers] .row').textContent");
+		const choose = async (words: string) => {
+			await browser.click("dialog .choice");
+			await browser.until("document.querySelector('.float [role=option]')");
+			await browser.type(words);
+			await browser.rest();
+			await browser.key("Enter");
+			await browser.rest();
+		};
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		expect(asked).toEqual([]);
+		await choose("anthropic");
+		expect(await said()).toContain(`Use your Claude subscriptionUses Claude Code, signed in as anna@example.com. ${change}Or use a key:`);
+		await choose("chatgpt"); // Nobody is signed in there: as ever, and not the other one's account.
+		expect(await said()).toContain("Use your ChatGPT subscriptionNeeds OpenAI's Codex on this computer, with you signed in thereOr use a key:");
+		expect(asked).toEqual(["claude-plan", "chatgpt-plan"]);
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+
+		made.providersNow = [MINE];
+		made.tell({ type: "changed", what: "providers" });
+		await browser.until("document.querySelector('.settings [aria-label=Providers] .row')?.textContent.includes('anna@example.com')");
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog form')?.textContent.includes('anna@example.com')");
+		expect(await said()).toContain(`Uses Claude Code, signed in as anna@example.com. ${change}`);
+		// While the form is open another account is taken, and the list behind it doesn't keep the old one.
+		name = "ben@example.com";
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('.settings [aria-label=Providers] .row').textContent.includes('ben@example.com')");
+		expect(await row()).not.toContain("anna");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([MINE, {}]);
+		name = "";
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.rest();
+		expect([await said(), await row()].join()).not.toMatch(/example|signed in/);
+	});
+
 	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {
 		const why = "The key of Workshop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again.";
 		let models = () => Promise.reject<ModelInfo[]>(new ModelError("key", why));

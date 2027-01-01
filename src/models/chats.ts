@@ -36,6 +36,7 @@ export abstract class Chat extends Program {
 	open: string[] = []; // The calls it waits for.
 	busy = true;
 	last = Date.now();
+	account = ""; // Whose plan it began with.
 	private readonly results = new Map<string, Json>();
 	private readonly calls = new Map<string, (result: Json) => void>();
 	private rest?: ReturnType<typeof setTimeout>;
@@ -96,6 +97,7 @@ export interface Kind {
 	limits: Limits;
 	tool: string; // Stands before each tool's name in the program.
 	open(command: string[], provider: Provider, start: Start | null): Chat;
+	account(command: string[], signal: AbortSignal): Promise<string>; // The mail address of who is signed in, empty without one.
 	models(told: Json, provider: Provider): ModelInfo[];
 }
 
@@ -173,6 +175,14 @@ export function byProgram(kind: Kind) {
 			} finally {
 				chat.end();
 			}
+		},
+		/** Asked anew each time. A chat that began with another account gets a new program for its next message. */
+		async account() {
+			const command = await kind.find();
+			const name = command && await kind.account(command, AbortSignal.timeout(30_000)).catch(() => "");
+			if (!name) return null;
+			for (const chat of chats.values()) if (chat.account !== name) chat.busy ? (chat.head = "") : chat.end();
+			return { command, name };
 		},
 		close: () => chats.forEach((chat) => chat.end()),
 	};
