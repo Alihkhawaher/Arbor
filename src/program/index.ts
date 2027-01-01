@@ -3,7 +3,8 @@
  * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
  */
 
-import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
+import { join } from "node:path";
+import type { Accounts, Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { NEWS, openEngine, tellNews } from "../engine";
 import { openExtras } from "../extras";
@@ -29,7 +30,7 @@ export interface Arbor extends Omit<Program, "shell">, Pick<Engine, "adopt"> {
 	close(): Promise<void>;
 }
 
-const PARTS = { models, openConnect, openTools, openExtras, openEngine };
+const PARTS = { models: (folder: string) => models(undefined, undefined, folder), openConnect, openTools, openExtras, openEngine };
 
 /** `parts` is for tests. */
 export async function openArbor({ data, files, openLink, old, once, chat }: Given, parts = PARTS): Promise<Arbor> {
@@ -64,10 +65,11 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	].filter((source) => source !== false);
 	const endConnect = () => connect.source.stop?.().catch((error) => console.error(`A part of Arbor didn't end well: ${reason(error)}`));
 
+	const servers = parts.models(join(data, "accounts"));
 	let engine: Engine;
 	try {
 		engine = await need("The engine", () => parts.openEngine({
-			data, once, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
+			data, once, models: servers, secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
 			commands: typeof tools === "string" ? gap<CommandRunner>(tools) : tools.commands,
 			// Nothing goes to an adviser that couldn't be looked through.
 			findPrivate: typeof tools === "string" ? () => Promise.reject(new Error(tools)) : tools.findPrivate,
@@ -86,7 +88,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	}
 	let closed: Promise<void> | null = null;
 	return {
-		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
+		backend: engine.backend, accounts: servers.accounts ?? gap<Accounts>("There are no accounts here."), history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
 		vault: connect.vault, vaultSync: connect.vaultSync, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,

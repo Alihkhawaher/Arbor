@@ -28,7 +28,7 @@ function begin(how: Json = {}, values: Record<string, string> = {}) {
 	const server: Server = { provider: { id: "mine", name: "Mine", known: "claude-plan", values, secrets: [] }, secrets: {} };
 	const pieces: Piece[] = [];
 	return {
-		pieces, server, heard, become, account: () => all.account!("claude-plan"),
+		pieces, server, heard, become, account: () => all.accounts!.of("claude-plan"),
 		list: () => all.list(server, new AbortController().signal),
 		send: (messages: ModelMessage[], more: Partial<ModelRequest> = {}, signal = new AbortController().signal) => all.send(server, {
 			model: BIRCH, system: "Be brief.", thinking: "default", maxOutput: null, session: "s1", messages, folder,
@@ -201,8 +201,7 @@ test("whose plan it is: read anew each time, and a program that waits with anoth
 	};
 	const first = await next();
 	expect(it.heard().some(({ args }) => args?.[0] === "auth")).toBe(false); // A message asks nobody for it.
-	expect(await it.account()).toEqual({ name: "anna@example.com", about: "Uses Claude Code, signed in as anna@example.com",
-		change: "Another account? Type claude auth login in a terminal, then open this again." });
+	expect(await it.account()).toEqual({ name: "anna@example.com", program: "Claude Code", about: "Uses Claude Code, signed in as anna@example.com" });
 	expect(await next()).toBe(first);
 	it.become({ email: "ben@example.com" });
 	expect((await it.account())?.name).toBe("ben@example.com");
@@ -211,12 +210,14 @@ test("whose plan it is: read anew each time, and a program that waits with anoth
 	await it.account();
 	expect(await next()).toBe(second);
 	// Nobody is signed in with a plan, or it doesn't say who.
-	for (const how of [{ auth: "none" }, { auth: "api_key", email: "anna@example.com" }, {}]) {
+	for (const how of [{ auth: "none" }, { auth: "api_key", email: "anna@example.com" }]) {
 		it.become(how);
 		expect(await it.account()).toBeNull();
 	}
-	expect(await models(() => null).account!("claude-plan")).toBeNull();
-	expect(await models(() => null).account!("anthropic")).toBeNull();
+	it.become({});
+	expect(await it.account()).toMatchObject({ name: "" });
+	expect(await models(() => null).accounts!.of("claude-plan").catch(({ message }) => message)).toContain("Claude Code isn't on this computer");
+	expect(await models(() => null).accounts!.of("anthropic")).toBeNull();
 	expect(JSON.stringify([chat, it.pieces, it.server, it.heard().map(({ line }) => line)])).not.toContain("@example.com");
 });
 

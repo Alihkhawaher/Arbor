@@ -3,12 +3,12 @@
 import { ModelError, type ModelInfo, type Provider, type Thinking } from "../api";
 import type { Out } from "./answer";
 import { byProgram, Chat, isOlder, type Start, type Turn, until } from "./chats";
-import { all, type Json, num, str } from "./common";
+import { all, type Json, num, parse, str } from "./common";
 import { refusal } from "./fail";
 import { complete } from "./families";
 import type { Limits } from "./files";
 import { type Block, claudeOf, Reader } from "./messages";
-import { environment, type Find, findClaude, ofApp, signIn, typed } from "./program";
+import { environment, type Find, findClaude, logIn, ofApp, saidTo, signedOutHere, typed } from "./program";
 import { BEYOND, GO_ON } from "./table";
 
 const OLDEST = "2.1.355"; // The one that this was made with.
@@ -23,14 +23,18 @@ const ARGS = [
 
 const LIMITS: Limits = { all: 15_000_000, picture: 7_500_000, side: 8000, count: 100, few: 20, fewSide: 2000 };
 
-const signedOut = (name: string, command: string[]) => new ModelError("key", `${name}: Claude Code isn't signed in${ofApp(command) ? ", even if the Claude app is" : ""}. `
+const tooOld = (name: string, command: string[]) => new ModelError("refused",
+	`${name}: this Claude Code is too old for Arbor. ${typed(command, "claude update", "Update the Claude app")}, then try again. ${OLDEST} or newer is needed.`);
+/** Its sign-in, as it tells it; null when that can't be read. */
+const statusOf = async (command: string[], signal: AbortSignal, home?: string): Promise<Json> => parse(await saidTo(command, ["auth", "status"], signal, home)) ?? null;
+const signedOut = (name: string, command: string[], home?: string) => home ? signedOutHere(name) : new ModelError("key", `${name}: Claude Code isn't signed in${ofApp(command) ? ", even if the Claude app is" : ""}. `
 	+ `${typed(command, "claude auth login")} and sign in with your Claude account. Arbor never sees that sign-in.`);
 
 class ClaudeChat extends Chat {
-	constructor(private readonly command: string[], private readonly provider: Provider, private readonly start: Start | null) {
+	constructor(private readonly command: string[], private readonly provider: Provider, private readonly start: Start | null, home?: string) {
 		const { model, level = "default", folder = "", most = 0 } = start ?? {};
 		super("Claude Code", command, [...ARGS, ...(model ? ["--model", model.id] : []), ...(level === "default" ? [] : ["--effort", level])],
-			folder, environment(most));
+			folder, environment(most, home));
 	}
 
 	protected heard(line: Json) {
@@ -57,15 +61,14 @@ class ClaudeChat extends Chat {
 	/** Its first words: who is signed in, and which models there are. */
 	async begin(start: Start | null, signal: AbortSignal): Promise<Json> {
 		const { name } = this.provider;
-		const by = start ? "" : str((await signIn(this.command, signal))?.authMethod);
-		if (by === "none") throw signedOut(name, this.command);
+		const by = start ? "" : str((await statusOf(this.command, signal, this.home))?.authMethod);
+		if (by === "none") throw signedOut(name, this.command, this.home);
 		if (by && by !== "claude.ai") throw byKey(name, this.command);
 		// With none it would have the program's own.
 		const { subtype, error, response: said } = await this.question((id) => ({ type: "control_request", request_id: id,
 			request: { subtype: "initialize", systemPrompt: start?.system || "Do what the user asks." } }), signal);
 		if (subtype !== "success" || !said) throw new ModelError("refused", `Claude Code refused to begin: ${str(error)}`);
-		if (isOlder(str(said.claude_code_version) || "0", OLDEST)) throw new ModelError("refused",
-			`${name}: this Claude Code is too old for Arbor. ${typed(this.command, "claude update", "Update the Claude app")}, then try again. ${OLDEST} or newer is needed.`);
+		if (isOlder(str(said.claude_code_version) || "0", OLDEST)) throw tooOld(name, this.command);
 		const { apiKeySource = "none", apiProvider = "firstParty" } = said.account ?? {};
 		this.account = str(said.account?.email);
 		if (apiKeySource !== "none" || apiProvider !== "firstParty") throw byKey(name, this.command);
@@ -126,7 +129,7 @@ class ClaudeChat extends Chat {
 			} else if (line.type === "assistant" && line.error) failed = line;
 			else if (line.type === "result") {
 				if (whole && !failed) return true;
-				throw failure(name, this.command, failed, line, limit);
+				throw failure(name, this.command, failed, line, limit, this.home);
 			}
 		}
 	}
@@ -136,17 +139,22 @@ const byKey = (name: string, command: string[]) => new ModelError("key", `${name
 	+ `subscription, so it would be paid by use. ${typed(command, "claude auth login")} and choose your Claude account.`);
 
 /** `find`: the tests have a program of their own. */
-export const plan = (find: Find = findClaude) => byProgram({
+export const plan = (find: Find = findClaude, homeOf: Parameters<typeof byProgram>[1] = () => undefined) => byProgram({
 	find, limits: LIMITS, tool: TOOL, missing: `Claude Code isn't on this computer, or Arbor doesn't find it. ${HOW}`,
-	account: (command, signal) => signIn(command, signal).then((said) => said?.authMethod === "claude.ai" ? str(said.email) : ""),
-	open: (command, provider, start) => new ClaudeChat(command, provider, start), models: (told) => modelsOf(all(told.models)),
-});
+	account: (command, signal, home) => statusOf(command, signal, home).then((said) => said?.authMethod === "claude.ai" ? str(said.email) : null),
+	hosts: ["claude.ai", "claude.com", "anthropic.com"], signOut: (command, signal, home) => saidTo(command, ["auth", "logout"], signal, home),
+	async signIn(command, home, signal, open, at) {
+		if (isOlder(/\d[\w.-]*/.exec(await saidTo(command, ["--version"], signal, home))?.[0] ?? "0", OLDEST)) throw tooOld("Claude", command);
+		await logIn(command, home, signal, open, at);
+	},
+	open: (command, provider, start, home) => new ClaudeChat(command, provider, start, home), models: (told) => modelsOf(all(told.models)),
+}, homeOf);
 
-function failure(name: string, command: string[], line: Json, result: Json, limit: Json): ModelError {
+function failure(name: string, command: string[], line: Json, result: Json, limit: Json, home?: string): ModelError {
 	const code = str(line?.error);
 	const said = all(line?.message?.content).map(({ text }) => str(text)).join(" ").trim() || str(result.result) || all(result.errors).join(" ");
 	const status = num(result.api_error_status);
-	if (code === "authentication_failed" || status === 401) return signedOut(name, command);
+	if (code === "authentication_failed" || status === 401) return signedOut(name, command, home);
 	if (limit?.status === "rejected" || limit?.errorCode === "credits_required") {
 		return new ModelError("credit", `${name}: your plan's limit is reached${until(num(limit.resetsAt))}. Choose another model until then, or wait. ${said}`.trim());
 	}

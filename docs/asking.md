@@ -230,11 +230,12 @@ on another drive.
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
 
-What this chapter says of questions is about Auto. In Bypass one thing of them asks:
+What this chapter says of questions is about Auto. In Bypass two things of them ask: what follows, and getting at the sign-ins for subscriptions
+(`~/.arbor/accounts`, [models.md](models.md)) by a tool or by a command that names them. Those aren't locked as the vault is.
 
 ## Bypass asks before something is gone for good
 
-Of files and commands nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's own files and settings, not a
+Of files and commands nothing else asks there, and nothing is refused: not what is written over, sent, published or pushed, not Arbor's other files and settings, not a
 program or a command that can't be read. `src/tools/gone.ts` alone says what is gone for good.
 
 **A copy comes first.** What a command deletes is in a checkpoint, or it is copied into the session's own store before the command runs: also what git

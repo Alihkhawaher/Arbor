@@ -13,14 +13,7 @@ import { FormDialog, Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { type Child, useEffect, useId, useRef, useState } from "../view";
-
-/** Of a subscription: who is signed in, and how to take another account. That comes a moment later; until then, and without one, `about`. */
-function Whose({ id, about }: { id: string; about?: string }) {
-	const [at] = useAsked(() => arbor.backend.account(id));
-	return at || about ? <p className="quiet">{at ? `${at.about}. ${at.change}` : about}</p> : null;
-}
-/** The account alone, for the list. */
-const Account = ({ id, about }: { id: string; about?: string }) => <>{useAsked(() => arbor.backend.account(id))[0]?.name ?? about}</>;
+import { Account, WhichAccount, Whose } from "./account";
 
 /** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. `onChanged`: something is typed that isn't saved, or no more. */
 export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void; onChanged?: (changed: boolean) => void }) {
@@ -48,25 +41,25 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	useEffect(() => () => void (gone.current = true), []);
 	// The way with a subscription instead of a key, or back to the key when it is that one.
 	const [plan, byKey] = [p.known.find((each) => each.id === known?.plan), p.known.find((each) => each.plan === id)];
-	const [form, atOnce, other] = [useRef<HTMLFormElement | null>(null), useRef(false), p.provider ? undefined : (plan ?? byKey)];
-	useEffect(() => void (atOnce.current && form.current?.requestSubmit()), [id]);
+	const other = p.provider ? undefined : (plan ?? byKey);
+	const [which, setWhich] = useState(false); // It asks which account of a subscription it is to be.
 	if (!known) return null;
 	const turn = (next: string) => {
 		// One press has made it, and it didn't answer: who takes another way doesn't keep it.
 		if (byKey && saved) void run(arbor.backend.removeProvider(saved.id));
-		(atOnce.current = next === plan?.id), setId(next), setSaved(undefined), setState({ busy: false, problem: "" });
+		setWhich(next === plan?.id), setId(next), setSaved(undefined), setState({ busy: false, problem: "" });
 	};
 	const kept = (key: string) => saved?.secrets.includes(key) ?? false;
 	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
 	const proposed = nameAt(Object.fromEntries(known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()])), saved?.id);
 	const lacks = known.fields.find((field) => field.required && !valueOf(field).trim() && !(field.secret && kept(field.key)));
-	const save = async () => {
+	const save = async ({ account }: Pick<Provider, "account"> = saved ?? {}) => {
 		setState({ busy: true, problem: "" });
 		try {
 			const plain = known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()]);
 			const secrets = known.fields.filter(({ key, secret }) => secret && values[key] !== undefined).map(({ key }) => [key, values[key].trim()]);
 			const provider = await arbor.backend.saveProvider(
-				{ id: saved?.id ?? "", name: name?.trim() || proposed, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [] },
+				{ id: saved?.id ?? "", name: name?.trim() || proposed, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [], account },
 				Object.fromEntries(secrets),
 			);
 			// It is kept, also when it doesn't answer: the next try changes this one.
@@ -80,7 +73,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 		}
 	};
 	return (
-		<form className="form" ref={form} onSubmit={(event) => (event.preventDefault(), lacks || void save())}>
+		<form className="form" onSubmit={(event) => (event.preventDefault(), lacks || which || (byKey && !p.provider && !saved?.account ? setWhich(true) : void save()))}>
 			{!p.provider && p.known.length > 1 && (
 				<Choice
 					label="Provider" value={byKey?.id ?? id} disabled={state.busy} onChange={(next) => (turn(next), setValues({}))}
@@ -88,9 +81,10 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 				/>
 			)}
 			{other && <div><Button disabled={state.busy} onPress={() => turn(other.id)}>{plan ? `Use your ${plan.name.split(",")[0]} subscription` : "Use a key instead"}</Button>{plan && <Whose key={plan.id} id={plan.id} about={plan.about} />}</div>}
-			{p.provider && byKey && <Whose id={id} />}
+			{which && <WhichAccount known={known} onChoose={(account) => (setWhich(false), void save({ account }))} onCancel={p.provider && (() => setWhich(false))} />}
+			{p.provider && byKey && !which && <div><p><Account of={p.provider} words="Signed in as " /></p><Button disabled={state.busy} onPress={() => setWhich(true)}>Use another account</Button></div>}
 			{other && plan && <p>Or use a key:</p>}
-			{known.fields.map((field) => (
+			{!which && known.fields.map((field) => (
 				<div key={`${id} ${field.key}`}>
 					<label htmlFor={`${own}-${field.key}`}>{field.label}</label>
 					{field.choices.length ? (
@@ -106,12 +100,12 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 					{field.key === "key" && known.keyPage && <p><Link onPress={() => void run(arbor.shell.openLink(known.keyPage))}>Get a key</Link></p>}
 				</div>
 			))}
-			{(p.provider || name !== null || proposed !== known.name) && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name ?? proposed} onChange={setName} placeholder={proposed} /></div>}
-			{problem && <p className="field-wrong" role="alert">{problem}</p>}
+			{!which && (p.provider || name !== null || proposed !== known.name) && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name ?? proposed} onChange={setName} placeholder={proposed} /></div>}
+			{!which && problem && <p className="field-wrong" role="alert">{problem}</p>}
 			{loads && <p className="with-mark" role="status"><Mark state="working" />{LOADS}. {p.first ? "It goes on by itself." : "You can close this: it goes on by itself."}</p>}
-			<div className="buttons">
+			{!which && <div className="buttons">
 				<Button kind="go" submit disabled={state.busy || Boolean(lacks)}>{state.busy ? (loads ? "Waits for the model" : "Asks the server") : state.problem ? "Try again" : p.first ? "Connect" : "Save"}</Button>
-			</div>
+			</div>}
 		</form>
 	);
 }
@@ -150,7 +144,7 @@ export function Providers() {
 					const isPlan = !open && known?.some(({ plan }) => plan === provider.known);
 					return <Row
 						key={provider.id} title={titleOf(provider)} lead={<Mark state={problem ? "failed" : loads ? "working" : "done"} />} onPress={() => setOpen(provider)}
-						detail={problem || (loads && LOADS) || (isPlan ? <Account id={provider.known} about={about} /> : about)} end={problem || loads ? undefined : many(models.length, "model")}
+						detail={problem || (loads && LOADS) || (isPlan ? <Account of={provider} about={about} /> : about)} end={problem || loads ? undefined : many(models.length, "model")}
 					/>;
 				})}
 			</List>
@@ -163,7 +157,7 @@ export function Providers() {
 			)}
 			{removing && (
 				<Sure title={`Remove “${titleOf(removing)}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>
-					Its key goes from the vault. Sessions that use it ask for another model.
+					{removing.account ? "Arbor signs out of its account, and that sign-in goes. The one of this computer stays." : "Its key goes from the vault."} Sessions that use it ask for another model.
 				</Sure>
 			)}
 		</section>

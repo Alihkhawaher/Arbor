@@ -13,7 +13,7 @@ import { type Bin, goneOf } from "./gone";
 import { spread, withValues } from "./listed";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { notKept } from "./kept";
-import { asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, skillsNamed, withoutSkills, type Where } from "./places";
+import { asksForAccounts, asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, skillsNamed, withoutSkills, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { readUnfolded } from "./unfold";
@@ -75,6 +75,8 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 	const isNamed = namesArbors(line, messages, data);
 	const near = [...paths, ...(isNamed ? skillsNamed(line, data) : [])];
 	const skills = atOnce(() => near.filter((path) => !isFar(path) && isSkill(where, path)));
+	const signIns = atOnce(() => asksForAccounts(where, near.filter((path) => !isFar(path)), line));
+	needs.push(...signIns);
 	const own = atOnce(() => near.find((path) => !isFar(path) && isArbors(where, path) && !isSkill(where, path)));
 	const bare = (text: string) => withoutSkills(text, data);
 	let keeps: string | undefined;
@@ -90,7 +92,7 @@ export async function lookAt(given: string, shell: Shell, where: Asker, copies: 
 		const gone = await goneOf(line, started, sure && words <= MOST_WORDS, where, copies, bin, (path) => keeps !== undefined && isSkill(where, path));
 		const [over, { to }] = [await lossesOf(started, line, where, keeps ? besides(copies, where) : copies), await leavesOf(started, where)];
 		const isElse = (path: string) => !gone.held.includes(path) && !gone.own.includes(path) && (!keeps || isFar(path) || !isSkill(where, path));
-		return { needs: gone.needs, inPlan, copy: gone.held, own: gone.own, over: over.copy.filter(isElse), undo: [...gone.undo, ...over.undo], keeps, steps: { all: started, sure: sure && words <= MOST_WORDS }, ...(to.length ? { to } : {}) };
+		return { needs: [...signIns, ...gone.needs], inPlan, copy: gone.held, own: gone.own, over: over.copy.filter(isElse), undo: [...gone.undo, ...over.undo], keeps, steps: { all: started, sure: sure && words <= MOST_WORDS }, ...(to.length ? { to } : {}) };
 	}
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);

@@ -63,6 +63,14 @@ export function namesArbors(line: string, messages: string[], data: string): boo
 		|| (own.test(rest) && HOME.test(rest));
 }
 
+/** Where the sign-ins for subscriptions are. Unlike the vault they aren't locked: in Bypass, too, and from a folder above, they are read only after a question. */
+const accountsIn = ({ host }: Where) => join(realPath(host.data), "accounts");
+/** `line`: a command, which may name them in a program's code. */
+export function asksForAccounts(where: Where, paths: string[], line = ""): Need[] {
+	const isNamed = new RegExp(`${asPattern(basename(where.host.data))}[\\\\/"',\\s]+accounts\\b`, "i").test(line);
+	return isNamed || paths.some((path) => isInside(accountsIn(where), realPath(path))) ? [{ why: "Gets at what signs the user in to a subscription", always: true, beyond: true, final: true }] : [];
+}
+
 /** What a session was given in there: its own results and logs, and the skills. */
 function isGiven({ session, host }: Where, path: string): boolean {
 	const data = realPath(host.data);
@@ -101,6 +109,8 @@ export function asksToRead(where: Where, path: string): Need | null {
 	const real = realPath(path, folder);
 	if (isStrange(path, folder)) return given.includes(path) ? null
 		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
+	const [signIn] = asksForAccounts(where, [real]);
+	if (signIn) return signIn;
 	if (isInside(folder, real) || given.some((one) => isInside(realPath(one), real))
 		|| isGiven(where, real)) return null;
 	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,

@@ -6,7 +6,7 @@
 import type { Changed } from "./changed";
 import type { Answer, Chat, Event, Item } from "./chat";
 import type { FileChange, Files, History } from "./files";
-import type { Account, KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
+import type { Accounts, KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
 import type { News, Notices } from "./notices";
 import type { Privacy } from "./privacy";
 import type { Setting, SettingValue } from "./settings";
@@ -17,6 +17,7 @@ import type { Vault, VaultSync } from "./vault";
 export interface Program {
 	listen(hear: (event: Event) => void): () => void; // Until the function it returns is called.
 	backend: Backend; history: History; // `src/engine`
+	accounts: Accounts; // `src/models`
 	shell: Shell; // `src/vscode` and `src/cli`, each its own; one for each page.
 	workspace: Workspace; files: Files; privacy: Privacy; // `src/tools`
 	mcp: McpServers; // `src/connect`
@@ -76,7 +77,6 @@ export interface Backend {
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
 
 	knownProviders(here?: boolean): Promise<KnownProvider[]>; // `here`: for a form, with what was found on this computer, which takes a moment.
-	account(known: string): Promise<Account | null>; // Of a subscription, as `Models.account`.
 	providers(): Promise<Provider[]>;
 	saveProvider(provider: Provider, secrets: Record<string, string>): Promise<Provider>; // Only secrets to change; empty: removed.
 	removeProvider(id: string): Promise<void>;

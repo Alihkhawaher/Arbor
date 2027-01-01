@@ -8,13 +8,30 @@ import { join } from "node:path";
  * words of the last message.
  */
 const FAKE = String.raw`
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 const [log, ...args] = process.argv.slice(2);
 const how = JSON.parse(readFileSync(log + ".how", "utf8"));
 const note = (what) => appendFileSync(log, JSON.stringify({ pid: process.pid, ...what }) + "\n");
 note({ args, env: process.env, cwd: process.cwd() });
-if (args[0] === "auth") { console.log(JSON.stringify({ authMethod: how.auth ?? "claude.ai", email: how.email })); process.exit(how.auth === "none" ? 1 : 0); }
+// Who is signed in: on this computer, or in a folder of its own, where its sign-in puts a file.
+const home = process.env.CLAUDE_CONFIG_DIR;
+const own = how.login && home ? home + "/signed" : "";
+const email = own ? existsSync(own) ? readFileSync(own, "utf8") : undefined : how.email;
+const auth = own && email === undefined ? "none" : how.auth;
+if (args[0] === "--version") { console.log((how.version ?? "2.1.355") + " (Made up)"); process.exit(0); }
+if (args[1] === "logout") { rmSync(own); process.exit(0); }
+if (args[1] === "status") { console.log(JSON.stringify({ authMethod: auth ?? "claude.ai", email })); process.exit(auth === "none" ? 1 : 0); }
+if (args[1] === "login") {
+	const { as, does, page } = how.login;
+	const end = (well) => { if (well) writeFileSync(own, as); process.exit(well ? 0 : 1); };
+	console.log("Opening browser to sign in\u2026\nIf the browser didn't open, visit: \x1b[4m" + (page ?? "https://claude.ai/oauth/authorize?state=made-up-state") + "\x1b[0m\n");
+	process.stdout.write("Paste code here if prompted > ");
+	if (does === "code") createInterface({ input: process.stdin }).on("line", (line) => end(line === "good-code"));
+	else if (does === "never") setInterval(() => {}, 1000);
+	else setTimeout(() => end(does !== "refused"), 100);
+	await new Promise(() => {});
+}
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\n");
 const waits = new Map();
 let count = 0;
@@ -30,7 +47,7 @@ async function answer(tools) {
 	const last = seen.at(-1).content;
 	const word = (typeof last === "string" ? last : last.map((one) => one.text ?? "").join(" ")).trim();
 	say({ type: "system", subtype: "init", tools: [...tools.map(({ name }) => "mcp__arbor__" + name), ...(how.own ?? [])], apiKeySource: "none" });
-	const failed = how.fails?.[word];
+	const failed = auth === "none" ? { error: "authentication_failed", text: "Not logged in" } : how.fails?.[word];
 	if (failed) {
 		if (failed.limit) say({ type: "rate_limit_event", rate_limit_info: failed.limit });
 		say({ type: "assistant", error: failed.error, message: { content: [{ type: "text", text: failed.text }] } });
@@ -78,7 +95,7 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 		await mcp({ method: "notifications/initialized" });
 		tools = (await mcp({ id: 1, method: "tools/list" })).result.tools;
 		return say({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
-			claude_code_version: how.version ?? "2.1.355", account: { subscriptionType: "max", email: how.email, ...how.account }, models: how.models ?? [] } } });
+			claude_code_version: how.version ?? "2.1.355", account: { subscriptionType: "max", email, ...how.account }, models: how.models ?? [] } } });
 	}
 	seen.push(line.message);
 	if (line.type === "assistant") return;
@@ -86,7 +103,7 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 	await answer(tools);
 }).on("close", () => process.exit(0));
 `;
-/** `how`: its version, account, mail address, models, its own tools, and which words fail. `heard`: how it was started, and each line that it got. */
+/** `how`: its version, account, mail address, what comes of a sign-in (`login`), models, its own tools, and which words fail. `heard`: how it was started, and each line that it got. */
 export const madeUpClaude = (folder: string, how: object = {}) => madeUp(FAKE, folder, how);
 
 export function madeUp(program: string, folder: string, how: object) {

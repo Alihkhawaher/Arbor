@@ -2077,6 +2077,7 @@ describe("the page", () => {
 		await openAt({ page: "settings", at: "Models" }, (program) => {
 			program.providersNow = [];
 			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: () => models() };
+			program.accounts = { ...program.accounts, of: () => Promise.reject(new Error(none)) };
 		});
 		const said = () => run<string>("document.querySelector('dialog form').textContent");
 		const chosen = () => run<string>("document.querySelector('dialog .choice').textContent");
@@ -2127,54 +2128,137 @@ describe("the page", () => {
 		expect(await said()).not.toContain("subscription");
 	});
 
-	inPage("whose subscription it is stands beside its button, in its own form and in the list, asked anew each time and only there", async () => {
+	const PLAN = { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
+	const pressed = (words: string) => `[...document.querySelectorAll('dialog button')].find((each) => each.textContent.startsWith('${words}'))`;
+	/** Settings > Models with accounts: `names` by the sign-in, "" for this computer's. `end`: what comes of the next sign-in. */
+	const withAccounts = async (names: Record<string, string>, providers: MadeUpLibrary["providersNow"], code = true) => {
 		const asked: string[] = [];
-		let name = "anna@example.com";
-		const change = "Another account? Type claude auth login in a terminal, then open this again.";
-		const MINE = { id: "mine", name: "Claude, with your subscription", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
+		const signing: { end: (error?: Error) => void } = { end: () => {} };
 		await openAt({ page: "settings", at: "Models" }, (program) => {
-			program.providersNow = [];
-			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: async () => [MODEL],
-				account: async (known) => (asked.push(known), known === "claude-plan" && name ? { name, about: `Uses Claude Code, signed in as ${name}`, change } : null) };
+			program.providersNow = providers;
+			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: async () => [MODEL] };
+			program.accounts = {
+				of: async (known, account) => (asked.push(known), known === "claude-plan" && (account || "") in names ? { name: names[account || ""], program: "Claude Code", about: `Uses Claude Code, signed in as ${names[account || ""]}` } : null),
+				start: async (known) => (made.calls.push(["accounts.start", known]), { account: "new", page: "https://claude.ai/made-up", code }),
+				done: () => new Promise((done, fail) => (signing.end = (error) => (error ? fail(error) : done()))),
+				code: async (...given) => void made.calls.push(["accounts.code", ...given]), cancel: async (account) => (made.calls.push(["accounts.cancel", account]), signing.end(new Error("Cancelled."))),
+			};
 		});
-		const said = () => run<string>("document.querySelector('dialog form').textContent");
-		const row = () => run<string>("document.querySelector('.settings [aria-label=Providers] .row').textContent");
-		const choose = async (words: string) => {
-			await browser.click("dialog .choice");
-			await browser.until("document.querySelector('.float [role=option]')");
-			await browser.type(words);
-			await browser.rest();
-			await browser.key("Enter");
-			await browser.rest();
-		};
+		return { asked, signing, said: () => run<string>("document.querySelector('dialog form').textContent"), row: () => run<string>("document.querySelector('.settings [aria-label=Providers] .row').textContent") };
+	};
+	const chooseProvider = async (words: string) => {
+		await browser.click("dialog .choice");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await browser.type(words);
+		await browser.rest();
+		await browser.key("Enter");
+		await browser.rest();
+	};
+
+	inPage("a press on a subscription asks which account: the one of this computer, or another one that the user signs in to in the browser", async () => {
+		const { asked, signing, said } = await withAccounts({ "": "anna@example.com" }, []);
 		await press("Add one", "document.querySelector('.settings')");
 		await browser.until("document.querySelector('dialog button[type=submit]')");
 		expect(asked).toEqual([]);
-		await choose("anthropic");
-		expect(await said()).toContain(`Use your Claude subscriptionUses Claude Code, signed in as anna@example.com. ${change}Or use a key:`);
-		await choose("chatgpt"); // Nobody is signed in there: as ever, and not the other one's account.
+		await chooseProvider("anthropic");
+		await browser.until("document.querySelector('dialog form').textContent.includes('Use your Claude subscriptionUses Claude Code, signed in as anna@example.comOr use a key:')");
+		await chooseProvider("chatgpt"); // Nobody is signed in there: as ever, and not the other one's account.
 		expect(await said()).toContain("Use your ChatGPT subscriptionNeeds OpenAI's Codex on this computer, with you signed in thereOr use a key:");
-		expect(asked).toEqual(["claude-plan", "chatgpt-plan"]);
+		await press("Use your ChatGPT subscription", "document.querySelector('dialog')");
+		await browser.until(pressed("Sign in"));
+		expect(await said()).not.toContain("on this computer");
+		await press("Use a key instead", "document.querySelector('dialog')");
+		await chooseProvider("anthropic");
+		await press("Use your Claude subscription", "document.querySelector('dialog')");
+		await browser.until(pressed("anna@example.com"));
+		expect(await said()).toContain("Which account?anna@example.comThe one Claude Code uses on this computerAnother account");
+		expect([await run("document.querySelector('dialog button[type=submit]')"), lastCall(made, "backend.saveProvider")]).toEqual([null, undefined]);
+
+		// Cancelled, then refused: nothing is saved, and it asks again.
+		await run(`${pressed("Another account")}.click()`);
+		await browser.until(pressed("Cancel"));
+		expect(await said()).toContain("Sign in in your browser. The page takes the account your browser is signed in to; switch there for another one.");
+		await run(`${pressed("Cancel")}.click()`);
+		await browser.until(pressed("Another account"));
+		await browser.rest();
+		expect(lastCall(made, "accounts.cancel")).toEqual(["new"]);
+		await run(`${pressed("Another account")}.click()`);
+		await browser.until(pressed("The browser didn"));
+		signing.end(new Error("Nobody was signed in."));
+		await browser.until("document.querySelector('dialog .field-wrong')?.textContent === 'Nobody was signed in.'");
+
+		// The browser didn't open: the page, and its code.
+		await run(`${pressed("Another account")}.click()`);
+		await browser.until(pressed("The browser didn"));
+		expect(lastCall(made, "shell.openLink")).toBeUndefined();
+		await run(`${pressed("The browser didn")}.click()`);
+		await browser.until(pressed("Open the page"));
+		await run(`${pressed("Open the page")}.click()`);
+		await browser.click("dialog input[aria-label=Code]");
+		await browser.type("made-up-code");
+		await browser.key("Enter");
+		while (!lastCall(made, "accounts.code")) await wait(20);
+		expect([lastCall(made, "shell.openLink"), lastCall(made, "accounts.code"), lastCall(made, "backend.saveProvider")]).toEqual([["https://claude.ai/made-up"], ["new", "made-up-code"], undefined]);
+		const cancelled = made.calls.filter(([call]) => call === "accounts.cancel").length;
+		signing.end();
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([{ ...PLAN, id: "", account: "new" }, {}]);
+		expect(made.calls.filter(([call]) => call === "accounts.cancel")).toHaveLength(cancelled);
+	});
+
+	inPage("one press takes the account of this computer, and a form that is closed ends its sign-in", async () => {
+		await withAccounts({ "": "anna@example.com" }, [], false);
+		const ask = async () => {
+			await press("Add one", "document.querySelector('.settings')");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+			await chooseProvider("anthropic");
+			await press("Use your Claude subscription", "document.querySelector('dialog')");
+			await browser.until(pressed("anna@example.com"));
+		};
+		await ask();
+		await run(`${pressed("Another account")}.click()`);
+		await browser.until(pressed("The browser didn"));
+		expect(lastCall(made, "shell.openLink")).toEqual(["https://claude.ai/made-up"]); // This program leaves that to Arbor.
 		await browser.key("Escape");
 		await browser.until("!document.querySelector('dialog')");
-
-		made.providersNow = [MINE];
-		made.tell({ type: "changed", what: "providers" });
-		await browser.until("document.querySelector('.settings [aria-label=Providers] .row')?.textContent.includes('anna@example.com')");
-		await browser.click(".settings [aria-label=Providers] .row button");
-		await browser.until("document.querySelector('dialog form')?.textContent.includes('anna@example.com')");
-		expect(await said()).toContain(`Uses Claude Code, signed in as anna@example.com. ${change}`);
-		// While the form is open another account is taken, and the list behind it doesn't keep the old one.
-		name = "ben@example.com";
-		await browser.click("dialog button[type=submit]");
-		await browser.until("document.querySelector('.settings [aria-label=Providers] .row').textContent.includes('ben@example.com')");
-		expect(await row()).not.toContain("anna");
-		expect(lastCall(made, "backend.saveProvider")).toEqual([MINE, {}]);
-		name = "";
-		await browser.click(".settings [aria-label=Providers] .row button");
-		await browser.until("document.querySelector('dialog button[type=submit]')");
 		await browser.rest();
-		expect([await said(), await row()].join()).not.toMatch(/example|signed in/);
+		expect([lastCall(made, "accounts.cancel"), lastCall(made, "backend.saveProvider")]).toEqual([["new"], undefined]);
+		await ask();
+		await run(`${pressed("anna@example.com")}.click()`);
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([{ ...PLAN, id: "" }, {}]);
+	});
+
+	inPage("a provider's own form says whose account it has and takes another one, and the list shows it", async () => {
+		const names: Record<string, string> = { "": "anna@example.com", old: "ben@example.com" };
+		const { signing, row } = await withAccounts(names, [{ ...PLAN, account: "old" }]);
+		await browser.until("document.querySelector('.settings [aria-label=Providers] .row')?.textContent.includes('ben@example.com')");
+		const open = async () => {
+			await browser.click(".settings [aria-label=Providers] .row button");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+		};
+		await open();
+		await browser.until("document.querySelector('dialog form')?.textContent.includes('Signed in as ben@example.com')");
+		// Saved as it is, it keeps its account.
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")).toEqual([{ ...PLAN, account: "old" }, {}]);
+		await open();
+		await run(`${pressed("Use another account")}.click()`);
+		await browser.until(pressed("Another account"));
+		await run(`${pressed("Keep it as it is")}.click()`);
+		await browser.until(pressed("Use another account"));
+		await run(`${pressed("Use another account")}.click()`);
+		await browser.until(pressed("Another account"));
+		await run(`${pressed("Another account")}.click()`);
+		await browser.until(pressed("The browser didn"));
+		names.new = "eve@example.com";
+		signing.end();
+		await browser.until("document.querySelector('.settings [aria-label=Providers] .row').textContent.includes('eve@example.com')");
+		expect([(await row()).includes("ben"), lastCall(made, "backend.saveProvider")]).toEqual([false, [{ ...PLAN, account: "new" }, {}]]);
+		await open();
+		await run(`${pressed("Remove")}.click()`);
+		await browser.until("document.querySelector('dialog')?.textContent.includes('Arbor signs out of its account, and that sign-in goes. The one of this computer stays.')");
 	});
 
 	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {

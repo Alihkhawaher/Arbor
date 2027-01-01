@@ -73,6 +73,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `running/` | A file for each program that runs on this folder, as a sign that it lives |
 | `hooks.json`, `hooks-allowed.json` | The user's hooks for every project, and which files of hooks they said yes to |
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
+| `accounts/` | A folder for each sign-in of Arbor's own for a subscription, which Claude Code or Codex keeps for itself ([models.md](models.md)) |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
 | `extras/` | Memory, timers, schedules, the bell's rows, the browser's profile and own rules |
