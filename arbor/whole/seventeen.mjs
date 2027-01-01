@@ -202,8 +202,9 @@ const cancelled = async (at, one) => {
 	await only(...stay)
 	await until("its program is gone", () => !runs(pid), 5000)
 }
-/** Signs in as this one, and gives the page with the list. `chat`: a chat is in front of the settings meanwhile, so VS Code has thrown the form away. */
-const another = async (at, one, mail, chat) => {
+/** Signs in as this one, and gives the page with the list. `chat`: a chat is in front of the settings meanwhile, so VS Code has thrown the form away. `again` opens it
+ * once more, up to the question: then the sign-in is begun a second time, which ends the first. */
+const another = async (at, one, mail, chat, again) => {
 	if (!chat) {
 		signIn(one, one.newest, ANNA, mail)
 		await at.click("dialog [role=group] button", "Another account")
@@ -211,9 +212,17 @@ const another = async (at, one, mail, chat) => {
 		await taken(at)
 		return at
 	}
-	const pid = await waiting(at, one)
+	let pid = await waiting(at, one)
 	await backTo(...chat)
 	await wait(1000)
+	if (again) {
+		const before = pid, folders = Object.keys(signIns()).length
+		pid = await waiting(await again(), one)
+		await until("the first sign-in's program is gone", () => !runs(before), 10_000)
+		must(pid !== before && Object.keys(signIns()).length === folders, { before, pid, folders, signIns: signIns() })
+		await backTo(...chat)
+		await wait(1000)
+	}
 	writeFileSync(join(one.apps, one.newest, "log.in"), mail)
 	await until(`${mail} is signed in`, () => Object.values(signIns()).includes(mail), 10_000)
 	await until("the sign-in's program is gone", () => !runs(pid), 10_000)
@@ -257,13 +266,17 @@ async function accounts() {
 			const at = await list(), row = await rowSays(at, one, 1, ANNA)
 			return [row, await ask(one, mine, "How high is the birch", "And how old is it", "this computer")]
 		})
-		await step(`${plan}: another account beside it${plan === "ChatGPT" ? ", signed in while a chat is in front" : ""}; cancelled first, which leaves nothing`, async () => {
-			let { at } = await form(one)
-			await at.click("dialog button", `Use your ${plan} subscription`)
-			await until("the question", () => at.has("dialog [role=group] button", ANNA), 20_000)
+		await step(`${plan}: another account beside it${plan === "ChatGPT" ? ", begun twice and signed in while a chat is in front" : ""}; cancelled first, which leaves nothing`, async () => {
+			const asked = async () => {
+				const { at } = await form(one)
+				await at.click("dialog button", `Use your ${plan} subscription`)
+				await until("the question", () => at.has("dialog [role=group] button", ANNA), 20_000)
+				return at
+			}
+			let at = await asked()
 			await shot(`${plan}-which`)
 			await cancelled(at, one)
-			at = await another(at, one, BEN, plan === "ChatGPT" && [mine, last[mine]])
+			at = await another(at, one, BEN, plan === "ChatGPT" && [mine, last[mine]], asked)
 			const count = (await at.names(LIST)).filter((name) => name.startsWith(`${plan}, with`)).length
 			must(count === 2, { count })
 			const rows = [await rowSays(at, one, 1, ANNA), await rowSays(at, one, 2, BEN)]
