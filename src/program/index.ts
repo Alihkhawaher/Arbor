@@ -4,7 +4,7 @@
  */
 
 import { join } from "node:path";
-import type { Accounts, Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
+import type { Accounts, Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Notices, Privacy, Program, Provider, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { NEWS, openEngine, tellNews } from "../engine";
 import { openExtras } from "../extras";
@@ -66,6 +66,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	const endConnect = () => connect.source.stop?.().catch((error) => console.error(`A part of Arbor didn't end well: ${reason(error)}`));
 
 	const servers = parts.models(join(data, "accounts"));
+	const { accounts } = servers;
 	let engine: Engine;
 	try {
 		engine = await need("The engine", () => parts.openEngine({
@@ -86,9 +87,14 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 		// Only a word to the user: Arbor runs without it. A script has nobody who would read it.
 		if (!once) void engine.backend.sessions().then((all) => tellNews(data, all.length > 0, notices)).catch((error) => console.error(`What is new could not be told: ${reason(error)}`));
 	}
+	/** With a new sign-in, which ends when it ends: the page that began it may be gone by then. */
+	const save = async (given: Provider, account: string) => {
+		if (given.id && !(await engine.backend.providers()).some(({ id }) => id === given.id)) throw new Error("This provider was removed meanwhile.");
+		return engine.backend.saveProvider({ ...given, account }, {});
+	};
 	let closed: Promise<void> | null = null;
 	return {
-		backend: engine.backend, accounts: servers.accounts ?? gap<Accounts>("There are no accounts here."), history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
+		backend: engine.backend, accounts: accounts ? { ...accounts, start: (given) => accounts.start(given, (account) => save(given, account)) } : gap<Accounts>("There are no accounts here."), history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
 		vault: connect.vault, vaultSync: connect.vaultSync, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,

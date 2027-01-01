@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Engine, type Event, ModelError, type ToolSource } from "../api";
+import { type Engine, type Event, ModelError, type Provider, type ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { SERVICES } from "../connect/mcp/search";
 import { NEWS, openEngine } from "../engine";
@@ -221,30 +221,42 @@ test("two providers with two accounts: the file has only the sign-in's name, and
 	const arbor = await openArbor(around(data), { models: (own) => models(() => claude.command, () => null, own), openConnect, openTools, openExtras, openEngine });
 	const homes = () => readdirSync(join(data, "accounts")).filter((name) => name !== ".gitignore").sort();
 	const { accounts, backend } = arbor;
-	const signIn = async () => {
-		const { account } = await accounts.start("claude-plan");
-		await accounts.done(account);
-		return account;
+	const MINE = { id: "", name: "Mine", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
+	const save = (given: object) => backend.saveProvider({ ...MINE, ...given }, {});
+	/** The page that began it is gone at once: nobody waits for its end but this test, by the list. */
+	const signIn = async (given: Provider, as: string, does = "") => {
+		claude.become({ email: "anna@example.com", login: { as, does }, models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }] });
+		return (await accounts.start(given)).account;
 	};
-	const save = (id: string, account?: string) => backend.saveProvider({ id, name: id || "Mine", known: "claude-plan", values: { beyond: "Stop" }, secrets: [], account }, {});
+	const has = (account: string) => until(async () => (await backend.providers()).find((one) => one.account === account));
+	let told = 0;
+	arbor.listen((event) => event.type === "changed" && event.what === "providers" && told++);
 	try {
-		const usual = await save("");
-		const first = await signIn();
-		const own = await save("", first);
-		expect([usual.account, own.account, (await backend.providers()).map(({ account }) => account)]).toEqual([undefined, first, [undefined, first]]);
+		const usual = await save({});
+		const before = told;
+		const first = await signIn(MINE, "ben@example.com");
+		const own = await has(first);
+		expect([usual.account, own.account, own.id === usual.id, told > before]).toEqual([undefined, first, false, true]);
 		expect((await backend.models(own.id, true)).length).toBe(1);
 		// Neither another's sign-in nor a made-up name is taken, and a change that fails keeps the old one.
-		for (const wrong of [first, "../connect", "0123456789abcdef01234567"]) expect(await save(usual.id, wrong).catch(({ message }) => message)).toContain("This sign-in is over");
-		await save(own.id, first);
+		for (const wrong of [first, "../connect", "0123456789abcdef01234567"]) expect(await save({ id: usual.id, account: wrong }).catch(({ message }) => message)).toContain("This sign-in is over");
+		await save(own);
 		expect(homes()).toEqual([first]);
-		claude.become({ email: "anna@example.com", login: { as: "eve@example.com" } });
-		const second = await signIn();
-		await save(own.id, second);
+		await signIn(own, "", "refused");
+		await until(() => homes().length === 1);
+		expect([homes(), (await backend.providers()).length]).toEqual([[first], 2]);
+		// Another account for one that is there, as the form had it: the old sign-in goes.
+		const second = await signIn({ ...own, name: "Hers" }, "eve@example.com");
+		expect(await has(second)).toMatchObject({ id: own.id, name: "Hers" });
+		await until(() => homes().length === 1);
 		expect([homes(), (await accounts.of("claude-plan", second))?.name]).toEqual([[second], "eve@example.com"]);
+		// One that was removed while it waited doesn't come back.
+		const late = await signIn(usual, "ben@example.com");
+		const ends = accounts.done(late).catch(({ message }) => message);
 		await backend.removeProvider(usual.id);
-		expect(homes()).toEqual([second]);
-		const third = await signIn();
-		await save("", third);
+		expect([await ends, homes(), (await backend.providers()).map(({ id }) => id)]).toEqual(["This provider was removed meanwhile.", [second], [own.id]]);
+		const third = await signIn(MINE, "ben@example.com");
+		await has(third);
 		await backend.removeProvider(own.id);
 		expect(homes()).toEqual([third]);
 		expect((await accounts.of("claude-plan"))?.name).toBe("anna@example.com");

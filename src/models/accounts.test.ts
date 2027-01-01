@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ModelInfo, Models, Server } from "../api";
+import type { ModelInfo, Models, Provider, Server } from "../api";
 import { madeUpClaude, madeUpCodex } from "../testing";
 import { models } from ".";
 import { patience } from "./accounts";
@@ -29,8 +29,15 @@ function begin({ known, make, here }: (typeof KINDS)[number], login: object = { 
 	const isClaude = known === "claude-plan";
 	const api = models(() => (isClaude ? program.command : null), () => (isClaude ? null : program.command), own);
 	open.push(api);
+	let made = 0;
+	const given = (id: string): Provider => ({ id, name: "Mine", known, values: {}, secrets: [] });
 	return {
-		...program, api, own, accounts: api.accounts!, signAs: (login: object) => program.become({ ...here, login }),
+		...program, api, own, accounts: api.accounts!, given,
+		/** For a provider of its own each time, which is saved as Arbor does it. */
+		start: (id = `provider-${++made}`, save = async (account: string) => {
+			expect([api.take!(account, "another-plan"), api.take!(account, known), api.take!(account, known)]).toEqual([false, true, false]); // Once.
+			return { ...given(id), account };
+		}) => api.accounts!.start(given(id), save), signAs: (login: object) => program.become({ ...here, login }),
 		homes: () => (existsSync(own) ? readdirSync(own).filter((name) => name !== ".gitignore") : []),
 		did: () => program.heard().flatMap(({ args, line }) => line?.method ?? (args?.[0] === "auth" ? args.join(" ") : [])),
 		async send(id: string, account?: string) {
@@ -51,14 +58,12 @@ for (const kind of KINDS) {
 	test(`${known}: a sign-in of Arbor's own works beside the one of this computer, and goes alone`, async () => {
 		const it = begin(kind);
 		const signIn = async () => {
-			const started = await it.accounts.start(known);
+			const started = await it.start();
 			expect(started).toEqual({ account: started.account, page: kind.page });
 			expect(started.account).toMatch(/^[0-9a-f]{24}$/);
 			expect(it.api.take!(started.account, known)).toBe(false); // Not yet.
-			await it.accounts.done(started.account);
-			expect(it.api.take!(started.account, "another-plan")).toBe(false);
-			expect(it.api.take!(started.account, known)).toBe(true);
-			expect(it.api.take!(started.account, known)).toBe(false); // Once.
+			expect((await it.accounts.done(started.account)).account).toBe(started.account);
+			await it.accounts.cancel(started.account); // Too late: a provider has it.
 			return started.account;
 		};
 		const ben = await signIn();
@@ -81,13 +86,13 @@ for (const kind of KINDS) {
 
 	test(`${known}: nothing is left of a sign-in that is refused, cancelled, never ends, or that Arbor ends before`, async () => {
 		const it = begin(kind, { does: "refused" });
-		const refused = await it.accounts.start(known);
+		const refused = await it.start();
 		expect(await why(it.accounts.done(refused.account))).toBe("Nobody was signed in with a subscription. Try it again.");
 		expect(it.api.take!(refused.account, known)).toBe(false);
-		await it.accounts.cancel(refused.account);
+		expect(it.homes()).toEqual([]);
 
 		it.signAs({ does: "never" });
-		const { account } = await it.accounts.start(known);
+		const { account } = await it.start();
 		const waits = why(it.accounts.done(account));
 		expect(it.homes()).toEqual([account]);
 		await it.accounts.cancel(account);
@@ -97,22 +102,32 @@ for (const kind of KINDS) {
 		const before = patience.signIn;
 		patience.signIn = 1_500;
 		try {
-			expect(await why(it.accounts.start(known).then(({ account }) => it.accounts.done(account)))).toContain("so Arbor stopped waiting");
+			expect(await why(it.start().then(({ account }) => it.accounts.done(account)))).toContain("so Arbor stopped waiting");
 		} finally {
 			patience.signIn = before;
 		}
 		const begun = () => it.did().filter((what) => /login(\/start)?$/.test(what)).length;
 		const so = begun();
-		const last = await it.accounts.start(known);
+		const last = await it.start();
 		const over = why(it.accounts.done(last.account));
 		await until(() => begun() > so);
 		// Signed in, but no provider was saved with it.
 		it.signAs({ as: "ben@example.com" });
-		await it.accounts.done((await it.accounts.start(known)).account);
+		const unsaved = await it.start("gone", () => Promise.reject(new Error("This provider was removed meanwhile.")));
+		expect(await why(it.accounts.done(unsaved.account))).toBe("This provider was removed meanwhile.");
+		expect(it.homes()).toEqual([last.account]);
 		await it.api.close!();
 		expect([await over, it.homes()]).toEqual(["The sign-in was cancelled.", []]);
 		expect(it.did().filter((what) => what === kind.out)).toHaveLength(1);
 	}, 60_000);
+
+	test(`${known}: to begin anew for the same provider ends the one that waits, and no other`, async () => {
+		const it = begin(kind, { does: "never" });
+		const [one, other] = [await it.start("mine"), await it.start("other")];
+		const first = why(it.accounts.done(one.account));
+		const again = await it.start("mine");
+		expect([await first, it.homes().sort()]).toEqual(["The sign-in was cancelled.", [other.account, again.account].sort()]);
+	});
 
 	test(`${known}: a name that Arbor didn't make leads nowhere`, async () => {
 		const it = begin(kind);
@@ -141,7 +156,7 @@ for (const kind of KINDS) test(`${kind.known}: a cancelled sign-in ends the prog
 	const browser = join(folder, "browser.mjs");
 	writeFileSync(browser, "setInterval(() => {}, 1000);");
 	const it = begin(kind, { does: "never", ...(kind === KINDS[0] && { browser }) });
-	const { account } = await it.accounts.start(kind.known);
+	const { account } = await it.start();
 	if (kind === KINDS[0]) await until(() => it.heard().some(({ browser }) => browser));
 	const opened = it.heard().find((one) => one.browser)?.browser;
 	try {
@@ -158,19 +173,19 @@ for (const kind of KINDS) test(`${kind.known}: a cancelled sign-in ends the prog
 test("Codex: only a page of OpenAI's is opened, and no error has another one", async () => {
 	for (const page of ["https://openai.com.example/oauth", "http://auth.openai.com/oauth", "https://openai.com@shop.example/", "file:///a", "https://notopenai.com/", ""]) {
 		const it = begin(KINDS[1], { does: "never", page });
-		expect(await why(it.accounts.start("chatgpt-plan"))).toBe("Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
+		expect(await why(it.start())).toBe("Codex gave a page for the sign-in that isn't OpenAI's, so Arbor didn't open it.");
 		expect(it.homes()).toEqual([]);
 	}
 }, 60_000);
 
 test("without the program, or with one that is too old, nothing is begun and that is said", async () => {
 	const own = join(folder, "none");
-	for (const known of ["claude-plan", "chatgpt-plan"]) expect(await why(models(() => null, () => null, own).accounts!.start(known))).toContain("isn't on this computer");
+	for (const known of ["claude-plan", "chatgpt-plan"]) expect(await why(models(() => null, () => null, own).accounts!.start({ id: "", name: "", known, values: {}, secrets: [] }, () => Promise.reject()))).toContain("isn't on this computer");
 	expect(existsSync(own) && readdirSync(own)).toEqual([".gitignore"]);
 	for (const [kind, version] of [[KINDS[0], "2.1.99"], [KINDS[1], "0.179.0"]] as const) {
 		const it = begin(kind);
 		it.become({ version, login: {} });
-		expect(await why(it.accounts.start(kind.known))).toContain("too old for Arbor");
+		expect(await why(it.start())).toContain("too old for Arbor");
 		expect([it.homes(), it.did().some((what) => /login/.test(what))]).toEqual([[], false]);
 	}
 });

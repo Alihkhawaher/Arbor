@@ -2134,13 +2134,14 @@ describe("the page", () => {
 	const withAccounts = async (names: Record<string, string>, providers: MadeUpLibrary["providersNow"], page = "") => {
 		const asked: string[] = [];
 		const signing: { end: (error?: Error) => void } = { end: () => {} };
+		let begun = PLAN as MadeUpLibrary["providersNow"][number]; // What the program saves when it is done.
 		await openAt({ page: "settings", at: "Models" }, (program) => {
 			program.providersNow = providers;
 			program.backend = { ...program.backend, knownProviders: async () => [...allModels(() => null, () => null).known], models: async () => [MODEL] };
 			program.accounts = {
 				of: async (known, account) => (asked.push(known), known === "claude-plan" && (account || "") in names ? { name: names[account || ""], program: "Claude Code", about: `Uses Claude Code, signed in as ${names[account || ""]}` } : null),
-				start: async (known) => (made.calls.push(["accounts.start", known]), { account: "new", page }),
-				done: () => new Promise((done, fail) => (signing.end = (error) => (error ? fail(error) : done()))),
+				start: async (given) => ((begun = given), made.calls.push(["accounts.start", given]), { account: "new", page }),
+				done: () => new Promise((done, fail) => (signing.end = (error) => (error ? fail(error) : ((made.providersNow = [...made.providersNow.filter(({ id }) => id !== begun.id), { ...begun, id: "mine", account: "new" }]), made.tell({ type: "changed", what: "providers" }), done(made.providersNow.at(-1)!))))),
 				cancel: async (account) => (made.calls.push(["accounts.cancel", account]), signing.end(new Error("Cancelled."))),
 			};
 		});
@@ -2195,7 +2196,7 @@ describe("the page", () => {
 		const cancelled = made.calls.filter(([call]) => call === "accounts.cancel").length;
 		signing.end();
 		await browser.until("!document.querySelector('dialog')");
-		expect(lastCall(made, "backend.saveProvider")).toEqual([{ ...PLAN, id: "", account: "new" }, {}]);
+		expect([lastCall(made, "accounts.start"), lastCall(made, "backend.saveProvider")]).toEqual([[{ ...PLAN, id: "" }], undefined]); // The program saves it.
 		expect(made.calls.filter(([call]) => call === "accounts.cancel")).toHaveLength(cancelled);
 	});
 
@@ -2254,7 +2255,7 @@ describe("the page", () => {
 		names.new = "eve@example.com";
 		signing.end();
 		await browser.until("document.querySelector('.settings [aria-label=Providers] .row').textContent.includes('eve@example.com')");
-		expect([(await row()).includes("ben"), lastCall(made, "backend.saveProvider")]).toEqual([false, [{ ...PLAN, account: "new" }, {}]]);
+		expect([(await row()).includes("ben"), lastCall(made, "accounts.start"), made.calls.filter(([call]) => call === "backend.saveProvider").length]).toEqual([false, [PLAN], 1]);
 		await open();
 		await run(`${pressed("Remove")}.click()`);
 		await browser.until("document.querySelector('dialog')?.textContent.includes('Arbor signs out of its account, and that sign-in goes. The one of this computer stays.')");

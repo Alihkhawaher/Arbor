@@ -18,8 +18,11 @@ export const Account = ({ of: { known, account }, words = "", about }: { of: Pro
 	return <>{at ? words + at.name : about}</>;
 };
 
-/** `onChoose`: with the name of a new sign-in, or without one for the account of this computer. Gone before that, nothing is left of a sign-in. */
-export function WhichAccount({ known, onChoose, onCancel }: { known: KnownProvider; onChoose: (account?: string) => void; onCancel?: () => void }) {
+/**
+ * `onChoose`: with `provider` as it was saved with a new sign-in, or without for the account of this computer. Closed before that, the sign-in is
+ * cancelled; where the page itself is gone, as VS Code does with a hidden one, it goes on.
+ */
+export function WhichAccount({ known, provider, onChoose, onCancel }: { known: KnownProvider; provider: Provider; onChoose: (saved?: Provider) => void; onCancel?: () => void }) {
 	const begun = useRef<Promise<SignIn> | null>(null);
 	const gone = useRef(false);
 	const [at, setAt] = useState<Partial<SignIn> | null>(null);
@@ -37,16 +40,16 @@ export function WhichAccount({ known, onChoose, onCancel }: { known: KnownProvid
 	useEffect(() => () => ((gone.current = true), end()), []);
 	const signIn = async () => {
 		setAt({}), setProblem("");
-		const own = (begun.current = arbor.accounts.start(known.id));
+		const own = (begun.current = arbor.accounts.start(provider));
 		try {
 			const started = await own;
 			if (begun.current !== own) return;
 			setAt(started);
 			if (started.page) void run(arbor.shell.openLink(started.page));
-			await arbor.accounts.done(started.account);
+			const saved = await arbor.accounts.done(started.account);
 			if (begun.current !== own) return;
 			begun.current = null; // It is the provider's now.
-			onChoose(started.account);
+			onChoose(saved);
 		} catch (error) {
 			if (begun.current !== own) return;
 			end(), setAt(null), failed(error);

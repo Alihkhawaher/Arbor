@@ -53,15 +53,14 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
 	const proposed = nameAt(Object.fromEntries(known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()])), saved?.id);
 	const lacks = known.fields.find((field) => field.required && !valueOf(field).trim() && !(field.secret && kept(field.key)));
-	const save = async ({ account }: Pick<Provider, "account"> = saved ?? {}) => {
+	const plain = known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()]);
+	const given: Provider = { id: saved?.id ?? "", name: name?.trim() || proposed, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [] };
+	/** `done`: the program has saved it already. */
+	const save = async ({ account }: Pick<Provider, "account"> = saved ?? {}, done?: Provider) => {
 		setState({ busy: true, problem: "" });
 		try {
-			const plain = known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()]);
 			const secrets = known.fields.filter(({ key, secret }) => secret && values[key] !== undefined).map(({ key }) => [key, values[key].trim()]);
-			const provider = await arbor.backend.saveProvider(
-				{ id: saved?.id ?? "", name: name?.trim() || proposed, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [], account },
-				Object.fromEntries(secrets),
-			);
+			const provider = done ?? await arbor.backend.saveProvider({ ...given, account }, Object.fromEntries(secrets));
 			// It is kept, also when it doesn't answer: the next try changes this one.
 			setSaved(provider);
 			setLast(now);
@@ -81,7 +80,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 				/>
 			)}
 			{other && <div><Button disabled={state.busy} onPress={() => turn(other.id)}>{plan ? `Use your ${plan.name.split(",")[0]} subscription` : "Use a key instead"}</Button>{plan && <Whose key={plan.id} id={plan.id} about={plan.about} />}</div>}
-			{which && <WhichAccount known={known} onChoose={(account) => (setWhich(false), void save({ account }))} onCancel={p.provider && (() => setWhich(false))} />}
+			{which && <WhichAccount known={known} provider={given} onChoose={(done) => (setWhich(false), void save({}, done))} onCancel={p.provider && (() => setWhich(false))} />}
 			{p.provider && byKey && !which && <div><p><Account of={p.provider} words="Signed in as " /></p><Button disabled={state.busy} onPress={() => setWhich(true)}>Use another account</Button></div>}
 			{other && plan && <p>Or use a key:</p>}
 			{!which && known.fields.map((field) => (
