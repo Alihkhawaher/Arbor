@@ -67,3 +67,8 @@ test("nothing in the page or under it can make elements of a text", () => {
 		}
 	}
 });
+
+test("no test finds the Claude Code or the Codex that this computer's apps brought along", () => {
+	for (const [name, folder] of [["APPDATA", "Roaming"], ["LOCALAPPDATA", "Local"]]) expect(process.env[name]).toBe(join(homedir(), "AppData", folder));
+	expect(homedir()).toContain("arbor-test-");
+});

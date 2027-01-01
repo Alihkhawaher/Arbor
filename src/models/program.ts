@@ -1,7 +1,7 @@
 /** The user's own Claude Code or Codex as a program: where it is, how it is started, and a line of JSON each way for every message. */
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { createReadStream, existsSync, promises, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import { ModelError } from "../api";
@@ -11,43 +11,73 @@ const START = 60_000; // For its first answer, and for each line of a chat that 
 const LONGEST = 64_000_000; // A line without an end would fill the memory.
 const END = 2_000; // To end by itself: it may be renewing the user's sign-in just then.
 
-/** On Windows only one that runs in a terminal: the Claude app has the same name. */
-function isIt(file: string): boolean {
-	try {
-		if (!statSync(file).isFile()) return false;
-		if (process.platform !== "win32") return true;
-		const head = Buffer.alloc(4096);
-		const opened = openSync(file, "r");
-		try {
-			readSync(opened, head, 0, head.length, 0);
-		} finally {
-			closeSync(opened);
-		}
-		return head.readUInt16LE(head.readUInt32LE(60) + 92) === 3;
-	} catch {
-		return false;
-	}
+/** A program's file and its first arguments; null when it isn't here. */
+export type Find = () => string[] | null | Promise<string[] | null>;
+const silent = new Set<string>();
+
+/**
+ * Whether this folder is there. One on a network that is away may say nothing for a minute: it is left out after a second, and then at once.
+ * When Arbor itself was held up for that second, the disk's answers wait already, and are heard before a folder counts as silent.
+ */
+export async function isThere(folder: string, look = async (path: string) => (await promises.stat(path)).isDirectory()): Promise<boolean> {
+	if (silent.has(folder)) return false;
+	let heard = false;
+	const answer = look(folder).then((yes) => (silent.delete(folder), yes), () => false).finally(() => (heard = true));
+	return Promise.race([answer, new Promise<false>((done) => setTimeout(() => setImmediate(() => (heard || silent.add(folder), done(false))), 1_000).unref())]);
 }
 
-/** Where its own installer, npm and the others put it: `inside` are npm's folders below one of the PATH. Null when it isn't there. */
-function find(program: string, inside: string[], env: NodeJS.ProcessEnv, home: string): string[] | null {
+/** On Windows only one that runs in a terminal: the Claude app has the same name. */
+async function isIt(file: string): Promise<boolean> {
+	try {
+		if (process.platform !== "win32") return (await promises.stat(file)).isFile();
+		for await (const head of createReadStream(file, { end: 4095 })) return head.readUInt16LE(head.readUInt32LE(60) + 92) === 3;
+	} catch {} // It isn't there, or is none.
+	return false;
+}
+
+/** Those of this name in a folder and so many levels below it. One that is missing or can't be read has none. */
+const below = async (folder: string, name: string, levels: number): Promise<string[]> => (await Promise.all(
+	(await promises.readdir(folder, { withFileTypes: true }).catch(() => [])).map((one) => one.name === name ? [join(folder, name)]
+		: levels && one.isDirectory() ? below(join(folder, one.name), name, levels - 1) : []))).flat();
+
+/**
+ * Where its own installer, npm and the others put it: `inside` are npm's folders below one of the PATH. Only when it is nowhere there, and on
+ * Windows, the newest that the maker's `app` brought along. Each update of it has a folder of its own, so it is looked for anew at every start.
+ */
+async function find(program: string, inside: string[], env: NodeJS.ProcessEnv, home: string, own: string[], app: [folder: string, levels: number]) {
 	const path = Object.entries(env).find(([name]) => name.toLowerCase() === "path")?.[1] ?? "";
 	const isWindows = process.platform === "win32";
 	const name = isWindows ? `${program}.exe` : program;
-	const usual = [join(home, ".local", "bin"), ...(isWindows ? [] : ["/opt/homebrew/bin", "/usr/local/bin"])]; // Not all are in the PATH of an app.
-	for (const folder of [...path.split(delimiter).filter(isAbsolute), ...usual])
-		for (const file of ["", ...inside]) if (isIt(join(folder, file, name))) return [join(folder, file, name)];
-	return null;
+	// Not all of the usual ones are in the PATH of an app.
+	const usual = [join(home, ".local", "bin"), ...(isWindows ? own : ["/opt/homebrew/bin", "/usr/local/bin"])];
+	const folders = path.split(delimiter).filter(isAbsolute);
+	const there = await Promise.all(folders.map((folder) => isThere(folder)));
+	const files = [...folders.filter((_, n) => there[n]), ...usual].flatMap((folder) => ["", ...inside].map((place) => join(folder, place, name)));
+	const first = (await Promise.all(files.map(isIt))).indexOf(true);
+	if (first >= 0) return [files[first]];
+	const time = async (file: string) => (await isIt(file)) ? statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0 : 0;
+	const found = isWindows ? await below(app[0], name, app[1]) : [];
+	const [newest] = (await Promise.all(found.map(async (file) => ({ file, at: await time(file) })))).filter(({ at }) => at).sort((a, b) => b.at - a.at);
+	return newest ? [newest.file] : null;
 }
 
-export const findClaude = (env = process.env, home = homedir()) => find("claude", ["node_modules/@anthropic-ai/claude-code/bin"], env, home);
+export const findClaude = (env = process.env, home = homedir()) => find("claude", ["node_modules/@anthropic-ai/claude-code/bin"], env, home,
+	[], [join(env.APPDATA || join(home, "AppData", "Roaming"), "Claude", "claude-code"), 2]);
 
 /** On Windows npm puts only a script for it into the PATH, which can't be started without a shell. */
-export function findCodex(env = process.env, home = homedir()): string[] | null {
+export function findCodex(env = process.env, home = homedir()) {
 	const its = `@openai/codex-win32-${process.arch}/vendor/${process.arch === "arm64" ? "aarch64" : "x86_64"}-pc-windows-msvc/bin`;
 	const npm = process.platform === "win32" ? [`node_modules/@openai/codex/node_modules/${its}`, `node_modules/${its}`] : [];
-	return find("codex", npm, env, home) ?? find("codex", [], { PATH: join(env.LOCALAPPDATA || home, "Programs", "OpenAI", "Codex", "bin") }, home);
+	const local = env.LOCALAPPDATA || join(home, "AppData", "Local");
+	return find("codex", npm, env, home, [join(local, "Programs", "OpenAI", "Codex", "bin")], [join(local, "OpenAI", "Codex", "bin"), 1]);
 }
+
+/** Whether an app brought it along, by the folders that `find` looks in. */
+export const ofApp = (command?: string[] | null) => /[\\/](Claude[\\/]claude-code|OpenAI[\\/]Codex[\\/]bin)([\\/][^\\/]+){2,3}$/.test(command?.[0] ?? "");
+
+/** What the user does to give their program these words, or `other` with the one of an app, which isn't in the PATH. */
+export const typed = (command: string[], words: string, other = `Paste “${words.replace(/^\S+/, `& "${command[0]}"`)}” into PowerShell`) =>
+	ofApp(command) ? other : `Type ${words} in a terminal`;
 
 /** Without what would make it pay with a key or ask another server, and with all off that it would do by itself. */
 export function environment(most: number): NodeJS.ProcessEnv {

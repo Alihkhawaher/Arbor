@@ -115,7 +115,7 @@ export type Piece =
 
 /** Both calls fail with a `ModelError`. */
 export interface Models {
-	readonly known: readonly KnownProvider[]; // Every provider Arbor knows, the local ones first.
+	readonly known: readonly KnownProvider[]; knownHere?(): Promise<KnownProvider[]>; // Every provider Arbor knows, the local ones first. `knownHere` looks which programs are here, too.
 	/** Where requests to it go, "https://api.example". Null: it is no server, or its address is missing or wrong. */
 	origin(provider: Provider): string | null;
 	list(server: Server, signal: AbortSignal): Promise<ModelInfo[]>; // What a server offers now.

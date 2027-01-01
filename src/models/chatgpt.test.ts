@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,7 +7,8 @@ import { type ModelAnswer, ModelError, type ModelInfo, type ModelMessage, type M
 import { madeUpCodex } from "../testing";
 import { models } from ".";
 import type { Json } from "./common";
-import { findCodex } from "./program";
+import { isOlder } from "./chats";
+import { findCodex, ofApp, typed } from "./program";
 
 const folder = mkdtempSync(join(tmpdir(), "arbor-chatgpt-"));
 const open: Models[] = [];
@@ -132,7 +133,7 @@ test("what goes wrong, in plain words", async () => {
 		never: { message: "Not this", codexErrorInfo: "cyberPolicy" },
 	} });
 	const said = async (word: string) => (({ kind, message }) => `${kind},${message}`)(await why(it.send([user(word)])));
-	expect(await said("out")).toContain("key,Mine: Codex isn't signed in. Type codex in a terminal and sign in there with ChatGPT.");
+	expect(await said("out")).toContain("key,Mine: Codex isn't signed in. Type codex login in a terminal and sign in with ChatGPT.");
 	expect(await said("full")).toMatch(/^credit,Mine: your plan's limit is reached until .+\. Choose another model until then, or wait\. You've hit your usage limit\.$/);
 	expect(await said("busy")).toBe("busy,Mine can't answer right now: Overloaded");
 	expect(await said("away")).toBe("busy,Mine can't answer right now (502): No way");
@@ -169,11 +170,11 @@ test("the list: the plan's models, or what to do first", async () => {
 	expect((await it.list()).map(({ id, name, context, thinking, takes, price }) => [id, name, context, thinking.join(), takes.join(), price])).toEqual([
 		["gpt-6-astra", "GPT-6-Astra", 272_000, "low,medium,high,max", "image", null], ["gpt-5.5", "GPT-5.5", 272_000, "low,medium,high,max", "", null]]);
 	const none = models(() => null, () => null);
-	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Codex isn't on this computer, or Arbor doesn't find it. Install it as");
+	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Codex isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Codex app. Install it as");
 	expect(none.known.at(-1)).toMatchObject({ id: "chatgpt-plan", name: "ChatGPT, with your subscription", fields: [{ key: "beyond", secret: false }] });
 });
 
-test("on Windows the program is found where npm and its own installer put it", () => {
+test("on Windows the program is found where npm and its own installer put it", async () => {
 	if (process.platform !== "win32") return;
 	const put = (...path: string[]) => {
 		const file = join(folder, ...path, "codex.exe");
@@ -188,7 +189,27 @@ test("on Windows the program is found where npm and its own installer put it", (
 	const npm = put("npm", "node_modules", "@openai", "codex", "node_modules", "@openai", `codex-win32-${arch}`, "vendor", `${triple}-pc-windows-msvc`, "bin");
 	const own = put("local", "Programs", "OpenAI", "Codex", "bin");
 	const nobody = join(folder, "nobody");
-	expect(findCodex({ PATH: join(folder, "npm"), LOCALAPPDATA: nobody }, nobody)).toEqual([npm]);
-	expect(findCodex({ PATH: "", LOCALAPPDATA: join(folder, "local") }, nobody)).toEqual([own]);
-	expect(findCodex({ PATH: "", LOCALAPPDATA: nobody }, nobody)).toBeNull();
+	expect(await findCodex({ PATH: join(folder, "npm"), LOCALAPPDATA: nobody }, nobody)).toEqual([npm]);
+	expect(await findCodex({ PATH: "", LOCALAPPDATA: join(folder, "local") }, nobody)).toEqual([own]);
+	expect(await findCodex({ PATH: "", LOCALAPPDATA: nobody }, nobody)).toBeNull();
+
+	// The Codex app's, where some folders have no program in them: only when there is no other.
+	const look = (local: string) => findCodex({ PATH: "", LOCALAPPDATA: join(folder, local) }, nobody);
+	mkdirSync(join(folder, "app", "OpenAI", "Codex", "bin", "empty"), { recursive: true });
+	expect(await look("app")).toBeNull();
+	const [old, newer] = ["b", "a"].map((name) => put("app", "OpenAI", "Codex", "bin", name));
+	utimesSync(old, 60, 60);
+	expect(await look("app")).toEqual([newer]);
+	utimesSync(newer, 30, 30);
+	expect(await look("app")).toEqual([old]);
+	put("local", "OpenAI", "Codex", "bin", "c");
+	expect(await look("local")).toEqual([own]);
+	expect([old, own, npm].map((file) => ofApp([file]))).toEqual([true, false, false]);
+	expect(typed([old], "codex login")).toBe(`Paste “& "${old}" login” into PowerShell`);
+	expect((await models(() => null, () => [old]).knownHere!()).at(-1)?.about).toBe("Uses the Codex of the Codex app");
+});
+
+test("a Codex of an app may be a version before the one it is named after", () => {
+	expect(["0.180.0-alpha.5.1", "0.180.0", "0.181.0", "1.0.0"].map((version) => isOlder(version, "0.180.0"))).toEqual([false, false, false, false]);
+	expect(["0.179.0", "0.179.0-alpha.9", "0.99.0"].map((version) => isOlder(version, "0.180.0"))).toEqual([true, true, true]);
 });
