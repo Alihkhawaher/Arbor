@@ -11,7 +11,7 @@ import { Out } from "./answer";
 import { all, type Json, Print } from "./common";
 import { type Limits, load } from "./files";
 import { answerOf, type Block, turnsOf } from "./messages";
-import { Program } from "./program";
+import { type Find, Program } from "./program";
 import { nearest } from "./table";
 
 const IDLE = 5 * 60_000; // Windows lets nobody rename or delete the folder that it runs in.
@@ -91,7 +91,7 @@ export abstract class Chat extends Program {
 
 /** One program for all of a kind. `find`: its file and first arguments, or null. */
 export interface Kind {
-	find(): string[] | null;
+	find: Find;
 	missing: string; // What to say then.
 	limits: Limits;
 	tool: string; // Stands before each tool's name in the program.
@@ -108,8 +108,7 @@ const joined = (turns: Turn[]) => turns.reduce<Turn[]>((out, { role, content }) 
 
 export function byProgram(kind: Kind) {
 	const chats = new Map<string, Chat>();
-	const open = (provider: Provider, start: Start | null) => {
-		const found = kind.find();
+	const open = (found: string[] | null, provider: Provider, start: Start | null) => {
 		if (!found) throw new ModelError("refused", `${provider.name}: ${kind.missing}`);
 		return kind.open(found, provider, start);
 	};
@@ -126,7 +125,8 @@ export function byProgram(kind: Kind) {
 		const start: Start = { model, tools, system, folder, level: nearest(request.thinking, model.thinking), most: request.maxOutput || model.maxOutput };
 		const turns = named(turnsOf({ ...request, messages }, by, new Print()));
 		const prints = turns.map(printOf);
-		const head = printOf([kind.find(), { ...start, model: model.id }]);
+		const found = await kind.find();
+		const head = printOf([found, { ...start, model: model.id }]);
 		const key = `${of} ${request.session}`;
 		let chat = chats.get(key);
 		if (chat?.busy) chat = undefined;
@@ -137,7 +137,7 @@ export function byProgram(kind: Kind) {
 				await chat.goOn(rest[0], signal);
 			} else {
 				chat?.end();
-				chat = open(provider, start);
+				chat = open(found, provider, start);
 				chat.head = head;
 				await chat.begin(start, signal);
 				await chat.tellAll(joined(turns), signal);
@@ -166,8 +166,8 @@ export function byProgram(kind: Kind) {
 	}
 
 	return {
-		send, async list({ provider }: Server, signal: AbortSignal) {
-			const chat = open(provider, null);
+		send, find: kind.find, async list({ provider }: Server, signal: AbortSignal) {
+			const chat = open(await kind.find(), provider, null);
 			try {
 				return kind.models(await chat.begin(null, signal), provider);
 			} finally {

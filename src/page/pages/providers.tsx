@@ -109,7 +109,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 
 /** The form in a window of its own. `provider`: null for a new one. */
 export function ProviderDialog(p: { provider: Provider | null; title: string; end?: Child; onClose: () => void }) {
-	const [known] = useAsked(() => arbor.backend.knownProviders());
+	const [known] = useAsked(() => arbor.backend.knownProviders(true));
 	const [changed, setChanged] = useState(false);
 	return known && (
 		<FormDialog title={p.title} onClose={p.onClose} changed={changed} out="Close" end={p.end}>

@@ -21,12 +21,14 @@ import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
 import { plan } from "./plan";
+import { type Find, ofApp } from "./program";
 import { responses } from "./responses";
 import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
 import { originOf, Target } from "./target";
 
 const MB = 1_000_000;
+const APPS: Record<string, string> = { "claude-plan": "Uses the Claude Code of the Claude app", "chatgpt-plan": "Uses the Codex of the Codex app" };
 /** The levels as the user reads them. */
 const CALLS: Record<Thinking, string> = { default: "", off: "off", low: "low", medium: "medium", high: "high", max: "highest" };
 
@@ -45,7 +47,7 @@ const priced = (at: Target, model: ModelInfo, { said }: Out): ModelInfo =>
 	({ ...model, price: priceAt(at.line.id, model, said.prompt) });
 
 /** `claude` and `codex`: the programs for the user's subscriptions; the tests have made-up ones. */
-export function models(claude?: () => string[] | null, codex?: () => string[] | null): Models {
+export function models(claude?: Find, codex?: Find): Models {
 	const plans = { "claude-plan": plan(claude), "chatgpt-plan": chatgpt(codex) };
 	const planOf = ({ provider }: Server) => plans[provider.known as keyof typeof plans];
 	const tokens: Tokens = new Map();
@@ -159,7 +161,9 @@ export function models(claude?: () => string[] | null, codex?: () => string[] | 
 	}
 
 	return {
-		known, origin: originOf, close: () => Object.values(plans).forEach(({ close }) => close()),
+		known, knownHere: () => Promise.all(known.map(async (one) =>
+			ofApp(await plans[one.id as keyof typeof plans]?.find()) ? { ...one, about: APPS[one.id] } : one)),
+		origin: originOf, close: () => Object.values(plans).forEach(({ close }) => close()),
 		async list(server, signal): Promise<ModelInfo[]> {
 			const models = await (planOf(server)?.list(server, signal) ?? asked(server, signal, listOf));
 			return models.map((model) => ({ ...model, thinking: leftOf(server, model) }));

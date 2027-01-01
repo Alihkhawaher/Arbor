@@ -45,7 +45,7 @@ function FirstStart({ settings: { table, values }, model, onModel }: { settings:
 	const has = (key: string) => table.some((each) => each.key === key);
 	const set = (key: string, value: SettingValue) => void run(arbor.backend.set(key, value));
 	const folder = String(values[OWN.folder] ?? "");
-	const [known] = useAsked(() => arbor.backend.knownProviders());
+	const [known] = useAsked(() => arbor.backend.knownProviders(true));
 	const offered = useOffered();
 	const { options, groups } = useModelOptions(model);
 	const [other, setOther] = useState(false);

@@ -8,12 +8,12 @@ import { refusal } from "./fail";
 import { complete } from "./families";
 import type { Limits } from "./files";
 import { type Block, claudeOf, Reader } from "./messages";
-import { environment, findClaude, signIn } from "./program";
+import { environment, type Find, findClaude, ofApp, signIn, typed } from "./program";
 import { BEYOND, GO_ON } from "./table";
 
 const OLDEST = "2.1.355"; // The one that this was made with.
 const TOOL = "mcp__arbor__"; // Before each tool's name, as the program names the tools of a server.
-const HOW = "The one inside the Claude app doesn't count. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here.";
+const HOW = "It looks in the PATH, where the installers put it, and on Windows in the folder of the Claude app. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here.";
 const ARGS = [
 	"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 	"--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
@@ -23,8 +23,8 @@ const ARGS = [
 
 const LIMITS: Limits = { all: 15_000_000, picture: 7_500_000, side: 8000, count: 100, few: 20, fewSide: 2000 };
 
-const signedOut = (name: string) => new ModelError("key",
-	`${name}: Claude Code isn't signed in. Type claude in a terminal and sign in there with your Claude account. Arbor never sees that sign-in.`);
+const signedOut = (name: string, command: string[]) => new ModelError("key", `${name}: Claude Code isn't signed in${ofApp(command) ? ", even if the Claude app is" : ""}. `
+	+ `${typed(command, "claude auth login")} and sign in with your Claude account. Arbor never sees that sign-in.`);
 
 class ClaudeChat extends Chat {
 	constructor(private readonly command: string[], private readonly provider: Provider, private readonly start: Start | null) {
@@ -58,16 +58,16 @@ class ClaudeChat extends Chat {
 	async begin(start: Start | null, signal: AbortSignal): Promise<Json> {
 		const { name } = this.provider;
 		const by = start ? "" : str((await signIn(this.command, signal))?.authMethod);
-		if (by === "none") throw signedOut(name);
-		if (by && by !== "claude.ai") throw byKey(name);
+		if (by === "none") throw signedOut(name, this.command);
+		if (by && by !== "claude.ai") throw byKey(name, this.command);
 		// With none it would have the program's own.
 		const { subtype, error, response: said } = await this.question((id) => ({ type: "control_request", request_id: id,
 			request: { subtype: "initialize", systemPrompt: start?.system || "Do what the user asks." } }), signal);
 		if (subtype !== "success" || !said) throw new ModelError("refused", `Claude Code refused to begin: ${str(error)}`);
 		if (isOlder(str(said.claude_code_version) || "0", OLDEST)) throw new ModelError("refused",
-			`${name}: this Claude Code is too old for Arbor. Type claude update in a terminal, then try again. ${OLDEST} or newer is needed.`);
+			`${name}: this Claude Code is too old for Arbor. ${typed(this.command, "claude update", "Update the Claude app")}, then try again. ${OLDEST} or newer is needed.`);
 		const { apiKeySource = "none", apiProvider = "firstParty" } = said.account ?? {};
-		if (apiKeySource !== "none" || apiProvider !== "firstParty") throw byKey(name);
+		if (apiKeySource !== "none" || apiProvider !== "firstParty") throw byKey(name, this.command);
 		return said;
 	}
 
@@ -101,7 +101,7 @@ class ClaudeChat extends Chat {
 		// Its own tools would run past Arbor's questions.
 		if (all(line.tools).some((tool) => !str(tool).startsWith(TOOL))) throw new ModelError("refused",
 			`${name}: this Claude Code brings tools of its own that can't be turned off, so Arbor doesn't use it. Is there a newer Arbor?`);
-		if (str(line.apiKeySource || "none") !== "none") throw byKey(name);
+		if (str(line.apiKeySource || "none") !== "none") throw byKey(name, this.command);
 		return line;
 	}
 
@@ -125,26 +125,26 @@ class ClaudeChat extends Chat {
 			} else if (line.type === "assistant" && line.error) failed = line;
 			else if (line.type === "result") {
 				if (whole && !failed) return true;
-				throw failure(name, failed, line, limit);
+				throw failure(name, this.command, failed, line, limit);
 			}
 		}
 	}
 }
 
-const byKey = (name: string) => new ModelError("key", `${name}: Claude Code is signed in with a key or another service, not with a Claude `
-	+ "subscription, so it would be paid by use. Type claude in a terminal, then /login, and choose your Claude account.");
+const byKey = (name: string, command: string[]) => new ModelError("key", `${name}: Claude Code is signed in with a key or another service, not with a Claude `
+	+ `subscription, so it would be paid by use. ${typed(command, "claude auth login")} and choose your Claude account.`);
 
 /** `find`: the tests have a program of their own. */
-export const plan = (find: () => string[] | null = findClaude) => byProgram({
+export const plan = (find: Find = findClaude) => byProgram({
 	find, limits: LIMITS, tool: TOOL, missing: `Claude Code isn't on this computer, or Arbor doesn't find it. ${HOW}`,
 	open: (command, provider, start) => new ClaudeChat(command, provider, start), models: (told) => modelsOf(all(told.models)),
 });
 
-function failure(name: string, line: Json, result: Json, limit: Json): ModelError {
+function failure(name: string, command: string[], line: Json, result: Json, limit: Json): ModelError {
 	const code = str(line?.error);
 	const said = all(line?.message?.content).map(({ text }) => str(text)).join(" ").trim() || str(result.result) || all(result.errors).join(" ");
 	const status = num(result.api_error_status);
-	if (code === "authentication_failed" || status === 401) return signedOut(name);
+	if (code === "authentication_failed" || status === 401) return signedOut(name, command);
 	if (limit?.status === "rejected" || limit?.errorCode === "credits_required") {
 		return new ModelError("credit", `${name}: your plan's limit is reached${until(num(limit.resetsAt))}. Choose another model until then, or wait. ${said}`.trim());
 	}

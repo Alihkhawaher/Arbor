@@ -234,7 +234,7 @@ async function setUp(chat: ChatScreen): Promise<void> {
 }
 
 export async function addProvider({ backend }: Core, terminal: Terminal, say: (text: string) => void): Promise<Provider | null> {
-	const all = await backend.knownProviders();
+	const all = await backend.knownProviders(true);
 	const listed = all.filter(({ id }) => !all.some(({ plan }) => plan === id));
 	let known = await choose(terminal, "Providers", listed.map((one) => ({ label: one.name, about: one.about, value: one })));
 	const plan = all.find(({ id }) => id === known?.plan);
