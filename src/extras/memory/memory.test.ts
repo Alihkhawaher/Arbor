@@ -324,6 +324,7 @@ test("a broken file is put aside, and what can be read of it stays", async () =>
 	const first = start();
 	first.tell("one", ...Array.from({ length: 3_000 }, (_, n) => answer(n, `line ${n} ${"wool ".repeat(100)}`)));
 	first.tell("two", said(1, "blue"));
+	await first.written(); // A stop waits two seconds at most.
 	await first.memory.source.stop?.();
 	await letGo();
 	const file = join(first.folder, "memory.1.db");
