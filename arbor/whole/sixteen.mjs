@@ -1,10 +1,10 @@
 /**
  * What 5.0.16 brought, in VS Code on a computer without Arbor's Windows app: node arbor/whole/sixteen.mjs <new.vsix>
  * The vault says why it has no Sync, the browser goes by its short list, a subscription is a button in the forms of Anthropic and OpenAI, and Technlov stands at
- * the foot of What's new. With both programs: both.mjs. No Claude Code and no Codex is found or started: what has one is taken out of the PATH.
+ * the foot of What's new. With both programs: both.mjs. No Claude Code and no Codex is there: see world.mjs.
  * A look at example.com is all that leaves this computer. The ads that it asks for have names that nobody has.
  */
-import { existsSync, mkdirSync } from "node:fs"
+import { mkdirSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { join, resolve } from "node:path"
 import { Code, must } from "./code.mjs"
@@ -16,8 +16,6 @@ const [vsix] = process.argv.slice(2)
 const SHOTS = join(OUT, "pictures/sixteen")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 mkdirSync(SHOTS, { recursive: true })
-const PLANS = ["claude.exe", "claude.cmd", "node_modules/@anthropic-ai", "codex.exe", "codex.cmd", "node_modules/@openai"], PATH = Object.keys(process.env).find((name) => /^path$/i.test(name))
-process.env[PATH] = process.env[PATH].split(";").filter((folder) => folder && !PLANS.some((name) => existsSync(join(folder, name)))).join(";")
 const w = await new World("sixteen", {}, { server: { key: "made-up-key-1123" } }).make({ start: false }), code = new Code(w)
 const shot = (at) => code.window?.picture(join(SHOTS, `${at}.png`)).catch(() => {}), me = stepsIn({ w, code, shot })
 let wrong = 0
