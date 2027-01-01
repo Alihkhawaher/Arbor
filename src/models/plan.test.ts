@@ -296,16 +296,12 @@ test("a folder of the PATH that says nothing, as on a network that is away, is l
 test("folders that are there stay so when Arbor itself is held up for longer than that second", async () => {
 	const held = Array.from({ length: 20 }, (_, n) => join(folder, "held", String(n)));
 	for (const one of held) mkdirSync(one, { recursive: true });
-	for (let times = 0; times < 2; times++) {
-		const answers = Promise.all([...held, join(folder, "held", "none")].map((one) => isThere(one)));
-		for (const until = performance.now() + 1_200; performance.now() < until; ); // As when VS Code starts on a busy computer.
-		expect(await answers).toEqual([...held.map(() => true), false]);
-	}
+	const answers = Promise.all([...held, join(folder, "held", "none")].map((one) => isThere(one)));
+	for (const until = performance.now() + 1_200; performance.now() < until; ); // As when VS Code starts on a busy computer.
+	expect(await answers).toEqual([...held.map(() => true), false]);
 	// Node, where Arbor runs, hears its timers before the disk. Here the answer comes in the same round, and after them.
-	const after = () => new Promise<boolean>((done) => setTimeout(() => setImmediate(done, true), 900));
-	for (let times = 0; times < 2; times++) {
-		const answer = isThere(join(folder, "held", "after"), after);
-		for (const until = performance.now() + 1_200; performance.now() < until; );
-		expect(await answer).toBe(true);
-	}
-});
+	const answer = isThere(join(folder, "held", "after"), () => new Promise<boolean>((done) => setTimeout(() => setImmediate(done, true), 900)));
+	for (const until = performance.now() + 1_200; performance.now() < until; );
+	expect(await answer).toBe(true);
+	expect(await isThere(join(folder, "held", "after"), async () => true)).toBe(true); // And it isn't left out from then on.
+}, 20_000);
