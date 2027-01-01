@@ -562,7 +562,7 @@ test("each kind keeps its fields: the open ones stand on the page, the hidden on
 	expect(name).toBe("the-shop");
 	expect(await screen.add(login())).toBe("the-shop-2");
 	const number = "4000 0000 0000 1234";
-	const card = await screen.add({ label: "Blue", kind: "card", fields: { holder: "Sam", until: "08/29", number, code: "987" } });
+	const card = await screen.add({ label: "Blue", kind: "card", fields: { holder: "Sam", until: "08/29", number, code: "code-987" } });
 	const note = await screen.add({ name: "door", label: "", kind: "note", fields: { text: "made-up words" } });
 	await screen.add({ name: "provider-key", label: "A key", kind: "key", fields: { value: "made-up-key" } });
 	const list = await vault(at).list();
@@ -571,13 +571,13 @@ test("each kind keeps its fields: the open ones stand on the page, the hidden on
 		["The shop", "login", { site: SHOP, user: "sam" }, false], ["The shop", "login", { site: SHOP, user: "sam" }, false],
 	]);
 	const said = JSON.stringify([list, await screen.log(null)]);
-	for (const hidden of [SECRET, "MADEUPOTP", number, "987", "made-up words"]) expect(said).not.toContain(hidden);
+	for (const hidden of [SECRET, "MADEUPOTP", number, "code-987", "made-up words"]) expect(said).not.toContain(hidden);
 	for (const file of readdirSync(at)) {
 		const bytes = readFileSync(join(at, file));
 		for (const seen of [SECRET, "shop.example", "Sam", "made-up words"]) expect(bytes.includes(seen), `${seen} in ${file}`).toBe(false);
 	}
 	expect(await screen.reveal(name, "password")).toBe(SECRET);
-	expect(await screen.reveal(card, "code")).toBe("987");
+	expect(await screen.reveal(card, "code")).toBe("code-987");
 	expect(await screen.reveal(note, "text")).toBe("made-up words");
 	expect([await screen.reveal(name, "user"), await screen.reveal(card, "password")]).toEqual(["", ""]);
 	expect((await screen.log(null, card)).map(({ did, who }) => [did, who])).toEqual([["shown", "you"], ["added", "you"]]);
