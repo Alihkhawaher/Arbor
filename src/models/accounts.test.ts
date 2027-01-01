@@ -138,6 +138,31 @@ for (const kind of KINDS) {
 	});
 }
 
+/** Whether a program runs. */
+const lives = (pid: number) => {
+	try {
+		return process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+};
+for (const kind of KINDS) test(`${kind.known}: a cancelled sign-in ends the program itself, and not the browser that it opened`, async () => {
+	const browser = join(folder, "browser.mjs");
+	writeFileSync(browser, "setInterval(() => {}, 1000);");
+	const it = begin(kind, { does: "never", ...(kind === KINDS[0] && { browser }) });
+	const { account } = await it.accounts.start(kind.known);
+	const opened = it.heard().find((one) => one.browser)?.browser;
+	try {
+		await it.accounts.cancel(account);
+		const own = new Set<number>(it.heard().map(({ pid }) => pid));
+		for (const until = Date.now() + 10_000; [...own].some(lives) && Date.now() < until;) await sleep(50);
+		expect([[...own].filter(lives), it.homes()]).toEqual([[], []]);
+		if (kind === KINDS[0]) expect(lives(opened)).toBe(true);
+	} finally {
+		if (opened && lives(opened)) process.kill(opened);
+	}
+}, 30_000);
+
 test("Claude Code: when the browser didn't open, the code that the page gives is typed in", async () => {
 	const it = begin(KINDS[0], { as: "ben@example.com", does: "code" });
 	const { account } = await it.accounts.start("claude-plan");
