@@ -59,7 +59,8 @@ class CodexChat extends Chat {
 		if (this.at?.turnId) this.write({ id: "end", method: "turn/interrupt", params: this.at });
 	}
 
-	async begin(start: Start | null, signal: AbortSignal) {
+	/** Its first words, and who is signed in. */
+	async meet(signal: AbortSignal) {
 		const { name } = this.provider;
 		const { userAgent } = await this.call("initialize",
 			{ clientInfo: { name: "arbor", title: "Arbor", version: "1" }, capabilities: { experimentalApi: true } }, signal);
@@ -70,6 +71,12 @@ class CodexChat extends Chat {
 		if (!account) throw signedOut(name, this.command);
 		if (account.type !== "chatgpt") throw new ModelError("key", `${name}: Codex is signed in with a key or another service, not with ChatGPT, `
 			+ `so it would be paid by use. ${typed(this.command, "codex logout")}, then the same with login, and choose ChatGPT.`);
+		this.account = str(account.email);
+	}
+
+	async begin(start: Start | null, signal: AbortSignal) {
+		const { name } = this.provider;
+		await this.meet(signal);
 		if (!start) return this.call("model/list", { limit: 100 }, signal);
 		const { model, level, tools, system, folder } = start;
 		this.effort = thinkingFor(lineOf(this.provider)!, model, level as "low").reasoning?.effort;
@@ -169,6 +176,11 @@ export const chatgpt = (find: Find = findCodex) => byProgram({
 	find, tool: "", missing: "Codex isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Codex app. Install it as "
 		+ "https://developers.openai.com/codex/cli says, type codex in a terminal and sign in there with ChatGPT. Then try again here.",
 	limits: { all: 15_000_000, picture: Infinity, side: Infinity, count: Infinity, few: Infinity, fewSide: Infinity },
+	async account(command, signal) {
+		const chat = new CodexChat(command, { name: "" } as Provider);
+		await chat.meet(signal).finally(() => chat.end());
+		return chat.account;
+	},
 	open: (command, provider, start) => new CodexChat(command, provider, start?.folder), models: ({ data }, provider) => modelsOf(provider, all(data)),
 });
 

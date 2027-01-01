@@ -22,13 +22,13 @@ const ASH: ModelInfo = { id: "gpt-6-astra", name: "Ash", context: 272_000, maxOu
 const LOOK = { name: "look", about: "Looks", schema: { type: "object", properties: { path: { type: "string" } } } };
 let count = 0;
 function begin(how: Json = {}, values: Record<string, string> = {}) {
-	const { command, heard } = madeUpCodex(join(folder, `codex${++count}`), how);
+	const { command, heard, become } = madeUpCodex(join(folder, `codex${++count}`), how);
 	const all = models(() => null, () => command);
 	open.push(all);
 	const server: Server = { provider: { id: "mine", name: "Mine", known: "chatgpt-plan", values, secrets: [] }, secrets: {} };
 	const pieces: Piece[] = [];
 	return {
-		pieces, server, heard,
+		pieces, server, heard, become, account: () => all.account!("chatgpt-plan"),
 		asked: (method: string) => heard().filter(({ line }) => line?.method === method).map(({ line }) => line.params),
 		list: () => all.list(server, new AbortController().signal),
 		send: (messages: ModelMessage[], more: Partial<ModelRequest> = {}, signal = new AbortController().signal) => all.send(server, {
@@ -172,6 +172,29 @@ test("the list: the plan's models, or what to do first", async () => {
 	const none = models(() => null, () => null);
 	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Codex isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Codex app. Install it as");
 	expect(none.known.at(-1)).toMatchObject({ id: "chatgpt-plan", name: "ChatGPT, with your subscription", fields: [{ key: "beyond", secret: false }] });
+});
+
+test("whose plan it is: read anew each time, and a program that waits with another account doesn't go on", async () => {
+	const by = (email: string | null) => ({ account: { type: "chatgpt", planType: "plus", email } });
+	const it = begin(by("anna@example.com"));
+	const chat = [user("Hello")];
+	const next = async () => {
+		const answer = await it.send(chat);
+		chat.push(back(answer), user("And now?"));
+		return answer.text.split(" of ")[1];
+	};
+	const first = await next();
+	expect(await it.account()).toEqual({ name: "anna@example.com", about: "Uses Codex, signed in as anna@example.com",
+		change: "Another account? Type codex login in a terminal, then open this again." });
+	expect(await next()).toBe(first);
+	it.become(by("ben@example.com"));
+	expect((await it.account())?.name).toBe("ben@example.com");
+	expect(await next()).not.toBe(first);
+	for (const how of [by(null), { account: null }, { account: { type: "apiKey" } }, { ...by("anna@example.com"), version: "0.1.0" }]) {
+		it.become(how);
+		expect(await it.account()).toBeNull();
+	}
+	expect(JSON.stringify([chat, it.pieces, it.server, it.heard().map(({ line }) => line)])).not.toContain("@example.com");
 });
 
 test("on Windows the program is found where npm and its own installer put it", async () => {

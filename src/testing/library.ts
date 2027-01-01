@@ -323,6 +323,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			made.tell({ type: "changed", what: "projects" });
 		},
 		knownProviders: async () => KNOWN,
+		account: async () => null,
 		providers: async () => made.providersNow,
 		async saveProvider(provider, secrets) {
 			const saved = { ...provider, id: provider.id || "workshop", secrets: Object.keys(secrets) };

@@ -67,6 +67,7 @@ class ClaudeChat extends Chat {
 		if (isOlder(str(said.claude_code_version) || "0", OLDEST)) throw new ModelError("refused",
 			`${name}: this Claude Code is too old for Arbor. ${typed(this.command, "claude update", "Update the Claude app")}, then try again. ${OLDEST} or newer is needed.`);
 		const { apiKeySource = "none", apiProvider = "firstParty" } = said.account ?? {};
+		this.account = str(said.account?.email);
 		if (apiKeySource !== "none" || apiProvider !== "firstParty") throw byKey(name, this.command);
 		return said;
 	}
@@ -137,6 +138,7 @@ const byKey = (name: string, command: string[]) => new ModelError("key", `${name
 /** `find`: the tests have a program of their own. */
 export const plan = (find: Find = findClaude) => byProgram({
 	find, limits: LIMITS, tool: TOOL, missing: `Claude Code isn't on this computer, or Arbor doesn't find it. ${HOW}`,
+	account: (command, signal) => signIn(command, signal).then((said) => said?.authMethod === "claude.ai" ? str(said.email) : ""),
 	open: (command, provider, start) => new ClaudeChat(command, provider, start), models: (told) => modelsOf(all(told.models)),
 });
 

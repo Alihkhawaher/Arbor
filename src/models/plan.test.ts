@@ -22,13 +22,13 @@ const BIRCH: ModelInfo = { id: "claude-birch-9", name: "Birch", context: 1_000_0
 let count = 0;
 /** The provider with a program of its own, and what that one heard. */
 function begin(how: Json = {}, values: Record<string, string> = {}) {
-	const { command, heard } = madeUpClaude(join(folder, `claude${++count}`), how);
+	const { command, heard, become } = madeUpClaude(join(folder, `claude${++count}`), how);
 	const all = models(() => command);
 	open.push(all);
 	const server: Server = { provider: { id: "mine", name: "Mine", known: "claude-plan", values, secrets: [] }, secrets: {} };
 	const pieces: Piece[] = [];
 	return {
-		pieces, server, heard,
+		pieces, server, heard, become, account: () => all.account!("claude-plan"),
 		list: () => all.list(server, new AbortController().signal),
 		send: (messages: ModelMessage[], more: Partial<ModelRequest> = {}, signal = new AbortController().signal) => all.send(server, {
 			model: BIRCH, system: "Be brief.", thinking: "default", maxOutput: null, session: "s1", messages, folder,
@@ -189,6 +189,35 @@ test("the list: the plan's models, or what to do first", async () => {
 	const none = models(() => null);
 	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Claude app. Install it as");
 	expect(none.known.at(-2)).toMatchObject({ id: "claude-plan", local: false, fields: [{ key: "beyond", secret: false }] });
+});
+
+test("whose plan it is: read anew each time, and a program that waits with another account doesn't go on", async () => {
+	const it = begin({ email: "anna@example.com" });
+	const chat = [user("Hello")];
+	const next = async () => {
+		const answer = await it.send(chat);
+		chat.push(back(answer), user("And now?"));
+		return answer.text.split(" of ")[1];
+	};
+	const first = await next();
+	expect(it.heard().some(({ args }) => args?.[0] === "auth")).toBe(false); // A message asks nobody for it.
+	expect(await it.account()).toEqual({ name: "anna@example.com", about: "Uses Claude Code, signed in as anna@example.com",
+		change: "Another account? Type claude auth login in a terminal, then open this again." });
+	expect(await next()).toBe(first);
+	it.become({ email: "ben@example.com" });
+	expect((await it.account())?.name).toBe("ben@example.com");
+	const second = await next();
+	expect(second).not.toBe(first);
+	await it.account();
+	expect(await next()).toBe(second);
+	// Nobody is signed in with a plan, or it doesn't say who.
+	for (const how of [{ auth: "none" }, { auth: "api_key", email: "anna@example.com" }, {}]) {
+		it.become(how);
+		expect(await it.account()).toBeNull();
+	}
+	expect(await models(() => null).account!("claude-plan")).toBeNull();
+	expect(await models(() => null).account!("anthropic")).toBeNull();
+	expect(JSON.stringify([chat, it.pieces, it.server, it.heard().map(({ line }) => line)])).not.toContain("@example.com");
 });
 
 test("the program is found where installers put it, and the Claude app of the same name isn't it", async () => {

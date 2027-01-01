@@ -6,7 +6,7 @@
 import type { Changed } from "./changed";
 import type { Answer, Chat, Event, Item } from "./chat";
 import type { FileChange, Files, History } from "./files";
-import type { KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
+import type { Account, KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
 import type { News, Notices } from "./notices";
 import type { Privacy } from "./privacy";
 import type { Setting, SettingValue } from "./settings";
@@ -76,6 +76,7 @@ export interface Backend {
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
 
 	knownProviders(here?: boolean): Promise<KnownProvider[]>; // `here`: for a form, with what was found on this computer, which takes a moment.
+	account(known: string): Promise<Account | null>; // Of a subscription, as `Models.account`.
 	providers(): Promise<Provider[]>;
 	saveProvider(provider: Provider, secrets: Record<string, string>): Promise<Provider>; // Only secrets to change; empty: removed.
 	removeProvider(id: string): Promise<void>;

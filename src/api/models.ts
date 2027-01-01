@@ -23,6 +23,9 @@ export interface ProviderField {
 	choices: string[]; // To choose from; empty: any text.
 }
 
+/** Who is signed in to the program of a subscription, in words for a form. It is for the user's eyes only: it is kept nowhere and told to no model. */
+export type Account = { name: string; about: string; change: string }; // `change`: how to take another one.
+
 /** A provider the user set up. The same known one can be there twice, with two keys. */
 export interface Provider {
 	id: string; // Letters, digits, ".", "_" and "-", as it is part of a name in the vault. Empty: it is new, the engine makes one.
@@ -116,6 +119,7 @@ export type Piece =
 /** Both calls fail with a `ModelError`. */
 export interface Models {
 	readonly known: readonly KnownProvider[]; knownHere?(): Promise<KnownProvider[]>; // Every provider Arbor knows, the local ones first. `knownHere` looks which programs are here, too.
+	account?(known: string): Promise<Account | null>; // Asks the program, which takes a second. Null: nobody is signed in, or it doesn't say who.
 	/** Where requests to it go, "https://api.example". Null: it is no server, or its address is missing or wrong. */
 	origin(provider: Provider): string | null;
 	list(server: Server, signal: AbortSignal): Promise<ModelInfo[]>; // What a server offers now.
