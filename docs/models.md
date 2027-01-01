@@ -86,7 +86,9 @@ asks Claude. What is used counts for the plan's limits.
 - **Which account.** A press on the button asks: the account that Claude Code uses on this computer, if somebody is signed in there with a
   plan, or another one. For another one Arbor starts Claude Code's own sign-in (`claude auth login`), which opens the browser; when that is done
   the form goes on by itself. *Cancel*, closing the form, the end of Arbor and ten minutes without an end leave nothing behind: Claude Code ends,
-  but not the browser that it opened, and a provider keeps the account that it had.
+  but not the browser that it opened, and a provider keeps the account that it had. Arbor itself saves the provider as the form had it, not the
+  page: VS Code throws a page away when another tab is chosen, and then the sign-in goes on and the provider comes into the list all the same. To
+  begin anew for the same provider ends the one that waits.
 - **Another account is a sign-in of Arbor's own.** Claude Code gets a folder for it, `accounts/<name>` in Arbor's data folder
   (`CLAUDE_CONFIG_DIR`), so the terminal, the Claude app and this computer's sign-in stay as they are, and two providers work side by side
   with two accounts. The provider keeps only the folder's name, which Arbor made; one without it uses this computer's sign-in. *Use another

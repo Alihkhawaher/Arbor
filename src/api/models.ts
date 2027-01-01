@@ -29,9 +29,10 @@ export type Account = { name: string; program: string; about: string }; // `name
 /** The accounts of subscriptions, by `KnownProvider.id`: the one that the program has on this computer, and sign-ins of Arbor's own beside it. */
 export interface Accounts {
 	of(known: string, account?: string): Promise<Account | null>; // `Provider.account`. Asks the program, which takes a second. Null: nobody is signed in with a plan. Fails when the program is missing.
-	start(known: string): Promise<SignIn>; // The user signs in, in the browser. It ends by itself after ten minutes.
-	done(account: string): Promise<void>; // When the user has signed in; then a provider can be saved with it. Fails when nothing came of it.
-	cancel(account: string): Promise<void>; // Nothing is left of one that no provider was saved with.
+	/** The user signs in, in the browser; then `provider`, a new one or one that is there, is saved with it, whether or not a page still waits. One that waits for the same is cancelled, and each ends by itself after ten minutes. */
+	start(provider: Provider): Promise<SignIn>;
+	done(account: string): Promise<Provider>; // When it is saved. Fails when nothing came of it, and then nothing is left.
+	cancel(account: string): Promise<void>; // Not once it is saved.
 }
 export type SignIn = { account: string; page: string }; // `page`: to be opened in the browser. Empty: the program does that itself.
 
@@ -129,7 +130,7 @@ export type Piece =
 /** Both calls fail with a `ModelError`. */
 export interface Models {
 	readonly known: readonly KnownProvider[]; knownHere?(): Promise<KnownProvider[]>; // Every provider Arbor knows, the local ones first. `knownHere` looks which programs are here, too.
-	accounts?: Accounts;
+	accounts?: Omit<Accounts, "start"> & { start(provider: Provider, save: (account: string) => Promise<Provider>): Promise<SignIn> };
 	take?(account: string, known: string): boolean; // A provider is saved with this new sign-in. False: there is none.
 	forget?(account: string, known: string): Promise<void>; // No provider has it any more: signs out there, and its folder goes.
 	/** Where requests to it go, "https://api.example". Null: it is no server, or its address is missing or wrong. */
