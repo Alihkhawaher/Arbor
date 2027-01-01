@@ -10,14 +10,15 @@ export function tempFolder(): string {
 	return mkdtempSync(join(all, "f"));
 }
 
-/** Puts a made-up home in place of the user's, so that no test can reach the real `~/.arbor`, or find the Windows app that is installed and start it. */
+/** Puts a made-up home in place of the user's, so that no test can reach the real `~/.arbor`, or find what is installed there and start it: Arbor for Windows, or the Claude Code and the Codex of their apps. */
 export function madeUpHome(): void {
 	const home = join(all, "home");
 	mkdirSync(home);
 	process.env.HOME = home;
 	process.env.USERPROFILE = home;
-	process.env.LOCALAPPDATA = join(home, "AppData", "Local");
-	mkdirSync(process.env.LOCALAPPDATA, { recursive: true });
+	for (const [name, folder] of [["LOCALAPPDATA", "Local"], ["APPDATA", "Roaming"]]) {
+		mkdirSync((process.env[name] = join(home, "AppData", folder)), { recursive: true });
+	}
 }
 
 export function removeFolders(): void {

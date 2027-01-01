@@ -7,7 +7,7 @@ import { all, isObject, type Json, num, str } from "./common";
 import { refusal } from "./fail";
 import { complete } from "./families";
 import type { Block } from "./messages";
-import { codexEnvironment, findCodex } from "./program";
+import { codexEnvironment, type Find, findCodex, typed } from "./program";
 import { BEYOND, GO_ON, levelsOf, lineOf, thinkingFor } from "./table";
 
 const OLDEST = "0.180.0"; // The one that this was made with.
@@ -17,8 +17,8 @@ const ARGS = ["app-server", ...[
 	"model_auto_compact_token_limit=100000000", "tool_output_token_limit=1000000", // Arbor shortens both by itself.
 ].flatMap((setting) => ["-c", setting])];
 
-const signedOut = (name: string) => new ModelError("key",
-	`${name}: Codex isn't signed in. Type codex in a terminal and sign in there with ChatGPT. Arbor never sees that sign-in.`);
+const signedOut = (name: string, command: string[]) => new ModelError("key",
+	`${name}: Codex isn't signed in. ${typed(command, "codex login")} and sign in with ChatGPT. Arbor never sees that sign-in.`);
 const tooLong = (name: string) => new ModelError("tooLong", `${name}: the conversation is too long for this model.`);
 const urlOf = ({ source }: Block) => `data:${source.media_type};base64,${source.data}`;
 
@@ -38,7 +38,7 @@ class CodexChat extends Chat {
 	private effort: string | undefined;
 	private limits: Json = {}; // How much of the plan is used, as far as it said.
 
-	constructor(command: string[], private readonly provider: Provider, folder = "") {
+	constructor(private readonly command: string[], private readonly provider: Provider, folder = "") {
 		super("Codex", command, ARGS, folder, codexEnvironment());
 	}
 
@@ -64,12 +64,12 @@ class CodexChat extends Chat {
 		const { userAgent } = await this.call("initialize",
 			{ clientInfo: { name: "arbor", title: "Arbor", version: "1" }, capabilities: { experimentalApi: true } }, signal);
 		if (isOlder(/\/(\d[\w.-]*)/.exec(str(userAgent))?.[1] ?? "0", OLDEST)) throw new ModelError("refused",
-			`${name}: this Codex is too old for Arbor. Type codex update in a terminal, then try again. ${OLDEST} or newer is needed.`);
+			`${name}: this Codex is too old for Arbor. ${typed(this.command, "codex update", "Update the Codex app")}, then try again. ${OLDEST} or newer is needed.`);
 		this.write({ method: "initialized" });
 		const { account } = await this.call("account/read", {}, signal);
-		if (!account) throw signedOut(name);
+		if (!account) throw signedOut(name, this.command);
 		if (account.type !== "chatgpt") throw new ModelError("key", `${name}: Codex is signed in with a key or another service, not with ChatGPT, `
-			+ "so it would be paid by use. Type codex logout in a terminal, then codex login, and choose ChatGPT.");
+			+ `so it would be paid by use. ${typed(this.command, "codex logout")}, then the same with login, and choose ChatGPT.`);
 		if (!start) return this.call("model/list", { limit: 100 }, signal);
 		const { model, level, tools, system, folder } = start;
 		this.effort = thinkingFor(lineOf(this.provider)!, model, level as "low").reasoning?.effort;
@@ -154,7 +154,7 @@ class CodexChat extends Chat {
 		const [{ name }, info] = [this.provider, error?.codexErrorInfo];
 		const [[code, more]] = Object.entries<Json>(isObject(info) ? info : { [str(info)]: null });
 		const status = num(more?.httpStatusCode);
-		if (code === "unauthorized" || status === 401) return signedOut(name);
+		if (code === "unauthorized" || status === 401) return signedOut(name, this.command);
 		if (/^(usageLimit|sessionBudget|\w+SpendLimit)Exceeded$/.test(code)) return new ModelError("credit",
 			`${name}: your plan's limit is reached${until(num(this.full()?.resetsAt))}. Choose another model until then, or wait. ${str(error.message)}`.trim());
 		if (code === "contextWindowExceeded") return tooLong(name);
@@ -165,8 +165,8 @@ class CodexChat extends Chat {
 }
 
 /** `find`: the tests have a program of their own. */
-export const chatgpt = (find: () => string[] | null = findCodex) => byProgram({
-	find, tool: "", missing: "Codex isn't on this computer, or Arbor doesn't find it. Install it as "
+export const chatgpt = (find: Find = findCodex) => byProgram({
+	find, tool: "", missing: "Codex isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Codex app. Install it as "
 		+ "https://developers.openai.com/codex/cli says, type codex in a terminal and sign in there with ChatGPT. Then try again here.",
 	limits: { all: 15_000_000, picture: Infinity, side: Infinity, count: Infinity, few: Infinity, fewSide: Infinity },
 	open: (command, provider, start) => new CodexChat(command, provider, start?.folder), models: ({ data }, provider) => modelsOf(provider, all(data)),

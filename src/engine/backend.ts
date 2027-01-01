@@ -166,7 +166,7 @@ export function makeBackend(core: Core): Backend {
 			core.changed("projects");
 		},
 
-		knownProviders: async () => [...core.models.known],
+		knownProviders: async (here) => (here && (await core.models.knownHere?.())) || [...core.models.known],
 		providers: async () => servers.shown(),
 		async saveProvider(provider, secrets) {
 			const isNew = !store.providers.get().some(({ id }) => id === provider.id);

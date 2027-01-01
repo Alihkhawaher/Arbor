@@ -128,7 +128,7 @@ test("the list has the user's own entries with what stands open, and not even th
 		{ id: "bare", address: "http://localhost:8080", has: false, strange: false },
 	] } });
 	await it.screen.add({ name: "shop", ...login("made-up-1") });
-	await it.screen.add({ name: "card", label: "Card", kind: "card", fields: { number: "4000 0012 3456 4242", holder: "Mira", code: "987" } });
+	await it.screen.add({ name: "card", label: "Card", kind: "card", fields: { number: "4000 0012 3456 4242", holder: "Mira", code: "code-987" } });
 	await it.screen.add({ name: "note", label: "A note", kind: "note", fields: { text: "made-up-note" } });
 	await it.screen.add({ name: "mail/key", label: "Mail", kind: "key", fields: { value: "made-up-mail" }, ask: true });
 	await it.screen.add({ name: "hurt", ...login("made-up-hurt") });
@@ -151,7 +151,7 @@ test("the list has the user's own entries with what stands open, and not even th
 	expect(list.unreadable).toEqual(["hurt", "hurt/key", "provider/two/key"]);
 	expect(list.servers).toEqual([{ id: "one", address: "https://one.example" }, { id: "two", address: "https://two.example" }, { id: "bare", address: "http://localhost:8080" }]);
 	const all = JSON.stringify(it.heard());
-	for (const no of [...hidden, "made-up-", "987"]) expect([no, all.includes(no)]).toEqual([no, false]);
+	for (const no of [...hidden, "made-up-", "code-987"]) expect([no, all.includes(no)]).toEqual([no, false]);
 	expect((await it.sync.state()).now).toEqual({ step: "asks", number: "4827" });
 	expect(await logOf(it)).toEqual([]);
 });

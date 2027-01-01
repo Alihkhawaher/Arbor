@@ -75,7 +75,7 @@ export interface Backend {
 	saveProject(project: Project): Promise<Project>;
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
 
-	knownProviders(): Promise<KnownProvider[]>;
+	knownProviders(here?: boolean): Promise<KnownProvider[]>; // `here`: for a form, with what was found on this computer, which takes a moment.
 	providers(): Promise<Provider[]>;
 	saveProvider(provider: Provider, secrets: Record<string, string>): Promise<Provider>; // Only secrets to change; empty: removed.
 	removeProvider(id: string): Promise<void>;

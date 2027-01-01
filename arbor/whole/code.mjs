@@ -10,7 +10,7 @@ import { join, relative, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { PageHand } from "./hand.mjs"
 import { Devtools, Page, until, wait } from "./page.mjs"
-import { OUT, withoutTheirApp } from "./world.mjs"
+import { OUT, withoutTheirApps } from "./world.mjs"
 
 /** Arbor's page in a tab: a frame in a frame of VS Code's window, which has the mouse and the keys. */
 class TabPage extends Page {
@@ -97,9 +97,9 @@ export class Code {
 		return `All in ${relative(process.cwd(), folder)}`
 	}
 
-	/** What VS Code and all under it get. Where nobody works, the Windows app may be the one that is installed. */
+	/** What VS Code and all under it get. Where nobody works, the programs may be those that are installed. */
 	env() {
-		return this.usual ? this.world.env() : withoutTheirApp(this.world.env())
+		return this.usual ? this.world.env() : withoutTheirApps(this.world.env())
 	}
 
 	/** VS Code's own command line. It opens no window. */
@@ -128,14 +128,14 @@ export class Code {
 		writeFileSync(join(folder, "index.js"), `exports.activate = async ({ secrets, globalStorageUri }) => {
 			const key = ${JSON.stringify(key ?? null)}
 			if (key) await secrets.store("arbor.vault.key", key)
-			const said = { home: require("os").homedir(), local: process.env.LOCALAPPDATA, storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
+			const said = { home: require("os").homedir(), local: process.env.LOCALAPPDATA, roaming: process.env.APPDATA, storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
 			require("fs").writeFileSync(${JSON.stringify(said)}, JSON.stringify(said))
 		}`)
 		await this.start(`--extensionDevelopmentPath=${folder}`)
-		const { home, local, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
+		const { home, local, roaming, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
 		await this.quit()
 		const same = (one, other) => one.toLowerCase() === other.toLowerCase()
-		must(same(home, this.world.home) && same(local ?? "", this.world.env().LOCALAPPDATA) && same(storage, this.storage) && kept, { home, local, storage, kept })
+		must(same(home, this.world.home) && same(local ?? "", this.world.env().LOCALAPPDATA) && same(roaming ?? "", this.world.env().APPDATA) && same(storage, this.storage) && kept, { home, local, roaming, storage, kept })
 	}
 
 	/** Its program with these words, on the desktop that nobody sees. */

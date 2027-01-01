@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -7,7 +7,7 @@ import { type ModelAnswer, ModelError, type ModelInfo, type ModelMessage, type M
 import { madeUpClaude } from "../testing";
 import { models } from ".";
 import type { Json } from "./common";
-import { findClaude } from "./program";
+import { findClaude, findCodex, isThere, ofApp, typed } from "./program";
 
 const folder = mkdtempSync(join(tmpdir(), "arbor-plan-"));
 const open: Models[] = [];
@@ -150,7 +150,7 @@ test("what goes wrong, in plain words", async () => {
 		gone: { error: "model_not_found", status: 404, text: "No such model" },
 	} });
 	const said = async (word: string) => (({ kind, message }) => [kind, message])(await why(it.send([user(word)])));
-	expect((await said("out")).join()).toContain("key,Mine: Claude Code isn't signed in. Type claude in a terminal and sign in there");
+	expect((await said("out")).join()).toContain("key,Mine: Claude Code isn't signed in. Type claude auth login in a terminal and sign in with your Claude account");
 	expect((await said("full")).join()).toMatch(/^credit,Mine: your plan's limit is reached until .+\. Choose another model until then, or wait\. Limit reached\.$/);
 	expect((await said("busy"))[0]).toBe("busy");
 	expect((await said("much"))[0]).toBe("tooLong");
@@ -187,11 +187,11 @@ test("the list: the plan's models, or what to do first", async () => {
 	expect((await why(begin({ auth: "none" }).list())).message).toContain("isn't signed in");
 	expect((await why(begin({ auth: "api_key" }).list())).message).toContain("signed in with a key");
 	const none = models(() => null);
-	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count.");
+	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Claude app. Install it as");
 	expect(none.known.at(-2)).toMatchObject({ id: "claude-plan", local: false, fields: [{ key: "beyond", secret: false }] });
 });
 
-test("the program is found where installers put it, and the Claude app of the same name isn't it", () => {
+test("the program is found where installers put it, and the Claude app of the same name isn't it", async () => {
 	const isWindows = process.platform === "win32";
 	const put = (kind: number, ...path: string[]) => {
 		const file = join(folder, ...path, isWindows ? "claude.exe" : "claude");
@@ -208,9 +208,100 @@ test("the program is found where installers put it, and the Claude app of the sa
 	const npm = put(3, "npm", "node_modules", "@anthropic-ai", "claude-code", "bin");
 	if (isWindows) {
 		put(2, "app");
-		expect(findClaude({ Path: join(folder, "app") }, join(folder, "nobody"))).toBeNull();
+		expect(await findClaude({ Path: join(folder, "app") }, join(folder, "nobody"))).toBeNull();
 	}
-	expect(findClaude({ PATH: join(folder, "app") }, home)).toEqual(isWindows ? [own] : findClaude({}, home));
-	expect(findClaude({ PATH: join(folder, "npm") }, home)).toEqual([npm]);
-	expect(findClaude({ PATH: "npm" }, home)).toEqual([own]);
+	expect(await findClaude({ PATH: join(folder, "app") }, home)).toEqual(isWindows ? [own] : await findClaude({}, home));
+	expect(await findClaude({ PATH: join(folder, "npm") }, home)).toEqual([npm]);
+	expect(await findClaude({ PATH: "npm" }, home)).toEqual([own]);
 });
+
+test("on Windows the newest Claude Code that the Claude app brought along is taken, when there is no other", async () => {
+	if (process.platform !== "win32") return;
+	const put = (kind: number, minute: number, ...path: string[]) => {
+		const file = join(folder, ...path, "claude.exe");
+		mkdirSync(join(file, ".."), { recursive: true });
+		const head = Buffer.alloc(512);
+		head.writeUInt32LE(128, 60);
+		head.writeUInt16LE(kind, 128 + 92);
+		writeFileSync(file, head);
+		utimesSync(file, minute * 60, minute * 60);
+		return file;
+	};
+	const [APPDATA, nobody] = [join(folder, "roaming"), join(folder, "nobody")];
+	const app = ["roaming", "Claude", "claude-code"];
+	const look = (home = nobody) => findClaude({ PATH: "", APPDATA }, home);
+	mkdirSync(join(folder, ...app, "3.0.0", "empty"), { recursive: true });
+	expect(await look()).toBeNull();
+	put(2, 50, ...app, "2.9.0", "a"); // One with a window.
+	put(3, 60, ...app, "2.9.1", "a", "deeper");
+	expect(await look()).toBeNull();
+	// The file's time says which is newer, not the name; and a new one counts at once.
+	const first = put(3, 20, ...app, "2.1.99", "b");
+	expect(await look()).toEqual([first]);
+	put(3, 10, ...app, "2.1.358", "c");
+	expect(await look()).toEqual([first]);
+	const next = put(3, 30, ...app, "2.1.400", "d");
+	expect(await look()).toEqual([next]);
+	const own = put(3, 1, "someone", ".local", "bin");
+	expect(await look(join(folder, "someone"))).toEqual([own]);
+	const inPath = put(3, 1, "in-path");
+	expect(await findClaude({ PATH: join(folder, "in-path"), APPDATA }, join(folder, "someone"))).toEqual([inPath]);
+
+	expect([next, own, inPath].map((file) => ofApp([file]))).toEqual([true, false, false]);
+	expect(ofApp(null)).toBe(false);
+	// It isn't in the PATH, so its name alone would do nothing in a terminal.
+	expect(typed([next], "claude auth login")).toBe(`Paste “& "${next}" auth login” into PowerShell`);
+	expect(typed([own], "claude auth login")).toBe("Type claude auth login in a terminal");
+	expect(typed([next], "claude update", "Update the Claude app")).toBe("Update the Claude app");
+	const known = async (found: string[] | null) => (await models(() => found, () => null).knownHere!()).find(({ id }) => id === "claude-plan")?.about;
+	expect(await known([next])).toBe("Uses the Claude Code of the Claude app");
+	expect(await known([own])).toBe(await known(null));
+});
+
+test("the disk is looked through once for a request and for a form, and never for the plain list", async () => {
+	const claude = madeUpClaude(join(folder, "counted"), { models: [] });
+	let looks = 0;
+	const api = models(() => (looks++, claude.command), () => null);
+	expect(api.known.at(-2)?.id).toBe("claude-plan");
+	expect(looks).toBe(0);
+	await api.knownHere!();
+	expect(looks).toBe(1);
+	const server: Server = { provider: { id: "mine", name: "Mine", known: "claude-plan", values: {}, secrets: [] }, secrets: {} };
+	const request: ModelRequest = { model: BIRCH, system: "", tools: [], messages: [user("Hello")], thinking: "default", maxOutput: null, session: "s", folder };
+	await api.send(server, request, new AbortController().signal, () => {});
+	expect(looks).toBe(2);
+	api.close!();
+});
+
+test("the tests find no program of this computer's apps", async () => {
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "path"));
+	expect([await findClaude(env), await findCodex(env)]).toEqual([null, null]);
+});
+
+test("a folder of the PATH that says nothing, as on a network that is away, is left out after a second", async () => {
+	const away = "//away.example/tools";
+	let [looks, comes] = [0, (_: boolean) => {}];
+	const look = () => (looks++, new Promise<boolean>((done) => (comes = done)));
+	const begun = Date.now();
+	expect(await isThere(away, look)).toBe(false);
+	expect(Date.now() - begun).toBeLessThan(3_000);
+	expect(await isThere(away, look)).toBe(false); // At once, and without a second look.
+	expect(looks).toBe(1);
+	comes(true); // It is back.
+	await sleep(5);
+	expect(await isThere(away, async () => true)).toBe(true);
+	expect(await isThere(away, () => Promise.reject(new Error("gone")))).toBe(false);
+});
+
+test("folders that are there stay so when Arbor itself is held up for longer than that second", async () => {
+	const held = Array.from({ length: 20 }, (_, n) => join(folder, "held", String(n)));
+	for (const one of held) mkdirSync(one, { recursive: true });
+	const answers = Promise.all([...held, join(folder, "held", "none")].map((one) => isThere(one)));
+	for (const until = performance.now() + 1_200; performance.now() < until; ); // As when VS Code starts on a busy computer.
+	expect(await answers).toEqual([...held.map(() => true), false]);
+	// Node, where Arbor runs, hears its timers before the disk. Here the answer comes in the same round, and after them.
+	const answer = isThere(join(folder, "held", "after"), () => new Promise<boolean>((done) => setTimeout(() => setImmediate(done, true), 900)));
+	for (const until = performance.now() + 1_200; performance.now() < until; );
+	expect(await answer).toBe(true);
+	expect(await isThere(join(folder, "held", "after"), async () => true)).toBe(true); // And it isn't left out from then on.
+}, 20_000);

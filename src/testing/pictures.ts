@@ -103,7 +103,7 @@ const SCREENS: Record<string, Screen> = {
 	planlist: newProvider("subscription", ""),
 	plankey: newProvider("anthropic"),
 	planopenai: newProvider("chatgpt"),
-	planfails: newProvider("anthropic", "Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here."),
+	planfails: newProvider("anthropic", "Claude Code isn't on this computer, or Arbor doesn't find it. It looks in the PATH, where the installers put it, and on Windows in the folder of the Claude app. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here."),
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
 	thinking: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.thinking": true }), then: async (browser) => void (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0")) },

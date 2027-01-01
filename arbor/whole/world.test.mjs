@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { delimiter, join, resolve } from "node:path"
 import { test } from "node:test"
 import { Code } from "./code.mjs"
-import { nobodysHome, OUT, takeFromBin, withoutTheirApp, World } from "./world.mjs"
+import { nobodysHome, OUT, takeFromBin, withoutPlans, withoutTheirApps, World } from "./world.mjs"
 
 for (const [user, asked, sign, may] of [
 	["WDAGUtilityAccount", undefined, false, true],
@@ -19,19 +19,31 @@ for (const [user, asked, sign, may] of [
 	test(`${user}, ${asked ? "with" : "without"} --throwaway-vm, ${sign ? "with" : "without"} the file: ${may ? "starts" : "refused"}`, () =>
 		assert.equal(nobodysHome(user, asked, sign), may))
 
-test("no try-out can find the Windows app that is installed: its folder is a made-up one, or nothing starts", async () => {
-	const made = join(OUT, "run/hats/home/AppData/Local"), w = new World("hats", {})
-	assert.equal(w.env().LOCALAPPDATA, made)
-	for (const good of [made, made.toUpperCase(), made.replaceAll("\\", "/")]) assert.ok(withoutTheirApp({ LocalAppData: good }))
-	const bad = [process.env.LOCALAPPDATA, join(homedir(), "AppData/Local"), "", undefined, "AppData/Local", join(made, "../../../../../../../.."), `${OUT}-other`]
-	for (const place of bad) assert.throws(() => withoutTheirApp({ LOCALAPPDATA: place }), /LOCALAPPDATA/)
-	assert.throws(() => withoutTheirApp({}), /LOCALAPPDATA is nothing/)
-	assert.throws(() => withoutTheirApp({ LOCALAPPDATA: made, LocalAppData: bad[1] }), /LOCALAPPDATA/)
-	// By the ways that all scripts take.
-	await assert.rejects(new World("hats", { command: ["-e", ""] }).start({ LOCALAPPDATA: bad[1] }), /LOCALAPPDATA/)
-	const code = new Code(Object.assign(w, { env: () => ({ ...process.env, LOCALAPPDATA: bad[1] }) }))
-	for (const begins of [() => code.run(), () => code.ask("--version"), () => code.install("made-up.vsix")]) assert.throws(begins, /LOCALAPPDATA/)
+test("no try-out can find a program that is installed, Arbor's or one with an account: the folders are made-up ones, or nothing starts", async () => {
+	const home = join(OUT, "run/hats/home"), w = new World("hats", {}), { LOCALAPPDATA, APPDATA, USERPROFILE } = w.env(), made = { LOCALAPPDATA, APPDATA, USERPROFILE }
+	assert.deepEqual(made, { LOCALAPPDATA: join(home, "AppData/Local"), APPDATA: join(home, "AppData/Roaming"), USERPROFILE: home })
+	for (const [name, real] of [["LOCALAPPDATA", "AppData/Local"], ["APPDATA", "AppData/Roaming"], ["USERPROFILE", "."]]) {
+		const { [name]: good, ...others } = made, other = name[0] + name.slice(1).toLowerCase(), says = new RegExp(`^Error: ${name} is`)
+		for (const place of [good, good.toUpperCase(), good.replaceAll("\\", "/")]) assert.ok(withoutTheirApps({ ...others, [other]: place }))
+		const bad = [process.env[name], join(homedir(), real), "", undefined, real, join(good, "../../../../../../../.."), `${OUT}-other`]
+		for (const place of bad) assert.throws(() => withoutTheirApps({ ...others, [name]: place }), says)
+		assert.throws(() => withoutTheirApps(others), new RegExp(`${name} is nothing`))
+		assert.throws(() => withoutTheirApps({ ...made, [other]: bad[1] }), says)
+		// By the ways that all scripts take.
+		await assert.rejects(new World("hats", { command: ["-e", ""] }).start({ [name]: bad[1] }), says)
+		const code = new Code(Object.assign(new World("hats", {}), { env: () => ({ ...made, [name]: bad[1] }) }))
+		for (const begins of [() => code.run(), () => code.ask("--version"), () => code.install("made-up.vsix")]) assert.throws(begins, says)
+	}
 	rmSync(w.folder, { recursive: true })
+})
+
+test("a folder of the PATH with a Claude Code or a Codex is taken out, and no other", () => {
+	const all = join(OUT, "a-made-up-path"), put = (folder, file) => { mkdirSync(join(all, folder, file, ".."), { recursive: true }); writeFileSync(join(all, folder, file), ""); return join(all, folder) }
+	const theirs = [put("a", "claude.exe"), put("b", "codex.cmd"), put("c", "node_modules/@openai/codex/package.json"), put("d", "node_modules/@anthropic-ai/claude-code/package.json")]
+	const others = [put("e", "git.exe"), join(all, "nowhere")]
+	assert.equal(withoutPlans([theirs[0], others[0], theirs[1], "", theirs[2], others[1], theirs[3]].join(delimiter)), others.join(delimiter))
+	assert.equal(withoutPlans(process.env.PATH), process.env.PATH)
+	rmSync(all, { recursive: true })
 })
 
 test("takeFromBin takes out one file by the whole path in its record, and leaves all else", () => {

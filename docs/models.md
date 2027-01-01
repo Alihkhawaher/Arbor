@@ -68,17 +68,22 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 
 ## Claude with one's own subscription
 
-It has no row of its own in the list of providers: the form of a new *Anthropic* begins with *Use your Claude subscription*, over the
-field for a key. A press on it tries it at once, and *Use a key instead* leads back; one that didn't answer isn't kept then. It is an
-option: nothing chooses it by itself, and Enter in the form goes with the key. In the terminal, `arbor providers add` asks for one of the
-two after *Anthropic* is chosen, the key first. Once added it is a provider like any other, *Claude, with your subscription*
-(`claude-plan`), and can stand beside one with a key. Arbor runs the Claude Code that the user installed, unchanged, and that asks Claude.
-What is used counts for the plan's limits.
+It has no row of its own in the list of providers: the form of a new *Anthropic* begins with *Use your Claude subscription*, over the field
+for a key. A press on it tries it at once, and *Use a key instead* leads back; one that didn't answer isn't kept then. It is an option:
+nothing chooses it by itself, and Enter in the form goes with the key. In the terminal, `arbor providers add` asks for one of the two after
+*Anthropic* is chosen, the key first. Once added it is a provider like any other, *Claude, with your subscription* (`claude-plan`), and can
+stand beside one with a key. Arbor runs the Claude Code that the user installed, or that the Claude app brought along, unchanged, and that
+asks Claude. What is used counts for the plan's limits.
 
 - **Before the first use**: install Claude Code as its [page](https://code.claude.com/docs/en/setup) says, type `claude` in a terminal and
-  sign in there. The one that the Claude app keeps for itself doesn't count. Then press the button in Arbor. When Claude Code
-  isn't there, is too old (before 2.1.355), isn't signed in, or is signed in with a key instead of a plan, the form says so and what to
-  do.
+  sign in there. Then press the button in Arbor. When Claude Code isn't there, is too old (before 2.1.355), isn't signed in, or is signed
+  in with a key instead of a plan, the form says so and what to do.
+- **Where Arbor looks**: in the PATH and npm's folders below it, then where the makers' installers put the program. Only when it is nowhere
+  there, and only on Windows, it takes the newest that the Claude app brought along, and the form says so beside the button. The app puts
+  each update into a new folder, so Arbor looks anew for every request. A folder of the PATH that says nothing for a second, as on a network
+  that is away, is left out until it answers or Arbor starts again. On macOS and Linux Arbor doesn't look in the apps, as it isn't known for sure
+  where they have the program. Being signed in to the Claude app may not be enough for its Claude Code; as that one isn't in the PATH, the
+  form then gives a whole line to paste into PowerShell.
 - **The sign-in is Claude Code's.** Arbor has no button for it, and never reads, copies or asks for it. Nor does it give Claude Code a
   key: whatever in the environment would make it pay with one, or ask another server, is taken out.
 - **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a
@@ -101,8 +106,8 @@ What is used counts for the plan's limits.
 ## ChatGPT with one's own subscription
 
 *Use your ChatGPT subscription* stands in the form of a new *OpenAI* in the same way, and makes *ChatGPT, with your subscription*
-(`chatgpt-plan`). Arbor runs OpenAI's Codex, which the user installed and signed in to. All that stands above holds for it too, but for
-this:
+(`chatgpt-plan`). Arbor runs OpenAI's Codex, which the user installed or the Codex app brought along, and which the user signed in to. All
+that stands above holds for it too, but for this:
 
 - **Before the first use**: install Codex as its [page](https://developers.openai.com/codex/cli) says, type `codex` in a terminal and sign
   in there with ChatGPT. When it isn't there, is too old (before 0.180.0), isn't signed in, or is signed in with a key, the form says so.
