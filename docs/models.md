@@ -95,9 +95,10 @@ asks Claude. What is used counts for the plan's limits.
   of these is opened, which takes a second, and at no other time. It is only shown: it is kept nowhere and told to no model. A program that waits
   for a chat's next message with another account than the one just read isn't used any more.
 - **The sign-in is Claude Code's.** What it keeps in such a folder Arbor never reads, copies or shows, and the page of a
-  sign-in is in no error and no log. On Windows and Linux that file isn't locked, so an agent
-  that would read it, by a tool or a command that names it, asks first, in Bypass too ([asking.md](asking.md)), and no search of Arbor's looks into it. Nor
-  does Arbor give Claude Code a key: whatever in the environment would make it pay with one, or ask another server, is taken out.
+  sign-in is in no error and no log. On Windows and Linux that file isn't locked. In Auto an
+  agent that would read it, by a tool or a command that names it, asks first, and in Secure it is refused ([asking.md](asking.md)). **In Bypass
+  nothing asks**: an agent can read it there, as it can this computer's own sign-in in `~/.claude`. No search of Arbor's looks into these
+  folders. Nor does Arbor give Claude Code a key: whatever in the environment would make it pay with one, or ask another server, is taken out.
 - **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a
   message names. It has Arbor's tools only. A call comes to Arbor, which asks, runs it and shows it like any other, and Claude Code waits
   for the result. So modes, checkpoints, sub sessions and shortening a chat are as with any provider. A Claude Code that brings a tool of

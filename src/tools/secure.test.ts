@@ -108,25 +108,23 @@ test("in Secure a file outside is refused by the file tools, and one that the us
 	expect(asksToRead(context, other)).toBeNull();
 });
 
-test("what signs the user in to a subscription is read only after a question, in Bypass too, and from a folder above Arbor's as well", async () => {
+test("what signs the user in to a subscription is read only after a question in Auto, and never in Secure, from a folder above Arbor's as well", async () => {
 	const home = tempFolder();
 	const data = join(home, ".arbor");
 	const [file, other] = [join(data, "accounts", "0123456789abcdef01234567", ".credentials.json"), join(data, "settings.json")];
 	mkdirSync(join(file, ".."), { recursive: true });
 	for (const path of [file, other]) writeFileSync(path, "made-up");
 	writeFileSync(join(data, "accounts", ".gitignore"), "*\n");
-	for (const where of [home, folder]) {
-		const plain = madeUpContext({ asking: "bypass", folder: where });
+	for (const where of [home, folder]) for (const asking of ["auto", "secure"] as const) {
+		const plain = madeUpContext({ asking, folder: where });
 		const at = { ...plain, host: { ...plain.host, data } };
-		expect(asksToRead(at, file)).toMatchObject({ always: true, beyond: true, final: true });
+		expect(asksToRead(at, file)).toMatchObject({ always: true, beyond: true });
 		expect(asksToEdit(at, file)).toMatchObject({ always: true, beyond: true });
 		for (const line of [`cat "${slashes(file)}"`, `cp "${slashes(file)}" a.txt`, `cat "${slashes(file)}" > a.txt`, `CLAUDE_CONFIG_DIR="${slashes(join(file, ".."))}" claude -p hi`,
 			`cd "${slashes(data)}" && tar cf a.tar accounts`, "python -c \"open(Path.home() / '.arbor' / 'accounts' / 'a')\""]) {
 			const { needs } = await lookAt(line, "bash", at, { now: async () => "", without: async (_, paths) => paths.map(() => null) });
-			expect([line, needs.some(({ final }) => final)]).toEqual([line, true]);
+			expect([asking, line, needs.some(({ always, beyond }) => always && beyond)]).toEqual([asking, line, true]);
 		}
-		// Nothing else of Arbor's asks in Bypass, as before.
-		expect((await lookAt(`cp "${slashes(other)}" a.txt`, "bash", at, { now: async () => "", without: async (_, paths) => paths.map(() => null) })).needs).toEqual([]);
 	}
 	const found = (await walk(home, home, new AbortController().signal)).map((path) => path.slice(slashes(home).length));
 	expect(found).toEqual(["/.arbor/settings.json"]);
