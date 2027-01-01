@@ -162,7 +162,8 @@ export class Servers {
 		const id = given.id || freeId(name, all.map((one) => one.id));
 		if (!ID.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
 		const before = all.find((one) => one.id === id);
-		const provider: Provider = { id, name, known: known.id, values, secrets: [] };
+		const { account } = given;
+		const provider: Provider = { id, name, known: known.id, values, secrets: [], ...(account && { account }) };
 		const host = hostOf(provider);
 		// Changed in the file, it has another host than its keys already.
 		const moves = before !== undefined && (hostOf(before) !== host || (before.secrets.length > 0 && await this.#keyFor(before) !== host));
@@ -180,6 +181,8 @@ export class Servers {
 			({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]),
 		);
 		if (missing) throw new Error(`"${missing.label}" is missing.`);
+		const isNew = account && account !== before?.account;
+		if (isNew && !this.api.take?.(account, known.id)) throw new Error("This sign-in is over. Choose the account again.");
 		const keyFor = provider.secrets.length ? await this.secrets.sealed(sealOf(id), host) : undefined;
 		const write = (next: Provider, was: string | null) =>
 			this.store.providers.change((list) => {
@@ -197,6 +200,7 @@ export class Servers {
 			for (const [key, value] of typedNow) await this.secrets.set(providerSecret(id, key), value, "settings");
 			write(provider, before ? host : null);
 		} catch (error) {
+			if (isNew) await this.#leave(provider);
 			const now = this.store.providers.fresh().find((one) => one.id === id);
 			if (!now || hostOf(now) !== host)
 				for (const key of typedNow.keys()) await this.secrets.set(providerSecret(id, key), null, "settings");
@@ -205,7 +209,13 @@ export class Servers {
 			this.#forget(id);
 			this.changed();
 		}
+		if (before) await this.#leave(before);
 		return provider;
+	}
+
+	/** An own sign-in that no provider has any more goes. */
+	async #leave({ account, known }: Provider) {
+		if (account && !this.store.providers.fresh().some((one) => one.account === account)) await this.api.forget?.(account, known);
 	}
 
 	async remove(id: string) {
@@ -214,6 +224,7 @@ export class Servers {
 		this.store.providers.change((list) => list.filter((one) => one.id !== id));
 		this.#forget(id);
 		this.changed();
+		await this.#leave(provider);
 	}
 
 	/** Without those that one signs in to with an account, and those whose key can be one half of two, as at AWS: it would come to stand beside the wrong half. */

@@ -101,7 +101,8 @@ export function asksToRead(where: Where, path: string): Need | null {
 	const real = realPath(path, folder);
 	if (isStrange(path, folder)) return given.includes(path) ? null
 		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
-	if (isInside(folder, real) || given.some((one) => isInside(realPath(one), real))
+	// The sign-ins for subscriptions aren't locked as the vault is: a session in a folder above asks for them as well.
+	if ((isInside(folder, real) && !isInside(join(realPath(host.data), "accounts"), real)) || given.some((one) => isInside(realPath(one), real))
 		|| isGiven(where, real)) return null;
 	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,
 		always: true, beyond: true };

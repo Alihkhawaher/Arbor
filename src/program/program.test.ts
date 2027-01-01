@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createCipheriv } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Engine, type Event, ModelError, type ToolSource } from "../api";
+import { type Engine, type Event, ModelError, type Provider, type ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { SERVICES } from "../connect/mcp/search";
 import { NEWS, openEngine } from "../engine";
@@ -213,6 +213,61 @@ for (const known of ["claude-plan", "chatgpt-plan"]) test(`${known}: with the us
 		}
 	};
 	await until(isGone);
+}, 60_000);
+
+test("two providers with two accounts: the file has only the sign-in's name, and each goes with its provider, and never another one", async () => {
+	const data = folder();
+	const claude = madeUpClaude(join(tempFolder(), "claude"), { email: "anna@example.com", login: { as: "ben@example.com" }, models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }] });
+	const arbor = await openArbor(around(data), { models: (own) => models(() => claude.command, () => null, own), openConnect, openTools, openExtras, openEngine });
+	const homes = () => readdirSync(join(data, "accounts")).filter((name) => name !== ".gitignore").sort();
+	const { accounts, backend } = arbor;
+	const MINE = { id: "", name: "Mine", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] };
+	const save = (given: object) => backend.saveProvider({ ...MINE, ...given }, {});
+	/** The page that began it is gone at once: nobody waits for its end but this test, by the list. */
+	const signIn = async (given: Provider, as: string, does = "") => {
+		claude.become({ email: "anna@example.com", login: { as, does }, models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }] });
+		return (await accounts.start(given)).account;
+	};
+	const has = (account: string) => until(async () => (await backend.providers()).find((one) => one.account === account));
+	let told = 0;
+	arbor.listen((event) => event.type === "changed" && event.what === "providers" && told++);
+	try {
+		const usual = await save({});
+		const before = told;
+		const first = await signIn(MINE, "ben@example.com");
+		const own = await has(first);
+		expect([usual.account, own.account, own.id === usual.id, told > before]).toEqual([undefined, first, false, true]);
+		expect((await backend.models(own.id, true)).length).toBe(1);
+		// Neither another's sign-in nor a made-up name is taken, and a change that fails keeps the old one.
+		for (const wrong of [first, "../connect", "0123456789abcdef01234567"]) expect(await save({ id: usual.id, account: wrong }).catch(({ message }) => message)).toContain("This sign-in is over");
+		await save(own);
+		expect(homes()).toEqual([first]);
+		await signIn(own, "", "refused");
+		await until(() => homes().length === 1);
+		expect([homes(), (await backend.providers()).length]).toEqual([[first], 2]);
+		// Another account for one that is there, as the form had it: the old sign-in goes.
+		const second = await signIn({ ...own, name: "Hers" }, "eve@example.com");
+		expect(await has(second)).toMatchObject({ id: own.id, name: "Hers" });
+		await until(() => homes().length === 1);
+		expect([homes(), (await accounts.of("claude-plan", second))?.name]).toEqual([[second], "eve@example.com"]);
+		// One that was removed while it waited doesn't come back.
+		const late = await signIn(usual, "ben@example.com");
+		const ends = accounts.done(late).catch(({ message }) => message);
+		await backend.removeProvider(usual.id);
+		expect([await ends, homes(), (await backend.providers()).map(({ id }) => id)]).toEqual(["This provider was removed meanwhile.", [second], [own.id]]);
+		const third = await signIn(MINE, "ben@example.com");
+		await has(third);
+		await backend.removeProvider(own.id);
+		expect(homes()).toEqual([third]);
+		expect((await accounts.of("claude-plan"))?.name).toBe("anna@example.com");
+	} finally {
+		await arbor.close();
+	}
+	// But for the programs' own files no account, no address and no code is written anywhere.
+	const files = readdirSync(data, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name));
+	const written = files.filter((path) => !path.startsWith(join(data, "accounts"))).map((path) => readFileSync(path, "latin1")).join();
+	expect(written).not.toMatch(/(anna|ben|eve)@example|made-up-state/);
+	expect(claude.heard().filter(({ args }) => args?.[1] === "logout").every(({ env }) => env.CLAUDE_CONFIG_DIR?.startsWith(join(data, "accounts")))).toBe(true);
 }, 60_000);
 
 test("two whole programs on one folder at the same time: each sees the other's sessions, and one deletes one", async () => {

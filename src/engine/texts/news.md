@@ -1,5 +1,11 @@
 # What's new in Arbor
 
+## 5.0.19 · 2 January 2027
+
+**New**
+
+- **Arbor asks which account your subscription is to use.** *Use your Claude subscription* and *Use your ChatGPT subscription* show the account of this computer, and *Another account* opens the sign-in in your browser. That one is for Arbor alone: the terminal and the Claude app keep theirs, and two accounts work side by side. A subscription that is there already has *Use another account* in its form.
+
 ## 5.0.18 · 2 January 2027
 
 **New**
