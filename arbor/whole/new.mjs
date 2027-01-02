@@ -36,7 +36,7 @@ const send = async (text, turns) => {
 }
 const begin = async (text, turns, answer) => {
 	await code.command("Arbor: New Session")
-	page = await code.shows("Tasks to try")
+	page = await code.shows(WORDS.start)
 	await send(text, turns)
 	await page.sees(answer, 30_000)
 	await wait(500)

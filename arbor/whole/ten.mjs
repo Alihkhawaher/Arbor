@@ -39,7 +39,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim()
 let page
 const begin = async (text, turns, answer) => {
 	await code.command("Arbor: New Session")
-	page = await code.shows("Tasks to try")
+	page = await code.shows(WORDS.start)
 	return tell(text, turns, answer)
 }
 /** Sends this, says yes to what is asked, and tells what that was. */
@@ -272,7 +272,7 @@ try {
 		const found = {}, outside = join(w.folder, "..", "beside-the-project.txt"), signed = w.server.signed.length
 		writeFileSync(outside, "made-up words beside the project")
 		await code.command("Arbor: New Session")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		await page.click("radio", "Secure")
 		await until("its switches", () => page.has("switch", "Web search"), 5000)
 		// The MCP server's tool under the name that a session in Auto has for it.
@@ -512,7 +512,7 @@ try {
 	await step("Spelling: a wrong word has its line, the right click offers words, typing stays quick, Arabic too", async () => {
 		const found = {}
 		await code.command("Arbor: New Session")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		const marked = () => page.run("[...document.querySelectorAll('u')].map((one) => one.textContent)")
 		const value = () => page.look("textbox", WORDS.message, "([one]) => one.element.value")
 		await page.fill(WORDS.message, "The wether is gren today, see src/wether.js and @wether, and we go out ")

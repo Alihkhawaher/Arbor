@@ -41,7 +41,8 @@ the vault stood in them, or the vault can't be opened, that text isn't kept, and
 history was forgotten, a restore leaves the rules, too. The settings page doesn't save the rules over what an agent wrote while the user typed: it says so first.
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
-tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
+tidy folder, keep the user's decisions in the project's `AGENTS.md` (in its `CLAUDE.md` only where there is no other, never in both), commit what is
+finished with only its own files and push nothing unasked, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
 
 **The user's own system prompt.** This text stands in the settings (*Rules*, *System prompt*), where the user can change it. Theirs takes its
 place, and only its place: who it is and where, the notes in brackets, the parts' words and the rules stay around it, as Arbor doesn't work

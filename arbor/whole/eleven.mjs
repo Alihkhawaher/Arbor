@@ -36,7 +36,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim()
 let page
 const begin = async (text, turns, answer) => {
 	await code.command("Arbor: New Session")
-	page = await code.shows("Tasks to try")
+	page = await code.shows(WORDS.start)
 	return tell(text, turns, answer)
 }
 /** Sends this, says yes to what is asked, and tells what that was. */
@@ -146,7 +146,7 @@ try {
 		const rules = () => JSON.parse(readFileSync(join(w.data, "settings.json"), "utf8"))["rules.own"] ?? ""
 		const learn = [{ calls: [read(file)] }, { calls: [edit(file, "First count the hats.", "First count the hats, twice.")] }, { calls: [call("change_rules", { old_string: "", new_string: RULE })] }]
 		await code.command("Arbor: New Session")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		await page.click("radio", WORDS.bypass)
 		await wait(600)
 		// What the corner says, and who has the keyboard meanwhile.

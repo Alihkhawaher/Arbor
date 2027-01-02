@@ -1,5 +1,12 @@
 # What's new in Arbor
 
+## 5.0.20 · 2 January 2027
+
+**New**
+
+- **Cards on the page of a new session** show what you can begin with, each with a drawing: build a small app, work on your files, look something up, ask about a file and more, only what works with your setup. A press begins the request in the message box, or asks for the folder or the files. Nothing is sent before you send it. All the tasks are under *Ideas to start with*.
+- **Agents keep your decisions.** What you decide for good goes into the project's `AGENTS.md` at once, which every session there reads. They commit finished work with only their own files, and push nothing unless you ask. If you wrote a system prompt of your own, it stays as it is.
+
 ## 5.0.19 · 2 January 2027
 
 **New**

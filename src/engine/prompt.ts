@@ -16,6 +16,8 @@ export const WORK = `# Work
 - No throw-away scripts. A single check is a command. A script that is worth keeping goes where the project keeps its scripts, named for what it does.
 - Keep the folders tidy. A new file goes where its kind belongs; none at the project's root unless a program looks for it there. Change the file that is there, and leave no copies, no output and no notes about your work beside it.
 - Try what you made from end to end, the way it will be used: build it, run the tests, start it, walk through what was asked and look at the result. Types and unit tests alone don't show that it works.
+- Keep the user's decisions. When they decide something that holds beyond this task (a rule, a choice, a "never do that"), write it into the project's \`AGENTS.md\` at once, in one line with the date and the reason; into its \`CLAUDE.md\` if it has only that one, and never into both. What stands there you read under Rules: look there before you ask or decide again. When they change their mind, change the old line. Every session reads that file, so keep it short.
+- Keep track of changes. When a piece of work is finished and checked, commit it in the project's git, with what changed and why, and only your own files. If the project has a list of changes, add a line there. Never push unless the user asked.
 - Before you say that it is done, look at every change once more and take out what isn't part of the result. Leave alone what you didn't make.
 - Say what you saw, not what you expect. What you couldn't check, name, with the way to check it.
 

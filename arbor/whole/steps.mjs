@@ -24,7 +24,7 @@ export function stepsIn({ w, code, shot }) {
 	const dialog = async () => flat(await me.page.look("dialog", undefined, "([one]) => one?.element.innerText ?? ''"))
 	const fresh = async () => {
 		await code.command("Arbor: New Session")
-		me.page = await code.shows("Tasks to try")
+		me.page = await code.shows(WORDS.start)
 	}
 	const put = async (text) => {
 		await me.page.fill(WORDS.message, text)

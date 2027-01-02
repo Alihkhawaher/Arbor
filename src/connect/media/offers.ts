@@ -21,6 +21,8 @@ const LIST_WAITS = 8000; // For one server, when there are others.
 const PATIENCE = 2000; // So long a turn waits for a server's first list, once.
 const MOST_NAMES = 20; // For one kind of work, in a tool's own words.
 
+/** Of a session what says which servers it has. */
+export type Who = Pick<SessionInfo, "model" | "asking">;
 export type Job = "picture" | "change" | "speech" | "transcript" | "video";
 type Known = { at: number; models: Record<string, Fields | null> };
 /**
@@ -158,7 +160,7 @@ export class Offers {
 	}
 
 	/** The servers for a session, each address once, with what is known of them: the user's choice first, then its own. */
-	private servers(session: SessionInfo): Offer[] {
+	private servers(session: Who): Offer[] {
 		const own = session.model?.provider;
 		const providers = (this.host?.providers() ?? []).map((one) => ({
 			url: this.ofProvider(one), provider: one.id, name: one.id, isOther: one.id !== own, where: one.id === own ? "" : one.name,
@@ -174,7 +176,7 @@ export class Offers {
 	}
 
 	/** Those that have something to offer; without any, the first that could have. */
-	private offers(session: SessionInfo): Offer[] {
+	private offers(session: Who): Offer[] {
 		const all = this.servers(session);
 		const some = all.filter(({ models }) => Object.keys(models).length);
 		return some.length ? some : all.filter(({ isOther }) => !isOther).slice(0, 1);
@@ -186,6 +188,11 @@ export class Offers {
 		// One of the others that had nothing is asked again at the next start, or when a provider changes.
 		for (const { url, provider, isOther, models } of all)
 			if (!isOther || !this.isKnown(url) || Object.keys(models).length) this.look(url, provider);
+		return this.known(session);
+	}
+
+	/** The same without asking any server. */
+	known(session: Who): Job[] {
 		const models = this.offers(session).flatMap(({ models }) => Object.entries(models));
 		return (Object.keys(KINDS) as Job[]).filter((job) => models.some(([id, media]) => does(job, id, media)));
 	}

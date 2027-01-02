@@ -1,6 +1,6 @@
 /** Before there is a session: the model to connect, once, and then where to begin. */
 
-import { type Asking, type Message, type Mode, type ModelRef, type NewSession, OWN, type Place, type Project, type SearchLevel, type SessionChange, type Setting, type SettingValue, type Thinking } from "../../api";
+import { type Asking, type Message, type Mode, type ModelRef, type NewSession, OWN, type Place, type Project, type SearchLevel, type SessionChange, type SessionInfo, type Setting, type SettingValue, type Thinking } from "../../api";
 import { Check, Eye, Folder, FolderOpen, FolderPlus } from "../../view/icons";
 import { draftOf, keepDraft } from "../kept";
 import { goneOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
@@ -15,6 +15,7 @@ import { ago, many, nameOf } from "../say";
 import { MessageBox } from "../session/box";
 import { stateOf } from "../session/items";
 import { type Child, useMemo, useState } from "../view";
+import { type Card, Cards, cardsFor, withWords } from "./cards";
 import { ProviderForm } from "./providers";
 
 const Count = ({ count, state }: { count: number; state?: "done" | "now" }) => (
@@ -104,7 +105,7 @@ function FirstStart({ settings: { table, values }, model, onModel }: { settings:
 export function NewSessionScreen({ under }: { under: NewSession }) {
 	const [projects = []] = useAsked<Project[]>(() => arbor.backend.projects(), [], "projects");
 	const [settings, askAgain] = useAsked(() => arbor.backend.settings(), [], "settings");
-	const [templates = []] = useAsked(() => arbor.backend.templates());
+	const [templates] = useAsked(() => arbor.backend.templates());
 	const offered = useOffered();
 	const parent = useSession(under.parent ?? null);
 	const draft = `new ${under.parent ?? under.project ?? under.folder ?? ""}`;
@@ -122,8 +123,22 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const last = useMemo(() => all.filter((info) => !info.parent && (project ? info.project === project.id : folder ? info.folder === folder : !info.project)).sort((a, b) => b.updated - a.updated).slice(0, 5), [all, project, folder]);
 	const usual = refOf(String(settings?.values["models.default"] ?? ""));
 	const model: ModelRef | null = chosen.model ?? parent?.model ?? usual;
+	const asking = chosen.asking ?? (parent?.asking === "secure" ? "secure" : "auto");
+	const [makes] = useAsked(() => arbor.media.makes({ model, asking }), [model?.provider, asking], "providers");
+	/** Changed when a card has put something into the box, and where the keyboard is then. */
+	const [filled, setFilled] = useState<{ again: number; caret?: number }>({ again: 0 });
 	const ownFolder = () => setOwn({ ...own, folder: "", project: null });
 	const pick = () => void run(arbor.shell.pickFolder().then((path) => path && setOwn({ ...own, folder: path, project: null })));
+	const fill = (more: Partial<Message>, caret?: number) => {
+		keepDraft(draft, { ...draftOf(draft), ...more });
+		setFilled(({ again }) => ({ again: again + 1, caret }));
+	};
+	const begin = ({ id, task, words }: Card) => {
+		if (task) void beginTask(task, false);
+		else if (words) fill({ text: withWords(words, draftOf(draft).text) }, words.length);
+		else if (id === "files") pick();
+		else void run(arbor.shell.pickFiles().then((files) => files.length > 0 && fill({ files: [...new Set([...draftOf(draft).files, ...files])] })));
+	};
 
 	const create = async (message: Message): Promise<boolean> => {
 		const from = place.value;
@@ -143,6 +158,11 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	};
 	if (!offered || !settings) return <div className="screen" />;
 	const first = !offered.length || !model;
+	const isTask = ({ folder: at }: SessionInfo) => templates?.some(({ id }) => at.replaceAll("\\", "/").endsWith(`/tasks/${id}`));
+	const cards = under.parent || !templates || !makes ? [] : cardsFor({
+		tasks: templates.map(({ id }) => id), makes, worked: all.some((info) => !info.recorded && !info.parent && !isTask(info)),
+		search: ["basic", "full"].includes(String(settings.values[OWN.search])) && !(asking === "secure" && chosen.web === false),
+	});
 	const standard = String(settings.values[OWN.folder] ?? "");
 	const useModel = async (name: string) => {
 		setOwn({ ...own, model: refOf(name) ?? undefined });
@@ -173,9 +193,10 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 								<Row key={info.id} title={info.title} lead={stateOf(info.state) ? <Mark state={stateOf(info.state) as "done"} /> : null} end={ago(info.updated)} onPress={() => go({ page: "chat", session: info.id })} />
 							))}
 						</List>
-						{!parent && templates.length > 0 && (
-							<Group key={String(last.length > 0)} title="Tasks to try" closed={last.length > 0}>
-								<List label="Tasks to try">
+						{cards.length > 0 && <Cards cards={cards} onPress={begin} />}
+						{!under.parent && templates && templates.length > 0 && (
+							<Group title="Ideas to start with" closed>
+								<List label="Ideas to start with">
 									{templates.map(({ id, title, about, recorded: seen }) => (
 										<Row
 											key={id} title={title} detail={about} onPress={() => void beginTask(id, false)}
@@ -192,9 +213,9 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 				{!first && (
 					<MessageBox
 						draft={draft} folder={folder} placeholder="What should it do?"
-						chosen={{ model, thinking: (chosen.thinking ?? parent?.thinking ?? "default") as Thinking, mode: (chosen.mode ?? parent?.mode ?? "act") as Mode, asking: (chosen.asking ?? (parent?.asking === "secure" ? "secure" : "auto")) as Asking, web: chosen.web ?? parent?.web, browser: chosen.browser ?? parent?.browser }}
+						chosen={{ model, thinking: (chosen.thinking ?? parent?.thinking ?? "default") as Thinking, mode: (chosen.mode ?? parent?.mode ?? "act") as Mode, asking: asking as Asking, web: chosen.web ?? parent?.web, browser: chosen.browser ?? parent?.browser }}
 						onChange={(change: SessionChange) => setOwn({ ...own, ...change })} onSend={create}
-						first={places}
+						first={places} again={filled.again} caret={filled.caret}
 					/>
 				)}
 			</div>

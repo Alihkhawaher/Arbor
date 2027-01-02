@@ -1105,6 +1105,9 @@ test("the user's own system prompt takes the place of Arbor's, and no more; what
 	const kept = () => JSON.parse(readFileSync(join(it.data, "settings.json"), "utf8"));
 	await backend.set("rules.own", "Say please.");
 	expect((await backend.settings()).values["rules.prompt"]).toBe(WORK);
+	const points = WORK.slice(0, WORK.indexOf("# Tools")).split("\n");
+	expect(points.find((point) => point.startsWith("- Keep the user's decisions."))).toContain("into the project's `AGENTS.md` at once, in one line with the date and the reason; into its `CLAUDE.md` if it has only that one, and never into both.");
+	expect(points.find((point) => point.startsWith("- Keep track of changes."))).toContain("only your own files. If the project has a list of changes, add a line there. Never push unless the user asked.");
 	const usual = await system();
 	const [start, rest] = usual.split(WORK);
 	expect(start).toMatch(/^You are Arbor, .*\n\n$/);
