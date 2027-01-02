@@ -181,7 +181,7 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			models: async () => [MODEL],
 		}),
 		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
-		mcp: service("mcp"), vault: service("vault"), vaultSync: service("vaultSync", { state: async () => ({ can: false, why: "", now: null, last: null }) }), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"), history: service("history"), files: service("files"),
+		mcp: service("mcp"), vault: service("vault"), vaultSync: service("vaultSync", { state: async () => ({ can: false, why: "", now: null, last: null }) }), connectors: service("connectors"), media: service("media", { makes: async () => [] }), memory: service("memory"), browser: service("browser"), schedules: service("schedules"), history: service("history"), files: service("files"),
 		notices: service("notices", { list: async () => ({ rows: [], more: false, fresh: 0 }), seen: async () => {} }), privacy: service("privacy", madeUpPrivacy), accounts: service("accounts"),
 	};
 	return program;

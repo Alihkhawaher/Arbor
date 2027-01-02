@@ -358,7 +358,8 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		},
 		keepFile: async (name) => `/made-up/kept/${name}`,
 		templates: async () => [
-			{ id: "pc", title: "Check my computer", about: "Looks at it, shows a table, and fixes what you choose", recorded: false },
+			{ id: "first-lesson", title: "Start here: learn Arbor", about: "Six small steps, with an agent beside you", recorded: false },
+			{ id: "check-my-pc", title: "Check my computer", about: "Looks at it, shows a table, and fixes what you choose", recorded: false },
 			{ id: "example", title: "A shop with two faults", about: "Finds and mends them, with a browser and a sub session", recorded: true },
 		],
 		useTemplate: async (id, look) => backend.create({ title: id, folder: FOLDER }).then((created) => (made.update(created.id, { recorded: look }), info(created.id))),
@@ -454,6 +455,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		accounts: { of: async () => null },
 		vault: madeUpVault((event) => made.tell(event)), vaultSync: madeUpSync((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER), notices: madeUpNotices((event) => made.tell(event)), privacy: madeUpPrivacy,
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
+		media: { makes: async () => [] },
 		memory: {
 			old: async () => null, takeOld: async () => {},
 			counts: async () => ({ sessions: 3012, entries: 108_300, bytes: 193e6, waiting: 0 }),

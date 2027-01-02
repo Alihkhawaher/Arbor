@@ -100,6 +100,8 @@ interface BoxProps {
 	fill?: Child;
 	/** Changed when `keepDraft` has put another text in. */
 	again?: number;
+	/** Where the keyboard is in it then, if not where the field has it. */
+	caret?: number;
 }
 
 export function MessageBox(p: BoxProps) {
@@ -131,6 +133,7 @@ export function MessageBox(p: BoxProps) {
 		// A piece that was just marked waits for its reply.
 		const last = latest.current.pieces.at(-1)?.says === "" && [...box.current!.querySelectorAll<HTMLElement>(".piece textarea")].at(-1);
 		giveKeys(last || field.current);
+		if (p.caret !== undefined) field.current?.setSelectionRange(p.caret, p.caret);
 	}, [message]);
 
 	useEffect(() => {

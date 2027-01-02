@@ -1,7 +1,7 @@
 /** What reaches out: the vault, MCP servers, connectors, and media. */
 
 import { join } from "node:path";
-import type { Connectors, Host, McpServers, OldArbor, Secrets, Setting, ToolSource, Vault, VaultSync } from "../api";
+import type { Connectors, Host, McpServers, Media, OldArbor, Secrets, Setting, ToolSource, Vault, VaultSync } from "../api";
 import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tools";
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
@@ -21,7 +21,7 @@ export interface Given {
 	version?: string; // Arbor's own, for the Windows app.
 }
 
-export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; vaultSync: VaultSync; mcp: McpServers; servers(): string[]; connectors: Connectors }
+export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; vaultSync: VaultSync; mcp: McpServers; servers(): string[]; connectors: Connectors; media: Media }
 
 const line = (key: string, label: string, help: string, value = ""): Setting => ({
 	key, label, help, page: "Media", kind: { type: "text", lines: false }, default: value,
@@ -63,7 +63,7 @@ export function openConnect({ data, files, openLink, old, version }: Given): Con
 	const media = new MediaTools(own, vault);
 	const practice = new PracticeShop(data, files, vault);
 	return {
-		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), vaultSync: sync, mcp, connectors, servers: () => mcp.on(),
+		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), vaultSync: sync, mcp, connectors, media: { makes: async (session) => media.makes(session) }, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {

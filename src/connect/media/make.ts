@@ -9,7 +9,7 @@ import type { Args, Check, Host, SessionInfo, Tool, ToolContext, ToolResult } fr
 import type { VaultStore } from "../vault/store";
 import { clip, type Fields, isFields, say, textOf } from "../util";
 import { kindOf, sizeOf } from "./kinds";
-import { type Job, Offers } from "./offers";
+import { type Job, Offers, type Who } from "./offers";
 import { asksToRead, load, look, pathOf, placeFor, save, SAVING } from "./places";
 import { ffmpeg, number, partOf, Reader } from "./read";
 import { showTool } from "./show";
@@ -187,6 +187,10 @@ export class MediaTools {
 
 	stop(): void {
 		this.offers.stop();
+	}
+
+	makes(session: Who): Job[] {
+		return this.offers.known(session);
 	}
 
 	/** Reading and showing always; the others when the server has a model for it. */

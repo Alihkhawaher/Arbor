@@ -240,6 +240,8 @@ const SCREENS: Record<string, Screen> = {
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
 	offer: { at: { page: "browser", id: "p1" }, set: async (made) => { (await made.browser.pages())[0].offer = { site: "https://shop.example", user: "mira@example.org", changed: false }; }, then: (browser) => browser.until("document.querySelector('.offer') && document.querySelector('.stage img')") },
+	cards: { at: chat(null), set: (made) => void ((made.list = []), (made.media = { makes: async () => ["picture"] })) },
+	cardsmore: { at: chat(null) },
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },
 	entry: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('[aria-label=Secrets] .row')].find((each) => each.textContent.includes('4242')).querySelector('button').click()"); await browser.until("document.querySelector('dialog code')"); } },
 	syncstarts: synced({ now: { step: "starts", number: "" } }),
