@@ -3,6 +3,7 @@ import { round } from "../parts/bars";
 import { familiesOf, type FileEntry, type HistoryRow, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
 import { nameFor, titlesOf } from "../models";
 import { ahead, since, soon } from "../say";
+import { cardsFor, withWords } from "./cards";
 import { below, entryRows, folderRows, isIn, isSame, parentOf, placeIn, sorted, wayTo } from "./folders";
 import { daysOf, groupsOf, joined } from "./history";
 import { dayBack } from "./notices";
@@ -18,6 +19,22 @@ test("sums: a cost only where one is known", () => {
 	expect(sum([{ ...one, cost: null }, { ...one, cost: 0.5 }])).toEqual({ requests: 4, prompt: 200, cached: 160, written: 10, time: 2000, cost: 0.5 });
 	expect(sum([{ ...one, cost: null }]).cost).toBeNull();
 	expect(sum([]).requests).toBe(0);
+});
+
+test("cards: only what works here, in their order, at most eight", () => {
+	const names = (given: Partial<Parameters<typeof cardsFor>[0]>) => cardsFor({ tasks: ["first-lesson", "check-my-pc"], makes: [], search: true, worked: false, ...given }).map(({ id }) => id);
+	expect(names({})).toEqual(["learn", "app", "files", "look-up", "ask-file", "write", "bug", "pc"]);
+	expect(names({ worked: true, search: false, tasks: ["first-lesson"] })).toEqual(["app", "files", "ask-file", "write", "bug"]);
+	expect(names({ worked: true, makes: ["picture"] })).toEqual(["app", "files", "look-up", "ask-file", "write", "picture", "bug", "pc"]);
+	expect(names({ makes: ["picture", "change", "video"] })).toEqual(["learn", "app", "files", "look-up", "ask-file", "write", "picture", "clip"]);
+	expect(names({ makes: ["speech", "transcript", "change"] })).not.toContain("picture");
+});
+
+test("a card's words stand before what was typed, and take the place of another card's", () => {
+	expect(withWords("Help me write ", "")).toBe("Help me write ");
+	expect(withWords("Help me write ", "a cat")).toBe("Help me write a cat");
+	expect(withWords("Make a picture of ", "Help me write a cat")).toBe("Make a picture of a cat");
+	expect(withWords("Make a picture of ", "Make a picture of a cat")).toBe("Make a picture of a cat");
 });
 
 test("a provider that is added gets a name of its own, and those of one name are told apart", () => {

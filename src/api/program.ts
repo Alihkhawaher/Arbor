@@ -21,7 +21,7 @@ export interface Program {
 	shell: Shell; // `src/vscode` and `src/cli`, each its own; one for each page.
 	workspace: Workspace; files: Files; privacy: Privacy; // `src/tools`
 	mcp: McpServers; // `src/connect`
-	vault: Vault; vaultSync: VaultSync; connectors: Connectors; // `src/connect`
+	vault: Vault; vaultSync: VaultSync; connectors: Connectors; media: Media; // `src/connect`
 	memory: Memory; browser: Browser; schedules: Schedules; notices: Notices; // `src/extras`
 }
 
@@ -160,6 +160,9 @@ export interface Workspace {
 	changes(session: string): Promise<FileChange[]>;
 	change(session: string, path: string): Promise<{ before: string | null; after: string | null }>; // One of them, whole.
 }
+
+/** `makes`: what such a session has a tool for, "picture" and "video" among them, as far as it is known. No server is asked for it. */
+export interface Media { makes(session: Pick<SessionInfo, "model" | "asking">): Promise<string[]> }
 
 export interface McpServer {
 	name: string;

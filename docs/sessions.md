@@ -34,6 +34,24 @@ folder of its own** in `Arbor` in your own folder, or in the one you choose in t
 
 The page of a new session says which folder it is, and *A new folder for it* chooses that also where one is open.
 
+**Cards on that page** show what one can begin with, each with a drawing (`page/pages/cards.tsx`, the drawings in `page/cards/`). They come once there is
+a model, stand over the message box, and not on the page of a new sub session. At most eight are shown, in this order, and only what works here:
+
+| Card | What a press does | Shown |
+|---|---|---|
+| Learn Arbor | Begins the lesson | Until you have a session of your own, apart from the tasks below |
+| Build a small app | Writes the beginning of the request | Always |
+| Work on my files | Asks for the folder | Always |
+| Look something up | Writes the beginning | While web search is on |
+| Ask about a file | Asks for files and puts them into the message | Always |
+| Write something | Writes the beginning | Always |
+| Make a picture, Make a short clip | Writes the beginning | When a server makes them for the chosen model, by what Arbor knows already |
+| Find a bug | Writes the beginning | Always |
+| Check my PC | Begins that task | On Windows |
+
+Nothing is sent by a card that writes a beginning. What was typed stays behind it, another card changes only the first one's words, and the keyboard is
+in the message box behind them. *Ideas to start with* under the cards opens the list of all [tasks that come along](#tasks-that-come-along).
+
 ## Messages
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
@@ -274,6 +292,8 @@ waiting until then. All windows see the same list, two seconds late at most. A p
 sessions.
 
 ## Tasks that come along
+
+They stand under *Ideas to start with* on the page of a new session.
 
 - **Start here: learn Arbor**, the first one: a lesson in six steps. Its agent reads Arbor's guide, says one step at a time (models, projects, sessions,
   sub sessions, agents that work together, the way back), and looks by its tools whether it worked. The user does each step.

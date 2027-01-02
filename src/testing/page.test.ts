@@ -4601,10 +4601,55 @@ describe("the page", () => {
 
 	inPage("a task that came with Arbor begins, or its finished session is shown", async () => {
 		await open(null, (program) => void (program.list = []));
+		await run("[...document.querySelectorAll('button')].find((each) => each.textContent.includes('Ideas to start with')).click()");
 		await browser.click("[aria-label='Look at a finished one']");
 		await browser.rest();
 		expect(lastCall(made, "backend.useTemplate")).toEqual(["example", true]);
 		expect(await run("document.querySelector('.recorded')?.textContent")).toContain("came with Arbor");
+	});
+
+	const cards = () => run<string[]>("[...document.querySelectorAll('.card .title')].map((each) => each.textContent)");
+	const pressCard = async (name: string) => {
+		await run(`[...document.querySelectorAll('.card')].find((each) => each.textContent.startsWith("${name}")).click()`);
+		await browser.rest();
+	};
+
+	inPage("a card puts its words before what was typed, another one changes only them, and nothing is sent", async () => {
+		await open(null);
+		const field = () => run("(({ value, selectionStart, selectionEnd }) => [value, selectionStart, selectionEnd, document.activeElement.matches('.composer textarea')])(document.querySelector('.composer textarea'))");
+		await pressCard("Write something");
+		expect(await field()).toEqual(["Help me write ", 14, 14, true]);
+		await browser.type("a letter");
+		await pressCard("Find a bug");
+		expect(await field()).toEqual(["Find out why this goes wrong, and repair it: a letter", 45, 45, true]);
+		await pressCard("Ask about a file");
+		await pressCard("Work on my files");
+		expect(made.calls.filter(([call]) => /create|send|useTemplate/.test(String(call)))).toEqual([]);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ folder: "/made-up/seed-library" });
+		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "Find out why this goes wrong, and repair it: a letter", files: ["/made-up/assets/shelf.png", "/made-up/notes.txt"] });
+		expect(await cards()).toEqual([]);
+	});
+
+	inPage("cards: what works here, the lesson until the user has a session of their own, and none for a sub session or without a model", async () => {
+		const usual = ["Build a small app", "Work on my files", "Look something up", "Ask about a file", "Write something", "Find a bug", "Check my PC"];
+		await open(null);
+		expect(await cards()).toEqual(usual);
+		// The drawing has no words, and is none for a screen reader.
+		expect(await run("[...document.querySelectorAll('.card img')].every((each) => each.alt === '' && each.naturalWidth > 0)")).toBe(true);
+		await open(null, (program) => {
+			program.list = [{ ...program.list[0], parent: null, recorded: false, folder: "C:\\made-up\\tasks\\first-lesson" }];
+			program.values["search.level"] = "off";
+			program.media = { makes: async () => ["picture", "video"] };
+		});
+		expect(await cards()).toEqual(["Learn Arbor", "Build a small app", "Work on my files", "Ask about a file", "Write something", "Make a picture", "Make a short clip", "Find a bug"]);
+		await pressCard("Learn Arbor");
+		expect(lastCall(made, "backend.useTemplate")).toEqual(["first-lesson", false]);
+		await openAt({ page: "chat", session: null, under: { parent: "late" } });
+		expect([await cards(), await run("document.body.textContent.includes('Ideas to start with')")]).toEqual([[], false]);
+		await open(null, (program) => void (program.providersNow = []));
+		expect(await cards()).toEqual([]);
 	});
 
 	inPage("a task pressed twice begins once, and doesn't pull back who went elsewhere meanwhile", async () => {
@@ -4616,7 +4661,7 @@ describe("the page", () => {
 			program.backend = { ...program.backend, useTemplate: () => (asked++, new Promise((done) => (give = () => done(answer)))) };
 		});
 		const shown = () => run("document.querySelector('.recorded') ? 'the task' : document.querySelector('.session-head .title')?.textContent");
-		await run("[...document.querySelectorAll('button')].find((each) => each.textContent.includes('Tasks to try')).click()");
+		await run("[...document.querySelectorAll('button')].find((each) => each.textContent.includes('Ideas to start with')).click()");
 		await browser.until("document.querySelector(\"[aria-label='Look at a finished one']\")");
 		await run("{ const eye = document.querySelector(\"[aria-label='Look at a finished one']\"); eye.click(); eye.click(); }");
 		await browser.frame();

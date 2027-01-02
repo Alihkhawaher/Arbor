@@ -26,6 +26,7 @@ body {
 	--del: color-mix(in srgb, var(--red-tint) 16%, var(--ground));
 	--wait-ground: color-mix(in srgb, var(--amber-tint) 13%, var(--ground));
 	--wait-line: color-mix(in srgb, var(--amber-tint) 40%, var(--ground));
+	--dim: light-dark(transparent, #0000001a);
 	--shadow: 0 12px 40px light-dark(#1a2b2230, #0009), 0 2px 6px light-dark(#1a2b221f, #0007);
 	--shade: color-mix(in srgb, var(--ground) 60%, transparent);
 
@@ -76,11 +77,11 @@ body.vscode-high-contrast {
 }
 
 /* No tint says what is chosen or pointed at, so a line does. */
-.vscode-high-contrast :is(.row.on, .row:hover, .item.on, .item:hover, .item:focus, .icon-button:hover, .icon-button[aria-current], .waiting > button:hover) {
+.vscode-high-contrast :is(.row.on, .row:hover, .item.on, .item:hover, .item:focus, .card:hover, .icon-button:hover, .icon-button[aria-current], .waiting > button:hover) {
 	outline: 1px solid var(--line); outline-offset: -1px;
 }
 /* What has the keyboard has VS Code's own frame for it, also where it is the chosen one. */
-.vscode-high-contrast :is(.row.on, .row, .item, .icon-button, .waiting > button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.vscode-high-contrast :is(.row.on, .row, .item, .card, .icon-button, .waiting > button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .vscode-high-contrast .text code { padding: 0; }
 
 /* ---- The page ---- */
@@ -685,6 +686,14 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .scrolls.low .group > .head { padding-inline: 0; }
 .scrolls.low .group > [role="list"] { margin-top: 0; }
 .scrolls.low [role="list"] { margin: 12px -10px 0; }
+.scrolls.low .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0 8px; }
+.card { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; padding-bottom: 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+.card:hover { border-color: var(--accent); }
+.card > img { flex: none; width: 100%; aspect-ratio: 12 / 7; }
+/* The drawings are for a light page: on a dark one they have 90 % of their light. */
+.card::before { content: ""; position: absolute; inset: 0 0 auto; aspect-ratio: 12 / 7; background: var(--dim); }
+.card > span { padding-inline: 12px; overflow-wrap: anywhere; }
+.card > .title { margin: 8px 0 2px; font: 600 14px/18px var(--head); }
 .column.foot { padding-bottom: 16px; }
 .title-line { display: flex; align-items: center; gap: 8px; }
 .title-line > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -1000,6 +1009,7 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 }
 @container (max-width: 520px) {
 	.column { padding-inline: 10px; }
+	.scrolls.low .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 	.step { padding-left: 24px; }
 	.step::before { left: 6.25px; }
 	.step > .mark { left: 0; }
@@ -1034,6 +1044,9 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.speeds > .status { flex-basis: 100%; }
 	.change .line > :first-child { width: 44px; padding-right: 8px; }
 	.change .unfold { padding-left: 44px; }
+}
+@container (max-width: 220px) {
+	.scrolls.low .cards { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
 	.arbor.browser { flex-direction: column; }

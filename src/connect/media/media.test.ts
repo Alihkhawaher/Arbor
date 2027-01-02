@@ -546,11 +546,11 @@ test("a media server is an address of the web, as people type it; anything else 
 });
 
 /** A server that only writes down which key it was sent. */
-async function serve(name: string, seen: string[]) {
+async function serve(name: string, seen: string[], list = "[]") {
 	const server = createServer((asked, answer) => {
 		const { authorization = "no key" } = asked.headers;
 		seen.push(`${name} ${authorization}`);
-		answer.writeHead(authorization === "no key" ? 401 : 200, { "content-type": "application/json" }).end('{"data": []}');
+		answer.writeHead(authorization === "no key" && list === "[]" ? 401 : 200, { "content-type": "application/json" }).end(`{"data": ${list}}`);
 	});
 	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, stop: () => server.close() };
@@ -578,6 +578,21 @@ test("a provider that gets another address while its key is read: the old addres
 	await server.models();
 	expect(seen).toEqual(["first no key", "second Bearer key-of-the-second"]);
 	for (const one of [offers, first, second]) one.stop();
+});
+
+test("what a server makes is known without asking it again, and in Secure nothing of the user's network counts", async () => {
+	const seen: string[] = [];
+	const server = await serve("only", seen, '[{"id": "brush", "media": {"kind": "image", "can": ["generate"]}}]');
+	const host = madeUpHost({ settings: { "media.server": server.url } });
+	const offers = new Offers(join(tempFolder(), "media-models.json"), vault);
+	offers.start(host);
+	const session = { model: null, asking: "auto" as const };
+	await wait(() => offers.known(session).length);
+	const asked = seen.length;
+	expect(offers.known(session)).toEqual(["picture"]);
+	expect(offers.known({ ...session, asking: "secure" })).toEqual([]);
+	expect(seen.length).toBe(asked);
+	for (const one of [offers, server]) one.stop();
 });
 
 test("the media server's address and key change while the vault answers: the old address never gets the new key", async () => {

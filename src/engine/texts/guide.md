@@ -3,7 +3,7 @@
 You write what you want done, and agents do it in your folders. This page says how to set Arbor up and how to get the most out of it.
 
 - **Is this your first day?** Go on with *The first time*, right below.
-- **Do you have a model already?** Choose *Start here: learn Arbor* among the tasks on the page of a new session. An agent goes through this guide with you, step by step.
+- **Do you have a model already?** Press the card *Learn Arbor* on the page of a new session. Later it is the first of the *Ideas to start with* there: *Start here: learn Arbor*. An agent goes through this guide with you, step by step.
 - **Do you look for something?** The headings are in the order in which one needs them.
 
 ## The first time
@@ -26,7 +26,7 @@ Arbor itself doesn't think. A **model** does, and it runs on a server: at a prov
 
 Web search and the folder for new sessions stand on the same page. Both are chosen already, so change them only if you want to. Each new session gets a folder of its own in that one; a session in a project works in the project's.
 
-**3. Begin.** Take *Start here: learn Arbor*, or write what you want into the message box and press Enter.
+**3. Begin.** Press the card *Learn Arbor* or another one, or write what you want into the message box and press Enter.
 
 **When it doesn't connect**, the reason stands below the fields:
 
@@ -81,7 +81,7 @@ A project is a folder with a name. Its sessions stand together in the side bar a
 - **Move a session there** by the right mouse button, *Move to a project*. It goes on in the folder it has.
 - **Take it away** by its menu. That only removes the name: folder, files and sessions stay.
 
-**What every session there should know** goes into a file `AGENTS.md` in the project's folder: how to test, how to write, what to leave alone. You can have a session write it. What holds for all your projects goes into Settings, *Rules*.
+**What every session there should know** goes into a file `AGENTS.md` in the project's folder: how to test, how to write, what to leave alone. An agent writes your decisions there by itself, such as "never do that". What holds for all your projects goes into Settings, *Rules*.
 
 ## What an agent may do
 
