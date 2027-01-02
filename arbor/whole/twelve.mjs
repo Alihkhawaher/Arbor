@@ -40,7 +40,7 @@ const flat = (text) => text.replace(/\s+/g, " ").trim()
 let page
 const begin = async (text, turns, answer) => {
 	await code.command("Arbor: New Session")
-	page = await code.shows("Tasks to try")
+	page = await code.shows(WORDS.start)
 	return tell(text, turns, answer)
 }
 /** Sends this, says yes to what is asked, and tells what that was. */
@@ -112,7 +112,7 @@ const turn = async (name) => {
 }
 const bypass = async () => {
 	await code.command("Arbor: New Session")
-	page = await code.shows("Tasks to try")
+	page = await code.shows(WORDS.start)
 	await page.click("radio", WORDS.bypass)
 	await wait(600)
 }
