@@ -86,12 +86,12 @@ try {
 	await step("New session, and + at a project, open a tab for a new one; the project's becomes one of the project", async () => {
 		const found = {}
 		await side.click(".top .row > button", "New session")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		await say("Tidy the shelf", { say: "The shelf is tidy." }, "The shelf is tidy.")
 		await point("Hat shop")
 		await shot("02-plus")
 		await side.click("button", "New session in Hat shop")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		await say("Brush the hats", { say: "The hats are brushed." }, "The hats are brushed.")
 		const hats = JSON.parse(readFileSync(join(w.data, "projects.json"), "utf8"))
 		Object.assign(found, { free: kept("Tidy the shelf")?.project, own: kept("Brush the hats")?.project, rows: await names(), tabs: await tabs() })
@@ -154,7 +154,7 @@ try {
 	await step("One waits: its row, the line and the icon say so, a folded project too, and a press leads there", async () => {
 		const found = {}
 		await code.command("Arbor: New Session")
-		page = await code.shows("Tasks to try")
+		page = await code.shows(WORDS.start)
 		await say("Clear the notes", [{ calls: [run("rm private/notes.txt")] }, { say: "Then they stay." }])
 		await until("the question", () => page.has("button", WORDS.allow), 20_000)
 		const badge = () => code.window.run(`document.querySelector('.activitybar a[aria-label*="Arbor"]').closest(".action-item").querySelector(".badge-content")?.textContent`)

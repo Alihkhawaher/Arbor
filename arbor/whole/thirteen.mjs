@@ -118,8 +118,8 @@ test("list_stock goes through all pages", async () => {
 const task = async (title, first, turns, answer) => {
 	w.server.script(first, [...turns, { say: answer }])
 	await code.command("Arbor: New Session")
-	me.page = await code.shows("Tasks to try")
-	if (!(await me.page.has("button", new RegExp(title)))) await me.page.click("button", /Tasks to try/)
+	me.page = await code.shows(WORDS.start)
+	if (!(await me.page.has("button", new RegExp(title)))) await me.page.click("button", WORDS.start)
 	await me.page.click("button", new RegExp(title))
 	me.page = await code.shows(first)
 	return allowing(answer)
@@ -332,7 +332,7 @@ async function update() {
 		const found = {}
 		await me.slash()
 		await code.command("Arbor: New Session")
-		me.page = await code.shows("Tasks to try")
+		me.page = await code.shows(WORDS.start)
 		await me.page.click("choice", "Thinking")
 		found.levels = await me.page.names("option")
 		await shot("29-levels")

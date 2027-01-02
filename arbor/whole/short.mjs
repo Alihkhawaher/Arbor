@@ -78,7 +78,7 @@ try {
 		await until("its message", async () => /Arbor moved/.test(await code.told()), 60_000)
 		await clear()
 		await code.command("Arbor: New Session")
-		user = { page: await code.shows("Tasks to try") }
+		user = { page: await code.shows(WORDS.start) }
 		await say("Change the greeting", [{ think: "First the greeting.", calls: [edit("src/greet.js", "Hello", "Hallo")] }], "It says Hallo now.")
 		await wait(1500)
 		await code.quit()

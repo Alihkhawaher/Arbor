@@ -463,12 +463,12 @@ try {
 	}
 	await step("Two providers of one name are told apart by their address", async () => {
 		await code.command("Arbor: New Session")
-		await code.shows("Tasks to try")
+		await code.shows(WORDS.start)
 		await code.command("Arbor: Settings")
 		await code.shows("Add one")
 		await code.command("View: Move Editor into Next Group")
 		settings = await code.shows("Add one")
-		session = await code.shows("Tasks to try")
+		session = await code.shows(WORDS.start)
 		const name = (await rows(settings)).map((row) => /^(.+?)http/.exec(row)?.[1]).find(Boolean)
 		await settings.click("button", "Add one")
 		await settings.choose(/^Provider/, "Another server")

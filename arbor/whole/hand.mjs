@@ -9,6 +9,7 @@ import { until, wait } from "./page.mjs"
 export const WORDS = {
 	message: "Message", stop: "Stop", settings: "Settings", newSession: /^New (session|chat)/i,
 	allow: /^Allow$/, again: /Don.t ask again|for this (chat|session)/i, plan: "Plan", act: "Act", bypass: "Bypass",
+	start: /Ideas to start with|Tasks to try/, // The page of a new session with a model; the second up to 5.0.19.
 	schedules: /^Schedules/, saveChat: /^Save as a file/,
 }
 /** The list with the chat, for `page.click`. */
